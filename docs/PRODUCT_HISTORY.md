@@ -731,3 +731,18 @@
 - **Request:** Fix checker P2 from task `8a17ae8b-2915-4fcf-aa26-6fe1aa69d434`: never emit arbitrary alphanumeric error codes; map unregistered values to fixed `OTHER`, preserve user-facing behavior, add and run a regression test, and correct the policy documentation. No remote DB, migration, or actual app interaction.
 - **Result:** Only registered code `PGRST202` is logged verbatim. All other string codes map to `OTHER`; missing/non-string codes are omitted. The existing numeric HTTP status validation and generic user-facing error behavior are unchanged. Added regression coverage for user/group-identifier-shaped codes.
 - **Verification:** `node --experimental-strip-types scripts/group-activity-rpc-diagnostic.test.mjs` passed (3 tests); `npx tsc --noEmit` passed; `git diff --check` passed. `npm run check` passed its TypeScript phase, but its 18 test workers failed to spawn with `EPERM`. No actual app interaction, remote DB, or migration was run.
+
+### 105. 정산 요청 중 입력 변경 처리 규칙 결정
+
+- **요청:** 정산 변경 권장안과 현재 결정 상태를 함께 검토하고, 요청 대기 중 수정 잠금 또는 무효화 후 재요청 중 하나를 결정해 문서화한다.
+- **이유:** 송금표 입력이 바뀐 뒤 기존 송금 확인을 재사용하면 실제 계산과 다른 금액으로 여행이 완료될 수 있다.
+- **결과:** 요청 대기 중 지출 또는 정산 대상 멤버 변경은 잠그지 않고, 서버 트랜잭션에서 입력 버전을 올려 현재 요청을 무효화한다. 기존 확인은 승계하지 않으며 총무가 현재 입력으로 다시 계산한 뒤 새 요청을 명시적으로 보내도록 결정했다. 제목만 바뀐 경우는 입력 변경으로 보지 않는다. 완료 처리는 입력 변경과 서버에서 원자적으로 직렬화한다. 완료된 여행은 기존대로 재개 후 수정한다.
+- **현재 기준:** [`ACCOUNT_MEMBERSHIP_ACCESS_DESIGN.md`](ACCOUNT_MEMBERSHIP_ACCESS_DESIGN.md)의 정산 요청 중 변경 안전 규칙 및 [`DECISIONS.md`](DECISIONS.md)의 Expense and settlement rules. 이후 구현 작업에서 migration과 client를 결정에 맞춰 수정했으며, Supabase 적용 및 기기 동작은 별도로 확인해야 한다.
+
+### 106. 정산 요청 무효화와 입력 버전 검사 구현
+
+- **요청:** 기존의 미적용 migration 파일을 직접 수정해 제목 변경은 무효화하지 않고, 지출/정산 대상 멤버 변경 때 요청을 무효화 상태로 보존하며, 송금 확인과 정산 완료 때 입력 버전을 검사한다. 앱 흐름과 문서 상태도 함께 맞추되 원격 Supabase에는 접속하지 않는다.
+- **이유:** 이미 승인한 재요청 규칙을 서버 계약과 앱이 함께 지켜야 입력이 달라진 오래된 송금 확인으로 정산이 완료되는 일을 막을 수 있다.
+- **결과:** `202611260001_trip_settlement_requests.sql`에 버전 기반 무효화, 요청 이력 보존, 정산 대상 멤버 변경 감지, 버전 검증 RPC를 반영하고 client wrapper와 앱 호출을 연결했다. 원격 DB는 변경하지 않았다.
+- **검증:** `npm run check`가 TypeScript 검사와 82개 단위 테스트를 통과했고, `git diff --check`도 통과했다. SQL은 실제 데이터베이스에서 실행하지 않았으며 원격 Supabase에 접속하지 않았다.
+- **현재 기준:** [`DECISIONS.md`](DECISIONS.md)에는 client 및 migration 준비로 기록되어 있다. Supabase migration 적용과 실제 기기 동작은 아직 확인되지 않았다.

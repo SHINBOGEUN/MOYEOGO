@@ -11,6 +11,7 @@ const serverSnapshot = {
   coverVersion: 3,
   settledAt: null,
   settlementVersion: 2,
+  inputVersion: 5,
   photos: [{
     id: 'cover-photo', storageKey: 'group/trip/cover-photo', mimeType: 'image/jpeg',
     sizeBytes: 12, width: null, height: 20, latitude: null, longitude: 127.1,
@@ -33,6 +34,7 @@ test('trip sync loader makes one RPC call and maps its coherent snapshot', async
   assert.deepEqual(calls[0][1], { requested_group_id: 'group-uuid', requested_trip_id: 'trip' });
   assert.equal(snapshot.groupRevision, 7);
   assert.equal(snapshot.coverVersion, 3);
+  assert.equal(snapshot.inputVersion, 5);
   assert.equal(snapshot.photos[0].uri, '');
   assert.equal(snapshot.photos[0].version, 4);
   assert.equal(snapshot.expenses[0].amount, 12000);

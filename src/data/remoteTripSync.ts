@@ -37,12 +37,20 @@ export type RemotePhoto = Omit<TripPhoto, 'uri'> & {
 };
 export type RemoteExpense = Expense & { version: number };
 export type RemoteSettlement = { tripId: string; settledAt: string | null; version: number };
+export type RemoteSettlementTransfer = {
+  fromMemberId: string;
+  toMemberId: string;
+  amount: number;
+  completedAt: string | null;
+};
+export type RemoteSettlementRequest = { requestId: string; requestedAt: string; inputVersion: number; status: 'pending'; transfers: RemoteSettlementTransfer[] };
 export type RemoteTripSyncSnapshot = {
   groupRevision: number;
   coverPhotoId?: string;
   coverVersion: number;
   settledAt?: string;
   settlementVersion: number;
+  inputVersion: number;
   photos: RemotePhoto[];
   expenses: RemoteExpense[];
 };
@@ -195,7 +203,7 @@ export async function loadRemoteTripSync(
     throw new RemoteTripSyncError('trip_not_found_or_forbidden', 'Trip is missing or you do not have access.');
   }
   const snapshot = data as Record<string, any>;
-  if (!Array.isArray(snapshot.photos) || !Array.isArray(snapshot.expenses)) {
+  if (!Array.isArray(snapshot.photos) || !Array.isArray(snapshot.expenses) || !Number.isSafeInteger(Number(snapshot.inputVersion))) {
     throw new RemoteTripSyncError('invalid_sync_snapshot', 'Server returned an invalid trip sync snapshot.');
   }
   return {
@@ -204,6 +212,7 @@ export async function loadRemoteTripSync(
     coverVersion: Number(snapshot.coverVersion ?? 0),
     settledAt: snapshot.settledAt ?? undefined,
     settlementVersion: Number(snapshot.settlementVersion ?? 0),
+    inputVersion: Number(snapshot.inputVersion),
     photos: snapshot.photos.map((row: Record<string, any>) => ({
       id: row.id, uri: '', storageKey: row.storageKey, mimeType: row.mimeType,
       sizeBytes: Number(row.sizeBytes), width: row.width ?? undefined, height: row.height ?? undefined,
@@ -243,11 +252,18 @@ export async function deleteRemoteExpense(
 }
 
 export async function completeRemoteSettlement(
-  client: SupabaseClient, groupDbId: string, tripId: string, expectedVersion: number, idempotencyKey?: string,
+  client: SupabaseClient, groupDbId: string, tripId: string, inputVersion: number, expectedVersion: number, idempotencyKey?: string,
 ) {
-  return command<RemoteSettlement>(client, {
-    groupDbId, tripId, action: 'settlement.complete', entityId: tripId, expectedVersion, idempotencyKey,
+  const commandId = idempotencyKey ?? createIdempotencyKey();
+  const { data, error } = await client.rpc('complete_group_trip_settlement', {
+    requested_group_id: groupDbId, requested_trip_id: tripId,
+    requested_input_version: inputVersion, requested_settlement_version: expectedVersion, requested_idempotency_key: commandId,
   });
+  if (error) throw normalizeError(error);
+  if (!data || typeof data !== 'object' || !Number.isSafeInteger(Number((data as any).entityVersion))) {
+    throw new RemoteTripSyncError('invalid_settlement_result', 'Server returned an invalid settlement result.');
+  }
+  return { ...(data as SyncCommandResult<RemoteSettlement>), commandId };
 }
 
 export async function reopenRemoteSettlement(
@@ -256,6 +272,60 @@ export async function reopenRemoteSettlement(
   return command<RemoteSettlement>(client, {
     groupDbId, tripId, action: 'settlement.reopen', entityId: tripId, expectedVersion, idempotencyKey,
   });
+}
+
+export async function loadRemoteSettlementRequest(
+  client: SupabaseClient, groupDbId: string, tripId: string,
+): Promise<RemoteSettlementRequest | null> {
+  const { data, error } = await client.rpc('load_group_trip_settlement_request', {
+    requested_group_id: groupDbId, requested_trip_id: tripId,
+  });
+  if (error) throw normalizeError(error);
+  if (data === null) return null;
+  if (!data || typeof data !== 'object' || typeof (data as any).requestId !== 'string' || typeof (data as any).requestedAt !== 'string' ||
+      !Number.isSafeInteger(Number((data as any).inputVersion)) || (data as any).status !== 'pending' ||
+      !Array.isArray((data as any).transfers)) {
+    throw new RemoteTripSyncError('invalid_settlement_request', 'Server returned an invalid settlement request.');
+  }
+  const transfers = (data as any).transfers.map((item: any) => {
+    if (!item || typeof item.fromMemberId !== 'string' || typeof item.toMemberId !== 'string' ||
+        !Number.isSafeInteger(Number(item.amount)) || Number(item.amount) <= 0 ||
+        (item.completedAt !== null && typeof item.completedAt !== 'string')) {
+      throw new RemoteTripSyncError('invalid_settlement_request', 'Server returned an invalid settlement transfer.');
+    }
+    return { fromMemberId: item.fromMemberId, toMemberId: item.toMemberId, amount: Number(item.amount), completedAt: item.completedAt };
+  });
+  return { requestId: (data as any).requestId, requestedAt: (data as any).requestedAt, inputVersion: Number((data as any).inputVersion), status: 'pending', transfers };
+}
+
+export async function requestRemoteSettlement(
+  client: SupabaseClient, groupDbId: string, tripId: string,
+  inputVersion: number,
+  transfers: Array<{ fromMemberId: string; toMemberId: string; amount: number }>,
+): Promise<RemoteSettlementRequest> {
+  const { data, error } = await client.rpc('request_group_trip_settlement', {
+    requested_group_id: groupDbId, requested_trip_id: tripId, requested_input_version: inputVersion, requested_transfers: transfers,
+  });
+  if (error) throw normalizeError(error);
+  if (!data || typeof data !== 'object' || typeof (data as any).requestId !== 'string' || typeof (data as any).requestedAt !== 'string' ||
+      Number((data as any).inputVersion) !== inputVersion || !Array.isArray((data as any).transfers)) {
+    throw new RemoteTripSyncError('invalid_settlement_request', 'Server returned an invalid settlement request.');
+  }
+  return data as RemoteSettlementRequest;
+}
+
+export async function completeRemoteSettlementTransfer(
+  client: SupabaseClient, groupDbId: string, tripId: string, transferIndex: number, inputVersion: number,
+): Promise<RemoteSettlementRequest | null> {
+  const { data, error } = await client.rpc('complete_group_trip_settlement_transfer', {
+    requested_group_id: groupDbId, requested_trip_id: tripId, requested_transfer_index: transferIndex, requested_input_version: inputVersion,
+  });
+  if (error) throw normalizeError(error);
+  if (data === null) return null;
+  if (!data || typeof data !== 'object' || typeof (data as any).requestedAt !== 'string' || !Array.isArray((data as any).transfers)) {
+    throw new RemoteTripSyncError('invalid_settlement_request', 'Server returned an invalid settlement request.');
+  }
+  return data as RemoteSettlementRequest;
 }
 
 /** Upload private object first, register metadata second, then set the cover with coverVersion. */

@@ -59,14 +59,14 @@ import { getGroupActivityRpcDiagnostic, listGroupActivity, type GroupActivityEve
 import { appendGroupActivityPage } from './src/domain/groupActivityPagination';
 import {
   completeRemoteSettlement, createRemoteExpense, deleteRemoteExpense, deleteRemoteTripPhoto,
-  downloadRemoteTripPhoto, loadRemoteTripSync, reopenRemoteSettlement, setRemoteTripCover,
+  completeRemoteSettlementTransfer, downloadRemoteTripPhoto, loadRemoteSettlementRequest, loadRemoteTripSync,
+  reopenRemoteSettlement, requestRemoteSettlement, setRemoteTripCover,
   subscribeRemoteTripSync, uploadRemoteTripPhoto, updateRemoteExpense,
-  type RemotePhotoInput, type RemoteTripSyncSnapshot,
+  type RemotePhotoInput, type RemoteSettlementRequest, type RemoteTripSyncSnapshot,
 } from './src/data/remoteTripSync';
 import { mergeRemoteTripSyncSnapshot, preserveTripSyncEntities } from './src/domain/tripSyncMapping';
 import { tripSyncFailureMessage } from './src/domain/tripSyncMessage';
 import {
-  reconcileExpenseFromRemoteSnapshot, reconcileSettlementFromRemoteSnapshot,
   rollbackExpenseOperation, rollbackSettlementOperation,
   tripSyncCommandStatusFromError,
 } from './src/domain/tripSyncRecovery';
@@ -172,6 +172,10 @@ function getJournalTripStatus(trip: Trip) {
   if (todayUtc < start.timestamp) return '여행 예정';
   if (todayUtc <= end.timestamp) return '진행중';
   return '정산대기';
+}
+
+function currentMemberIdForTrip(groupId: string, accounts: Record<string, Record<string, string>>, userId: string): string | undefined {
+  return Object.entries(accounts[groupId] ?? {}).find(([, accountId]) => accountId === userId)?.[0];
 }
 
 function getTripRecords(groups: Group[]) {
@@ -299,8 +303,12 @@ export default function App() {
   const [tripSyncOutcome, setTripSyncOutcome] = useState<'local' | 'local-save-failed' | 'applied' | 'rejected' | 'unknown' | null>(null);
   const [tripSyncOutcomeTripKey, setTripSyncOutcomeTripKey] = useState<string | null>(null);
   const [tripSyncOutcomeCommandId, setTripSyncOutcomeCommandId] = useState<string | null>(null);
+  const [settlementRequest, setSettlementRequest] = useState<RemoteSettlementRequest | null>(null);
+  const [settlementRequestBusy, setSettlementRequestBusy] = useState(false);
+  const [settlementRequestLoading, setSettlementRequestLoading] = useState(false);
+  const [settlementRequestLoadFailed, setSettlementRequestLoadFailed] = useState(false);
   const tripSyncRevisions = useRef(new Map<string, number>());
-  const tripSyncVersions = useRef(new Map<string, { coverVersion: number; settlementVersion: number }>());
+  const tripSyncVersions = useRef(new Map<string, { coverVersion: number; settlementVersion: number; inputVersion?: number }>());
   const tripSyncOperations = useRef(new Map<string, number>());
   const tripSyncOperationSequence = useRef(0);
   const tripSyncStatusGenerations = useRef(new TripSyncStatusGeneration());
@@ -802,6 +810,87 @@ export default function App() {
 
   const group = groups.find((item) => item.id === selectedGroupId);
   const trip = group?.trips.find((item) => item.id === selectedTripId);
+  useEffect(() => {
+    let current = true;
+    if (screen !== 'settlement' || !group || !trip || !supabase || !remoteGroupDbIds[group.id]) {
+      setSettlementRequest(null);
+      setSettlementRequestLoading(false);
+      setSettlementRequestLoadFailed(false);
+      return () => { current = false; };
+    }
+    setSettlementRequest(null);
+    setSettlementRequestLoading(true);
+    setSettlementRequestLoadFailed(false);
+    void loadRemoteSettlementRequest(supabase, remoteGroupDbIds[group.id], trip.id)
+      .then((request) => { if (current) setSettlementRequest(request); })
+      .catch(() => { if (current) setSettlementRequestLoadFailed(true); })
+      .finally(() => { if (current) setSettlementRequestLoading(false); });
+    return () => { current = false; };
+  }, [screen, group?.id, group?.members, trip?.id, trip?.settledAt, trip?.expenses, remoteGroupDbIds[group?.id ?? '']]);
+
+  const sendSettlementRequest = async (transfers: Array<{ fromMemberId: string; toMemberId: string; amount: number }>) => {
+    if (!group || !trip || !supabase || !remoteGroupDbIds[group.id]) return;
+    setSettlementRequestBusy(true);
+    try {
+      const inputVersion = tripSyncVersions.current.get(`${group.id}:${trip.id}`)?.inputVersion;
+      if (inputVersion === undefined) throw new Error('최신 정산 입력 버전을 확인하지 못했습니다. 여행 정보를 새로고침해 주세요.');
+      const request = await requestRemoteSettlement(supabase, remoteGroupDbIds[group.id], trip.id, inputVersion, transfers);
+      setSettlementRequest(request);
+      Alert.alert('정산 요청을 보냈어요', '송금해야 하는 멤버가 각 송금을 완료로 확인하면 정산이 완료됩니다.');
+    } catch (error) {
+      try {
+        const [existingRequest, snapshot] = await Promise.all([
+          loadRemoteSettlementRequest(supabase, remoteGroupDbIds[group.id], trip.id),
+          loadRemoteTripSync(supabase, remoteGroupDbIds[group.id], trip.id),
+        ]);
+        await applyTripSyncSnapshot(snapshot, group.id, trip.id, remoteGroupDbIds[group.id]);
+        if (authUser?.id) await refreshRemoteGroupData(authUser.id);
+        if (existingRequest) {
+          setSettlementRequest(existingRequest);
+          Alert.alert('기존 정산 요청을 불러왔어요', '이미 진행 중인 정산 요청과 확인 상태를 이어서 표시합니다.');
+          return;
+        }
+      } catch {
+        // Preserve the original request error when the authoritative read also fails.
+      }
+      Alert.alert('정산 요청 실패', tripSyncFailureMessage(error, '서버에 정산 요청을 저장하지 못했습니다.'));
+    } finally {
+      setSettlementRequestBusy(false);
+    }
+  };
+
+  const confirmSettlementTransfer = async (index: number) => {
+    if (!group || !trip || !supabase || !remoteGroupDbIds[group.id]) return;
+    setSettlementRequestBusy(true);
+    try {
+      if (!settlementRequest) throw new Error('진행 중인 정산 요청이 없습니다.');
+      const request = await completeRemoteSettlementTransfer(supabase, remoteGroupDbIds[group.id], trip.id, index, settlementRequest.inputVersion);
+      setSettlementRequest(request);
+    } catch (error) {
+      try {
+        const [request, snapshot] = await Promise.all([
+          loadRemoteSettlementRequest(supabase, remoteGroupDbIds[group.id], trip.id),
+          loadRemoteTripSync(supabase, remoteGroupDbIds[group.id], trip.id),
+        ]);
+        setSettlementRequest(request);
+        setSettlementRequestLoadFailed(false);
+        await applyTripSyncSnapshot(snapshot, group.id, trip.id, remoteGroupDbIds[group.id]);
+      } catch {
+        setSettlementRequest(null);
+        setSettlementRequestLoadFailed(true);
+      }
+      Alert.alert('송금 확인 실패', tripSyncFailureMessage(error, '송금 완료 상태를 저장하지 못했습니다.'));
+      return;
+    } finally {
+      setSettlementRequestBusy(false);
+    }
+    try {
+      const snapshot = await loadRemoteTripSync(supabase, remoteGroupDbIds[group.id], trip.id);
+      await applyTripSyncSnapshot(snapshot, group.id, trip.id, remoteGroupDbIds[group.id]);
+    } catch {
+      Alert.alert('정산 상태 새로고침 실패', '송금 확인은 서버에 저장됐지만 여행 완료 상태를 새로고침하지 못했습니다. 화면을 다시 열어 최신 상태를 확인해 주세요.');
+    }
+  };
   const setTripSyncOutcomeFor = (groupId: string, tripId: string, outcome: typeof tripSyncOutcome, commandId?: string) => {
     setTripSyncOutcomeTripKey(`${groupId}:${tripId}`);
     setTripSyncOutcome(outcome);
@@ -911,13 +1000,7 @@ export default function App() {
       if (tripSyncOperations.current.get(args.operationKey) !== args.operationId || snapshot.groupRevision < latestRevision) return;
       const tripKey = `${args.groupId}:${args.tripId}`;
       tripSyncRevisions.current.set(tripKey, snapshot.groupRevision);
-      tripSyncVersions.current.set(tripKey, { coverVersion: snapshot.coverVersion, settlementVersion: snapshot.settlementVersion });
-      setGroups((current) => current.map((item) => item.id !== args.groupId ? item : {
-        ...item,
-        trips: item.trips.map((existingTrip) => existingTrip.id !== args.tripId ? existingTrip : args.kind === 'expense'
-          ? reconcileExpenseFromRemoteSnapshot(existingTrip, snapshot, args.expenseId)
-          : reconcileSettlementFromRemoteSnapshot(existingTrip, snapshot)),
-      }));
+      await applyTripSyncSnapshot(snapshot, args.groupId, args.tripId, args.dbId);
     } catch {
       const tripKey = `${args.groupId}:${args.tripId}`;
       const revisionUnchanged = (tripSyncRevisions.current.get(tripKey) ?? -1) === args.revisionAtStart;
@@ -936,7 +1019,7 @@ export default function App() {
     const key = `${groupId}:${tripId}`;
     if (snapshot.groupRevision < (tripSyncRevisions.current.get(key) ?? -1)) return;
     tripSyncRevisions.current.set(key, snapshot.groupRevision);
-    tripSyncVersions.current.set(key, { coverVersion: snapshot.coverVersion, settlementVersion: snapshot.settlementVersion });
+    tripSyncVersions.current.set(key, { coverVersion: snapshot.coverVersion, settlementVersion: snapshot.settlementVersion, inputVersion: snapshot.inputVersion });
     setGroups((current) => current.map((item) => item.id !== groupId ? item : {
       ...item,
       trips: item.trips.map((existingTrip) => existingTrip.id !== tripId
@@ -2621,6 +2704,7 @@ export default function App() {
         tripSyncVersions.current.set(key, {
           coverVersion: result.entityVersion,
           settlementVersion: tripSyncVersions.current.get(key)?.settlementVersion ?? 0,
+          inputVersion: tripSyncVersions.current.get(key)?.inputVersion,
         });
         setGroups((current) => current.map((item) => item.id !== group.id ? item : {
           ...item,
@@ -2650,6 +2734,7 @@ export default function App() {
       tripSyncVersions.current.set(key, {
         coverVersion: result.coverVersion ?? versions?.coverVersion ?? 0,
         settlementVersion: versions?.settlementVersion ?? 0,
+        inputVersion: versions?.inputVersion,
       });
       if (!result.storageObjectDeleted) setTripSyncMessage(tripSyncFailureMessage(result.storageCleanupError, '사진은 모임에서 삭제했지만 서버 파일 정리가 완료되지 않았어요.'));
       else setTripSyncMessage('');
@@ -2681,6 +2766,7 @@ export default function App() {
       tripSyncVersions.current.set(key, {
         coverVersion: result.entityVersion,
         settlementVersion: tripSyncVersions.current.get(key)?.settlementVersion ?? 0,
+        inputVersion: tripSyncVersions.current.get(key)?.inputVersion,
       });
       setTripSyncMessage('');
     } catch (error) {
@@ -3037,15 +3123,20 @@ export default function App() {
               await persistTripCommandSnapshot(nextGroups);
               localSaved = true;
               const expectedVersion = tripSyncVersions.current.get(key)?.settlementVersion ?? 0;
+              const inputVersion = tripSyncVersions.current.get(key)?.inputVersion;
+              if (completed && inputVersion === undefined) throw new Error('최신 정산 입력 버전을 확인하지 못했습니다. 여행 정보를 새로고침해 주세요.');
               const result = completed
-                ? await completeRemoteSettlement(supabase, remoteGroupDbIds[group.id], trip.id, expectedVersion)
+                ? await completeRemoteSettlement(supabase, remoteGroupDbIds[group.id], trip.id,
+                    inputVersion!, expectedVersion)
                 : await reopenRemoteSettlement(supabase, remoteGroupDbIds[group.id], trip.id, expectedVersion);
+              if (!completed) setSettlementRequest(null);
               const latestRevision = tripSyncRevisions.current.get(key) ?? -1;
               if (tripSyncOperations.current.get(operationKey) === operationId && result.groupRevision >= latestRevision) {
                 tripSyncRevisions.current.set(key, result.groupRevision);
                 tripSyncVersions.current.set(key, {
                   coverVersion: tripSyncVersions.current.get(key)?.coverVersion ?? 0,
                   settlementVersion: result.entityVersion,
+                  inputVersion: tripSyncVersions.current.get(key)?.inputVersion,
                 });
                 setGroups((current) => current.map((item) => item.id !== group.id ? item : {
                   ...item,
@@ -4075,7 +4166,7 @@ export default function App() {
                     : '송금을 모두 마친 뒤 정산 완료로 표시해 주세요.'}
                 </Text>
               </View>
-              <Pressable
+              {!settlementRequestLoading && !settlementRequestLoadFailed && (!settlementRequest || trip.settledAt) ? <Pressable
                 onPress={() => updateSettlementStatus(!trip.settledAt)}
                 style={[styles.settlementStatusAction, trip.settledAt && styles.reopenSettlementAction]}
                 accessibilityRole="button"
@@ -4084,11 +4175,17 @@ export default function App() {
                 <Text style={[styles.settlementStatusActionText, trip.settledAt && styles.reopenSettlementActionText]}>
                   {trip.settledAt ? '정산 다시 열기' : '정산 완료 처리'}
                 </Text>
-              </Pressable>
+              </Pressable> : null}
             </View>
             {(() => {
               const balances = calculateBalances(group.members, trip.expenses);
-              const transfers = calculateMinimumTransfers(group.members, balances);
+              const localTransfers = calculateMinimumTransfers(group.members, balances);
+              const serverTransfers = settlementRequest?.transfers ?? null;
+              const serverPlanMatches = !serverTransfers || (serverTransfers.length === localTransfers.length && serverTransfers.every((transfer, index) => {
+                const localTransfer = localTransfers[index];
+                return localTransfer?.fromMemberId === transfer.fromMemberId && localTransfer.toMemberId === transfer.toMemberId && localTransfer.amount === transfer.amount;
+              }));
+              const transfers = serverTransfers ?? localTransfers;
               return (
                 <>
                   <SectionTitle title="멤버별 정산" />
@@ -4112,6 +4209,11 @@ export default function App() {
                     ) : transfers.map((transfer, index) => {
                       const from = group.members.find((member) => member.id === transfer.fromMemberId);
                       const to = group.members.find((member) => member.id === transfer.toMemberId);
+                      const transferState = serverTransfers?.[index];
+                      const currentMemberId = authUser?.id
+                        ? Object.entries(remoteMemberAccounts[group.id] ?? {}).find(([, userId]) => userId === authUser.id)?.[0]
+                        : undefined;
+                      const canConfirmTransfer = currentMemberId === transfer.fromMemberId && serverPlanMatches;
                       return (
                         <View key={`${transfer.fromMemberId}-${transfer.toMemberId}-${index}`} style={styles.transferRow}>
                           <View style={styles.transferNumber}><Text style={styles.transferNumberText}>{index + 1}</Text></View>
@@ -4119,10 +4221,36 @@ export default function App() {
                             <Text style={styles.transferName}>{from?.name}</Text>님이 <Text style={styles.transferName}>{to?.name}</Text>님에게
                           </Text>
                           <Text style={styles.transferAmount}>{money(transfer.amount)}</Text>
+                          {settlementRequest ? (
+                            <Pressable
+                              accessibilityRole="button"
+                              accessibilityLabel={`${index + 1}번 송금 ${transferState?.completedAt ? '완료' : '미완료'}`}
+                              disabled={!canConfirmTransfer || Boolean(transferState?.completedAt) || settlementRequestBusy}
+                              onPress={() => { void confirmSettlementTransfer(index); }}
+                              style={[styles.transferConfirm, transferState?.completedAt && styles.transferConfirmed]}
+                            >
+                              <Text style={styles.transferConfirmText}>{transferState?.completedAt ? '확인 완료' : canConfirmTransfer ? '송금 완료' : '확인 대기'}</Text>
+                            </Pressable>
+                          ) : null}
                         </View>
                       );
                     })}
                   </View>
+                  {settlementRequest && !serverPlanMatches ? <Text style={styles.settlementNote}>
+                    서버에 요청된 송금 계획이 현재 기기의 정산 결과와 다릅니다. 최신 여행 정보를 동기화한 뒤 확인해 주세요.
+                  </Text> : null}
+                  {settlementRequest && !trip.settledAt ? <Text style={styles.settlementNote}>
+                    {settlementRequest.transfers.filter((item) => item.completedAt).length}/{settlementRequest.transfers.length}건의 송금이 확인됐습니다.
+                  </Text> : null}
+                  {settlementRequestLoading ? <Text style={styles.settlementNote}>서버 정산 요청을 불러오는 중입니다.</Text> : null}
+                  {settlementRequestLoadFailed ? <Text style={styles.settlementNote}>서버 정산 요청을 확인하지 못했습니다. 화면을 다시 열어 재시도해 주세요.</Text> : null}
+                  {!settlementRequestLoading && !settlementRequestLoadFailed && !settlementRequest && transfers.length > 0 && !trip.settledAt && authUser && currentMemberIdForTrip(group.id, remoteMemberAccounts, authUser.id) === trip.treasurerId ? (
+                    <PrimaryButton
+                      title={settlementRequestBusy ? '요청 중…' : '송금 요청 보내기'}
+                      onPress={() => { void sendSettlementRequest(transfers.map(({ fromMemberId, toMemberId, amount }) => ({ fromMemberId, toMemberId, amount }))); }}
+                      disabled={settlementRequestBusy || !canSyncSelectedTrip()}
+                    />
+                  ) : null}
                   <Text style={styles.settlementNote}>
                     {trip.settledAt
                       ? '지출을 수정하려면 정산을 다시 열어 주세요.'
@@ -4908,6 +5036,9 @@ const styles = StyleSheet.create({
   transferText: { flex: 1, color: colors.muted, fontSize: 12 },
   transferName: { color: colors.ink, fontWeight: '700' },
   transferAmount: { color: colors.ink, fontSize: 13, fontWeight: '800', marginLeft: 6 },
+  transferConfirm: { minHeight: 40, justifyContent: 'center', paddingHorizontal: 10, borderWidth: 1, borderColor: colors.green, borderRadius: 5, marginLeft: 8 },
+  transferConfirmed: { backgroundColor: colors.greenPale },
+  transferConfirmText: { color: colors.greenDark, fontSize: 11, fontWeight: '700' },
   emptyTransfer: { color: colors.muted, fontSize: 13, textAlign: 'center', paddingVertical: 20 },
   settlementNote: { color: colors.muted, fontSize: 11, lineHeight: 17, textAlign: 'center', marginBottom: 12 },
   localNote: { color: colors.muted, fontSize: 11, textAlign: 'center', marginTop: 24 },

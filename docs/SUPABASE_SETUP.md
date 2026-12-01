@@ -45,6 +45,7 @@ Supabase Dashboard의 SQL Editor에서 아래 파일을 순서대로 열어 전�
 22. [`../supabase/migrations/202610250001_group_trip_change_audit.sql`](../supabase/migrations/202610250001_group_trip_change_audit.sql)
 23. [`../supabase/migrations/202610250002_group_expense_audit_read_api.sql`](../supabase/migrations/202610250002_group_expense_audit_read_api.sql)
 24. [`../supabase/migrations/202610250003_group_trip_activity_details.sql`](../supabase/migrations/202610250003_group_trip_activity_details.sql)
+25. [`../supabase/migrations/202611260001_trip_settlement_requests.sql`](../supabase/migrations/202611260001_trip_settlement_requests.sql)
 
 1~6번 마이그레이션은 계정·친구·친구 알림·푸시 토큰 기능을 준비한다. 7번은 계정별 원격 모임 스냅샷과 친구 초대·수락을 추가한다. 8번은 초대 상태 조회, 생성자 전용 원격 모임 삭제, 계정 멤버 탈퇴, 생성자용 앱 내 알림을 추가한다. 9번은 초대받은 계정에게 초대 알림을 저장하고, 수락하면 모임 생성자에게 수락 알림을 저장한다. 10번은 알림 읽음 상태를 저장한다. 11번은 여행 시작 시각을 서버가 보호하도록 하고 lifecycle RPC를 준비한다. 12번은 예정일의 자동 시작을 끄고 활성 계정 회원에게 시작 확인 알림을 만들며, 사용자가 확인한 경우에만 서버 RPC가 여행을 시작하게 한다. `pg_cron`의 15분 스케줄러는 앱 내 알림 행만 생성하며 OS 푸시를 보내지 않는다. 사진 파일은 기기별 경로를 서버에 보내지 않으며 사진 메타데이터만 스냅샷에 포함된다. 모임 초대·탈퇴·삭제 및 여행 시작의 실제 기기 흐름은 별도로 검증해야 한다.
 
@@ -115,7 +116,7 @@ Android 원격 푸시를 위해 Firebase 프로젝트 `moyeogo-push-2026`에 And
 - 현재 SQLite 데이터 백업과 중복 없는 서버 이전
 - 초대 링크 화면과 초대 수락 화면
 - 비공개 사진 Storage bucket 생성/정책, 사진 업로드
-- 정산 생성·수정 무효화·송금 확인·여행 완료를 원자적으로 수행하는 서버 함수
+- 서버 정산 요청 migration 적용 및 계정 간 송금 확인 흐름 검증 (`202611260001` 적용 대기)
 - 알림 설정 OFF·로그아웃 후 미수신 검증; iOS 자격 증명과 실기기 검증
 - 친구를 모임에 초대하거나 그룹 초대 코드를 입력하는 화면
 

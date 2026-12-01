@@ -4,13 +4,12 @@ import {
   type ActivityRow,
   type GroupActivityEvent,
   type GroupActivityType,
-} from '../domain/groupActivity';
-import { supabase } from './supabase';
-import { GroupActivityRpcError } from './groupActivityRpcError';
+} from '../domain/groupActivity.ts';
+import { GroupActivityRpcError } from './groupActivityRpcError.ts';
 
-export { getGroupActivityRpcDiagnostic } from './groupActivityRpcError';
+export { getGroupActivityRpcDiagnostic } from './groupActivityRpcError.ts';
 
-export type { GroupActivityType, GroupActivityEvent } from '../domain/groupActivity';
+export type { GroupActivityType, GroupActivityEvent } from '../domain/groupActivity.ts';
 export type GroupActivityPage = { events: GroupActivityEvent[]; nextCursor: string | null };
 export type GroupActivityOptions = { tripId?: string; limit?: number; cursor?: string | null };
 
@@ -38,9 +37,10 @@ function isActivityRow(value: unknown): value is ActivityRow {
 export async function listGroupActivity(
   groupDbId: string,
   options: GroupActivityOptions = {},
-  client: SupabaseClient | null = supabase,
+  client?: SupabaseClient | null,
 ): Promise<GroupActivityPage> {
-  if (!client) throw new Error('Supabase is not configured.');
+  const rpcClient = client === undefined ? (await import('./supabase.ts')).supabase : client;
+  if (!rpcClient) throw new Error('Supabase is not configured.');
   if (!UUID_PATTERN.test(groupDbId)) throw new Error('Invalid group ID.');
   if (options.tripId === undefined || !TRIP_ID_PATTERN.test(options.tripId)) throw new Error('Invalid trip ID.');
   if (options.cursor != null && (typeof options.cursor !== 'string' || options.cursor.length > 256)) {
@@ -48,7 +48,7 @@ export async function listGroupActivity(
   }
   const requestedLimit = options.limit ?? 5;
   const limit = Number.isFinite(requestedLimit) ? Math.max(1, Math.min(5, Math.trunc(requestedLimit))) : 5;
-  const result = await client.rpc(GROUP_ACTIVITY_RPC_NAME, {
+  const result = await rpcClient.rpc(GROUP_ACTIVITY_RPC_NAME, {
     requested_group_id: groupDbId,
     requested_trip_id: options.tripId,
     requested_limit: limit,

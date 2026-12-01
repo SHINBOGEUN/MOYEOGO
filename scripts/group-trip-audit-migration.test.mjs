@@ -23,5 +23,6 @@ test('audit is appended by the matching event trigger and remains outside the ac
   assert.match(migration, /detail ->> 'action' is distinct from new\.action/);
   assert.match(migration, /insert into public\.group_sync_event_audit\(event_id,actor_user_id,action,occurred_at,before_state,after_state\)/);
   assert.doesNotMatch(activityApi, /group_sync_event_audit|before_state|after_state/);
-  assert.match(activityApi, /select\('id,group_id,trip_client_id,action,actor_user_id,created_at'\)/);
+  assert.match(activityApi, /rpcClient\.rpc\(GROUP_ACTIVITY_RPC_NAME/);
+  assert.doesNotMatch(activityApi, /from\('group_sync_event_audit'\)|select\('id,group_id,trip_client_id,action,actor_user_id,created_at'\)/);
 });

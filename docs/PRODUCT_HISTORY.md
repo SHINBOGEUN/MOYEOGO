@@ -746,3 +746,11 @@
 - **결과:** `202611260001_trip_settlement_requests.sql`에 버전 기반 무효화, 요청 이력 보존, 정산 대상 멤버 변경 감지, 버전 검증 RPC를 반영하고 client wrapper와 앱 호출을 연결했다. 원격 DB는 변경하지 않았다.
 - **검증:** `npm run check`가 TypeScript 검사와 82개 단위 테스트를 통과했고, `git diff --check`도 통과했다. SQL은 실제 데이터베이스에서 실행하지 않았으며 원격 Supabase에 접속하지 않았다.
 - **현재 기준:** [`DECISIONS.md`](DECISIONS.md)에는 client 및 migration 준비로 기록되어 있다. Supabase migration 적용과 실제 기기 동작은 아직 확인되지 않았다.
+
+### 107. 인증 외부 설정과 폰 왕복 점검
+
+- **요청과 이유** 이메일 가입, Google·Kakao 로그인에 남은 외부 설정과 앱 복귀를 점검해 실제로 검증된 범위를 확인해 달라고 요청했습니다.
+- **앱 점검 결과** 가입·비밀번호 로그인·OTP 처리에서 인증 세션을 공통 기준으로 판정합니다. 브라우저와 딥 링크가 같은 OAuth 코드를 전달하면 한 번만 교환하고 같은 교환 결과를 기다립니다.
+- **코드 검증** `npm run check`에서 TypeScript 검사와 OAuth 콜백 회귀 검증 2개를 포함한 단위 테스트 84개를 통과했습니다.
+- **외부 점검 결과** 2026-12-02 작업 PC에 앱용 로컬 Supabase 값이 없었고, `moyeogo.kr` 및 발신 DNS 이름은 `NXDOMAIN`을 반환했습니다. Supabase 관리 API와 KISA RDAP에 연결할 수 없었고 Resend Domains는 로그인이 필요했습니다. 도메인 등록 상태, 원격 인증 설정, 가입 메일 수신 및 이번 실기기 왕복은 확인하지 못했습니다.
+- **현재 기준** [Supabase 인증 설정 확인 결과](SUPABASE_SETUP.md#인증-설정-확인-결과)와 [Android 인증 왕복 검증](tasks/ANDROID_PHONE_TEST_CHECKLIST.md#인증-왕복-검증)에서 남은 작업과 검증 순서를 확인합니다.

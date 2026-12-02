@@ -42,6 +42,7 @@ import { getTripPhase } from './src/domain/tripLifecycle';
 import { formatTripDday, getMillisecondsUntilNextSeoulDay, getTripDday } from './src/domain/tripDday';
 import { getSignupPasswordError, getSignupPasswordRequirements } from './src/domain/passwordPolicy';
 import { hasVerifiedEmailForApp, isDuplicateSignupResponse } from './src/domain/authSignup';
+import { createAuthCallbackHandler } from './src/domain/authCallback';
 import { buildGroupMemberNames, buildRemoteFriendInvites, mergeSelectedFriendNames } from './src/domain/groupCreation';
 import { applyGroupEdits, getMemberRemovalError } from './src/domain/groupEditing';
 import * as WebBrowser from 'expo-web-browser';
@@ -77,6 +78,8 @@ import * as ImagePicker from 'expo-image-picker';
 import Storage from 'expo-sqlite/kv-store';
 
 WebBrowser.maybeCompleteAuthSession();
+
+const authRedirectUrl = () => ExpoLinking.createURL('auth/callback');
 
 type Screen =
   | 'home'
@@ -326,7 +329,12 @@ export default function App() {
   const [accountReturnScreen, setAccountReturnScreen] = useState<Screen>('home');
   const [notificationsEnabled, setNotificationsEnabled] = useState(true);
   const [profileBusy, setProfileBusy] = useState(false);
-  const processedAuthCodes = useRef(new Set<string>());
+  const [handleAuthCallback] = useState(() => createAuthCallbackHandler(authRedirectUrl(), async (code) => {
+    if (!supabase) throw new Error('계정 연결 설정이 필요해요.');
+    const { data, error } = await supabase.auth.exchangeCodeForSession(code);
+    if (error) throw error;
+    if (!hasVerifiedEmailForApp(data.session?.user)) throw new Error('로그인 세션을 확인하지 못했어요.');
+  }));
   const contentScroll = useRef<ScrollView>(null);
   const authNameInput = useRef<TextInput>(null);
   const authEmailInput = useRef<TextInput>(null);
@@ -349,35 +357,20 @@ export default function App() {
       return;
     }
     let active = true;
-    void client.auth.getSession().then(({ data }) => {
-      if (!active) return;
-      const sessionUser = data.session?.user ?? null;
-      const emailVerified = hasVerifiedEmailForApp(sessionUser);
-      setAuthUser(emailVerified ? sessionUser : null);
-      setAuthStatus(data.session && emailVerified ? 'signed-in' : 'signed-out');
-    }).catch(() => {
-      if (active) setAuthStatus('signed-out');
-    });
     const { data: authListener } = client.auth.onAuthStateChange((_event, session) => {
       if (!active) return;
       const sessionUser = session?.user ?? null;
-      const emailVerified = hasVerifiedEmailForApp(sessionUser);
-      setAuthUser(emailVerified ? sessionUser : null);
-      setAuthStatus(session && emailVerified ? 'signed-in' : 'signed-out');
+      const verifiedUser = hasVerifiedEmailForApp(sessionUser) ? sessionUser : null;
+      setAuthUser(verifiedUser);
+      setAuthStatus(verifiedUser ? 'signed-in' : 'signed-out');
     });
 
     const exchangeAuthUrl = async (url: string | null) => {
-      if (!url) return;
+      if (!active || !url) return;
       try {
-        const code = new URL(url).searchParams.get('code');
-        if (code && !processedAuthCodes.current.has(code)) {
-          processedAuthCodes.current.add(code);
-          const { error } = await client.auth.exchangeCodeForSession(code);
-          if (error) throw error;
-          setAuthMessage('로그인되었습니다.');
-        }
+        await handleAuthCallback(url);
       } catch (error) {
-        setAuthMessage(error instanceof Error ? error.message : '인증 링크를 확인하지 못했어요.');
+        if (active) setAuthMessage(error instanceof Error ? error.message : '인증 링크를 확인하지 못했어요.');
       }
     };
     void Linking.getInitialURL().then(exchangeAuthUrl);
@@ -387,7 +380,7 @@ export default function App() {
       authListener.subscription.unsubscribe();
       linkListener.remove();
     };
-  }, []);
+  }, [handleAuthCallback]);
 
   const refreshSocialData = async () => {
     if (!supabase || !authUser) return;
@@ -1125,8 +1118,6 @@ export default function App() {
     setScreen('account');
   };
 
-  const authRedirectUrl = () => ExpoLinking.createURL('auth/callback');
-
   const getSignupEmail = () => {
     const local = authEmailLocal.trim().replace(/[@\s]/g, '');
     const domain = (authEmailDomain === 'custom' ? authEmailCustomDomain : authEmailDomain)
@@ -1190,8 +1181,7 @@ export default function App() {
         setAuthPassword('');
         setAuthPasswordConfirmation('');
         if (data.session) {
-          setAuthUser(data.user ?? null);
-          setAuthStatus('signed-in');
+          if (!hasVerifiedEmailForApp(data.session.user)) throw new Error('이메일 인증을 완료한 뒤 로그인해 주세요.');
           setAuthMessage('계정이 만들어졌어요.');
         } else {
           setAuthVerificationEmail(email);
@@ -1203,8 +1193,7 @@ export default function App() {
       } else {
         const { data, error } = await supabase.auth.signInWithPassword({ email, password: authPassword });
         if (error) throw error;
-        setAuthUser(data.user ?? null);
-        setAuthStatus('signed-in');
+        if (!hasVerifiedEmailForApp(data.session?.user)) throw new Error('이메일 인증을 완료한 뒤 로그인해 주세요.');
         setAuthMessage('로그인되었습니다.');
       }
     } catch (error) {
@@ -1233,8 +1222,7 @@ export default function App() {
         type: 'email',
       });
       if (error) throw error;
-      setAuthUser(data.user ?? null);
-      setAuthStatus(data.session ? 'signed-in' : 'signed-out');
+      if (data.session && !hasVerifiedEmailForApp(data.session.user)) throw new Error('이메일 인증 상태를 확인하지 못했어요.');
       setAuthVerificationPending(false);
       setAuthVerificationEmail('');
       setAuthOtp('');
@@ -1296,17 +1284,11 @@ export default function App() {
       });
       if (error) throw error;
       if (!data.url) throw new Error('로그인 주소를 만들지 못했어요.');
-      const providerRedirectTo = new URL(data.url).searchParams.get('redirect_to');
-      console.info('[auth redirect check]', { provider, redirectTo, providerRedirectTo });
       const result = await WebBrowser.openAuthSessionAsync(data.url, redirectTo);
       if (result.type === 'success') {
-        const code = new URL(result.url).searchParams.get('code');
-        if (!code) throw new Error('인증 완료 코드를 받지 못했어요.');
-        if (!processedAuthCodes.current.has(code)) {
-          processedAuthCodes.current.add(code);
-          const { error: exchangeError } = await supabase.auth.exchangeCodeForSession(code);
-          if (exchangeError) throw exchangeError;
-        }
+        const exchange = handleAuthCallback(result.url);
+        if (!exchange) throw new Error('인증 완료 코드를 받지 못했어요.');
+        await exchange;
         setAuthMessage('로그인되었습니다.');
       }
     } catch (error) {

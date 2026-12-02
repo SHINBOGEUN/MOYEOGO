@@ -61,7 +61,9 @@ Supabase Dashboard의 SQL Editor에서 아래 파일을 순서대로 열어 전�
 
 ## 3. 이메일 인증번호와 확인 메일
 
-Supabase Dashboard → **Authentication → URL Configuration**에서 Site URL과 Redirect URLs를 모두 `moyeogo://auth/callback`으로 설정한다. 현재 `myg` 프로젝트의 허용 주소는 이 앱 링크 하나다. Google·Kakao 로그인은 설치형 개발 빌드에서 이 주소로 앱에 돌아온다. Expo Go의 OAuth 복귀는 공식 지원 대상이 아니므로 소셜 로그인 검증에는 설치형 개발 빌드를 사용한다. 갤럭시 실기기에서 개발 빌드로 Google 로그인과 앱 복귀를 확인했다. 개발 서버는 `npx.cmd expo start --dev-client --lan --port 8083 --clear`로 실행하며, 갤럭시와 개발 PC가 같은 네트워크에 있어야 한다.
+Supabase Dashboard → **Authentication → URL Configuration**에서 Site URL과 Redirect URLs를 모두 `moyeogo://auth/callback`으로 설정합니다. Google·Kakao 로그인은 설치형 개발 빌드에서 이 주소로 앱에 돌아옵니다. 이전 갤럭시 점검에서는 개발 빌드로 Google 로그인과 앱 복귀를 확인했고, `myg` 프로젝트의 Redirect URLs에는 이 앱 링크만 남겼습니다. [당시 확인 기록](PRODUCT_HISTORY.md#69-갤럭시-로그인-복귀-주소-재설정)을 참고하세요.
+
+설치된 개발 빌드가 LAN으로 접속할 Metro 서버를 따로 시작할 때는 `npx.cmd expo start --dev-client --lan --port 8083 --clear`를 실행하고 폰과 개발 PC를 같은 네트워크에 연결합니다.
 
 Authentication 설정에서 이메일 가입과 **Confirm email**을 켠다. 이메일 제공자 설정에서 **Email OTP expiry**를 `180`초, **Email OTP length**를 `6`자리로 설정해야 앱의 3분 카운트다운과 여섯 자리 입력란이 서버 설정과 일치한다. 확인하지 않은 이메일도 인증 대기를 위해 Auth 사용자 목록에 임시 행으로 표시될 수 있지만, 확인 전에는 로그인 세션이 발급되지 않아 앱에 들어갈 수 없다. 중복 가입 응답은 Supabase가 계정 열거를 막기 위해 가릴 수 있으므로, 앱은 그 응답을 새 메일 발송 성공으로 표시하지 않고 로그인 화면으로 안내한다.
 
@@ -69,7 +71,9 @@ Authentication 설정에서 이메일 가입과 **Confirm email**을 켠다. 이
 
 같은 Email 설정에서 비밀번호 최소 길이를 `8`자로 둔다. 앱 회원가입 폼은 여기에 영문 대문자와 지원 특수문자 포함 여부 및 비밀번호 확인을 검사한다. Supabase의 서버 측 문자군 정책을 더 강하게 켜면 소문자와 숫자도 함께 요구될 수 있으므로, 해당 설정을 바꿀 때는 앱의 표시 규칙도 함께 맞춘다.
 
-현재 테스트 프로젝트에는 Resend의 Sending access API key를 발급해 Supabase SMTP Password로 저장했고 Username은 `resend`로 설정했다. 키 값은 저장소나 앱 코드에 기록하지 않는다. Resend에 `moyeogo.kr`을 추가하고 Supabase Sender email을 `noreply@moyeogo.kr`로 설정했지만, Resend Domains 상태는 DNS 검증 대기다. DNS가 검증되지 않아 실제 가입 인증 메일 발송은 아직 확인되지 않았다. 도메인 DNS 관리 화면에 Resend가 보여주는 레코드를 등록한 뒤 다시 검증한다. 도메인이 없으면 Resend의 예제 발신 주소는 테스트 범위에 제한되고 실제 가입자에게 보내는 용도로 쓸 수 없다. Authentication → **Email Templates → Confirm signup**에서 링크 대신 일회용 번호를 보내도록 확인 메일 본문을 바꾼다. 기본 `{{ .ConfirmationURL }}` 대신 아래처럼 `{{ .Token }}`을 포함한다.
+이전 설정에서는 Resend의 Sending access API key를 Supabase SMTP Password에 저장했고, Username은 `resend`, Sender email은 `noreply@moyeogo.kr`로 설정했습니다. Resend에 `moyeogo.kr`을 추가했을 때는 DNS 검증 대기 상태였습니다. 현재 확인 결과와 남은 설정은 [인증 설정 확인 결과](#인증-설정-확인-결과)를 참고하세요.
+
+Authentication → **Email Templates → Confirm signup**에서 일회용 번호를 보내도록 확인 메일 본문에 아래처럼 `{{ .Token }}`을 포함합니다.
 
 ```text
 모여Go 이메일 인증번호: {{ .Token }}
@@ -83,7 +87,7 @@ Authentication 설정에서 이메일 가입과 **Confirm email**을 켠다. 이
 1. Google Cloud Console에서 OAuth 동의 화면과 OAuth Web client를 만든다.
 2. Supabase Dashboard → Authentication → Providers → Google에서 client ID와 client secret을 설정한다.
 3. Supabase가 표시하는 Provider Callback URL (`https://<project-ref>.supabase.co/auth/v1/callback`)을 Google OAuth client의 Authorized redirect URI로 등록한다.
-4. Supabase Authentication URL Configuration에는 앱으로 돌아오는 개발/네이티브 Redirect URL을 허용한다.
+4. Supabase Authentication URL Configuration에는 앱 복귀 주소 `moyeogo://auth/callback`을 허용합니다.
 
 Google client secret은 Google/Supabase 설정 화면에만 입력하고 앱이나 저장소에 넣지 않는다.
 
@@ -93,14 +97,32 @@ Google client secret은 Google/Supabase 설정 화면에만 입력하고 앱이�
 2. 동의 항목에서 필요한 프로필 닉네임과 이메일을 설정한다. 이메일은 Kakao 계정의 제공/동의 상태에 따라 없을 수 있으므로 앱은 이메일만으로 기존 모임 멤버를 자동 연결하지 않는다.
 3. Supabase Dashboard → Authentication → Providers → Kakao에서 REST API key와 Client Secret을 설정한다.
 4. Supabase가 표시하는 Provider Callback URL (`https://<project-ref>.supabase.co/auth/v1/callback`)을 Kakao Developers의 Redirect URI로 등록한다.
-5. Supabase Authentication URL Configuration에는 별도로 앱의 개발/네이티브 Redirect URL을 허용한다.
+5. Supabase Authentication URL Configuration에는 앱 복귀 주소 `moyeogo://auth/callback`을 허용합니다.
+
+### 인증 설정 확인 결과
+
+2026-12-02에 작업 PC에서 로컬 설정 유무와 DNS를 확인했습니다. 원격 설정은 미완료입니다. 이 환경에서는 Supabase 관리 API에 연결하지 못했고, Resend Domains는 로그인 화면으로 이동했습니다. Supabase, Resend, OAuth 및 도메인 관리에 사용할 인증된 접속 경로를 확보하지 못했습니다.
+
+| 설정 | 이번 확인 결과 |
+| --- | --- |
+| 앱의 Supabase URL과 publishable key | 로컬 `.env` 계열 개발 파일과 셸 환경에서 두 값이 모두 확인되지 않았습니다. 저장소의 `.env.example`에는 예시 값만 있습니다. |
+| 이메일 제공자와 OTP | 이전에 OTP를 180초·6자리로 저장한 기록이 있습니다. 현재 이메일 가입·Confirm email 활성화 및 OTP 값은 확인 못 함입니다. |
+| Confirm signup 템플릿과 Custom SMTP | Resend SMTP 입력 이력은 있습니다. 현재 템플릿의 `{{ .Token }}`, SMTP 활성화·발신 주소와 키 유효성, 가입 메일 수신은 확인 못 함입니다. |
+| Google·Kakao 제공자와 복귀 주소 | 두 제공자 활성화 및 Google 앱 복귀의 과거 기록이 있습니다. 현재 제공자 키와 각 제공자 콘솔의 Supabase callback, Supabase Site URL·Redirect URLs는 확인 못 함입니다. |
+| Resend의 `moyeogo.kr` | 작업 PC의 DNS에서 도메인의 NS, `send.moyeogo.kr`의 MX·TXT, `resend._domainkey.moyeogo.kr`의 TXT가 모두 `NXDOMAIN`이었습니다. 별도 공개 DNS와 KISA RDAP에는 이 PC에서 연결하지 못했습니다. 도메인 등록 상태와 Resend Domains의 현재 검증 상태는 확인 못 함입니다. |
+
+관리 콘솔에 접속할 수 있는 환경에서 아래 항목을 확인합니다. 이메일 발송은 도메인 검증부터 진행합니다. OAuth 제공자 설정과 앱 복귀는 이메일 발송 설정과 별도로 확인할 수 있습니다.
+
+1. `myg` 프로젝트에서 Project URL과 Publishable key를 확인해 앱 실행 PC의 Git에서 제외된 `.env`에 입력하고 개발 서버를 다시 시작합니다. [Supabase `myg` 프로젝트](https://supabase.com/dashboard/project/lucgrjuewvvpgmdzjeys)
+2. `moyeogo.kr`의 등록·만료 상태를 조회하고 등록업체에 설정된 네임서버를 확인합니다. 도메인 관리 화면에 접속할 수 있다면 Resend Domains에 표시된 발송용 MX·SPF·DKIM을 해당 네임서버의 DNS 관리 화면에 등록하고, Resend Domains에서 `Verified`를 확인합니다. 등록이 필요하면 도메인 소유자가 등록 절차를 진행합니다. [KISA WHOIS 조회](https://whois.kr/) · [KRNIC 등록 안내](https://www.krnic.or.kr/jsp/eng/domain/registration/registration.jsp) · [Resend 도메인 설정](https://resend.com/docs/dashboard/domains/introduction)
+3. Supabase Email 제공자의 이메일 가입·Confirm email, OTP 만료 180초·길이 6자리, Confirm signup의 `{{ .Token }}`과 Custom SMTP 발신 설정을 확인합니다. 신규 테스트 주소로 가입한 뒤 Resend의 발송 기록과 실제 수신함의 6자리 번호까지 확인합니다. [Supabase Custom SMTP](https://supabase.com/docs/guides/auth/auth-smtp) · [Supabase 이메일 템플릿](https://supabase.com/docs/guides/auth/auth-email-templates)
+4. Supabase의 Google·Kakao 제공자가 활성화되어 있고 각각의 키가 저장됐는지 확인합니다. 공급자 콘솔의 Redirect URI에는 Supabase가 표시한 HTTPS callback을, Supabase Site URL과 Redirect URLs에는 `moyeogo://auth/callback`을 확인합니다. 앱 복귀 검증은 다음 절 순서로 진행합니다.
 
 ## 6. 기기 테스트
 
-- 회원가입에서 이메일 아이디와 기본 도메인 또는 직접 입력 도메인을 조합하고, 받은 인증번호를 3분 안에 입력해 계정을 확인한다. 60초 후 재전송해 새 번호가 이전 번호를 대체하고 타이머가 갱신되는지도 확인한다.
-- 같은 계정으로 로그인/로그아웃을 확인한다. 앱을 다시 켠 뒤 세션이 유지되는지 확인한다.
-- Google과 Kakao 각각 브라우저 로그인, 앱 복귀, 취소 흐름을 확인한다.
-- 설정값이 없으면 앱은 계정 없이 기존 로컬 사용을 계속 허용한다.
+설치형 개발 빌드에서 이메일 가입, 세션 복원 및 Google·Kakao 앱 복귀를 [Android 폰 테스트 체크리스트](tasks/ANDROID_PHONE_TEST_CHECKLIST.md#인증-왕복-검증) 순서대로 확인합니다. 이번 실기기 결과는 확인 못 함입니다.
+
+Supabase URL 또는 publishable key가 없으면 앱은 인증 화면에 설정 안내를 표시하고 앱 페이지 진입을 막습니다. 기기의 기존 로컬 기록은 보존합니다. 앱 페이지를 열려면 로그인 세션이 필요하며, 세션에 이메일이 있으면 이메일 확인도 완료되어야 합니다.
 
 ## 7. 친구 알림과 푸시
 

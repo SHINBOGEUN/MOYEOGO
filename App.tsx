@@ -26,7 +26,9 @@ import {
   type Member,
 } from './src/domain/settlement';
 import type { Group, Trip, TripPhoto } from './src/domain/models';
-import { createAccountGroupStore } from './src/data/groupStore';
+import { createAccountGroupStore, loadLegacyMigrationSnapshot, loadLocalMigrationJob } from './src/data/groupStore';
+import { createLocalMigrationJob, runLocalMigration } from './src/data/localDataMigration';
+import { localMigrationPhotos, previewLocalMigration, type LocalMigrationJob, type OwnerChoice } from './src/domain/localDataMigration';
 import { DateRangePicker, formatDateRange } from './src/components/DateRangePicker';
 import { KeyboardActionAccessory } from './src/components/KeyboardActionAccessory';
 import { RegionPicker } from './src/components/RegionPicker';
@@ -100,6 +102,7 @@ type InvitationLinkPreviewState = { link: GroupInvitationLink; userId: string } 
 
 type Screen =
   | 'home'
+  | 'local-migration'
   | 'groups'
   | 'trips'
   | 'map'
@@ -224,6 +227,15 @@ export default function App() {
   const [storageError, setStorageError] = useState<string | null>(null);
   const [storageLoadAttempt, setStorageLoadAttempt] = useState(0);
   const [storageUserId, setStorageUserId] = useState<string | null>(null);
+  const [legacyMigration, setLegacyMigration] = useState<{ groups: Group[]; job: LocalMigrationJob | null } | 'error' | null>(null);
+  const [migrationLoadAttempt, setMigrationLoadAttempt] = useState(0);
+  const [migrationUser, setMigrationUser] = useState<string | null>(null);
+  const [migrationChoices, setMigrationChoices] = useState<ReadonlyMap<string, OwnerChoice>>(new Map());
+  const [migrationPhotos, setMigrationPhotos] = useState(false);
+  const [migrationLocation, setMigrationLocation] = useState(false);
+  const [migrationError, setMigrationError] = useState('');
+  const [migrationBusy, setMigrationBusy] = useState(false);
+  const migrationOperation = useRef(false);
   const [screen, setScreen] = useState<Screen>('home');
   const [activeTab, setActiveTab] = useState<PrimaryTab>('home');
   const [selectedGroupId, setSelectedGroupId] = useState<string | null>(null);
@@ -357,6 +369,19 @@ export default function App() {
   activeNotificationUser.current = authStatus === 'signed-in' ? authUser?.id ?? null : null;
   const remoteGroupRefreshGeneration = useRef(new RemoteGroupRefreshGeneration());
   remoteGroupRefreshGeneration.current.setActiveUser(activeNotificationUser.current);
+  useEffect(() => {
+    let active = true;
+    void Promise.all([loadLegacyMigrationSnapshot(), loadLocalMigrationJob()])
+      .then(([groups, job]) => { if (active) setLegacyMigration({ groups, job }); })
+      .catch(() => { if (active) setLegacyMigration('error'); });
+    return () => { active = false; };
+  }, [migrationLoadAttempt]);
+  useEffect(() => {
+    if (migrationUser && activeNotificationUser.current !== migrationUser) {
+      setMigrationUser(null);
+      setScreen((current) => current === 'local-migration' ? 'account' : current);
+    }
+  }, [authStatus, authUser?.id, migrationUser]);
   const [settlementReturnScreen, setSettlementReturnScreen] = useState<'trip' | 'settlements'>('trip');
   const [accountReturnScreen, setAccountReturnScreen] = useState<Screen>('home');
   const [notificationsEnabled, setNotificationsEnabled] = useState(true);
@@ -987,7 +1012,9 @@ export default function App() {
   const currentMemberId = group && authUser?.id
     ? Object.entries(remoteMemberAccounts[group.id] ?? {}).find(([, userId]) => userId === authUser.id)?.[0]
     : undefined;
-  const isGroupOwner = Boolean(group && authUser?.id && remoteMemberAccounts[group.id]?.[group.members[0]?.id] === authUser.id);
+  const ownerMemberId = group?.ownerMemberId ?? group?.members[0]?.id;
+  const isGroupOwner = Boolean(group && ownerMemberId && authUser?.id && remoteMemberAccounts[group.id]?.[ownerMemberId] === authUser.id);
+  const editableMembers = editMembers.filter(({ id }) => id !== ownerMemberId);
   const isAccountMember = Boolean(currentMemberId && remoteMemberStatuses[group?.id ?? '']?.[currentMemberId] === 'active');
   const selectedGroupDbId = group ? remoteGroupDbIds[group.id] : undefined;
   const canEditGroup = selectedGroupDbId === undefined
@@ -1103,7 +1130,8 @@ export default function App() {
         const bytes = await downloadRemoteTripPhoto(supabase!, photo.storageKey);
         const directory = new Directory(Paths.cache, 'moyeogo-trip-photos', dbId, tripId);
         directory.create({ intermediates: true, idempotent: true });
-        const extension = photo.mimeType === 'image/png' ? 'png' : photo.mimeType === 'image/webp' ? 'webp' : 'jpg';
+        const extension = photo.mimeType === 'image/png' ? 'png' : photo.mimeType === 'image/webp' ? 'webp'
+          : photo.mimeType === 'image/heic' ? 'heic' : photo.mimeType === 'image/heif' ? 'heif' : 'jpg';
         const file = new File(directory, `${photo.id}.${extension}`);
         file.write(bytes);
         setGroups((current) => current.map((item) => item.id !== groupId ? item : {
@@ -1181,6 +1209,7 @@ export default function App() {
     else if (screen === 'settlement') setScreen(settlementReturnScreen);
     else if (screen === 'settlements') setScreen('trips');
     else if (screen === 'add-expense' || screen === 'edit-expense') setScreen('trip');
+    else if (screen === 'local-migration') setScreen('account');
     else if (screen === 'account') setScreen(accountReturnScreen);
     else if (screen === 'notifications') setScreen(notificationReturnScreen);
   };
@@ -1188,7 +1217,7 @@ export default function App() {
   const openAccount = () => {
     if (screen === 'account') return;
     Keyboard.dismiss();
-    setAccountReturnScreen(screen);
+    if (screen !== 'local-migration') setAccountReturnScreen(screen);
     setScreen('account');
   };
 
@@ -1835,6 +1864,144 @@ export default function App() {
     </SafeAreaView>
   );
 
+  const retryLegacyMigrationLoad = () => {
+    setLegacyMigration(null);
+    setMigrationLoadAttempt((attempt) => attempt + 1);
+  };
+
+  const openLocalMigration = () => {
+    if (!authUser) return;
+    if (migrationUser !== authUser.id) {
+      setMigrationChoices(new Map());
+      setMigrationPhotos(false);
+      setMigrationLocation(false);
+      setMigrationError('');
+    }
+    setMigrationUser(authUser.id);
+    setScreen('local-migration');
+  };
+
+  const startLocalMigration = async () => {
+    const userId = authUser?.id;
+    if (!supabase || !userId || migrationOperation.current || migrationUser !== userId
+      || !legacyMigration || legacyMigration === 'error' || storageUserId !== userId) return;
+    if (legacyMigration.job?.complete || (legacyMigration.job && legacyMigration.job.userId !== userId)) return;
+    const isActive = () => activeNotificationUser.current === userId && !signingOut.current;
+    migrationOperation.current = true;
+    setMigrationBusy(true);
+    setMigrationError('');
+    try {
+      const job = legacyMigration.job ?? await createLocalMigrationJob(
+        userId, legacyMigration.groups, migrationChoices, migrationPhotos, migrationLocation,
+      );
+      await runLocalMigration(supabase, job, legacyMigration.groups, isActive, (updated) => {
+        setLegacyMigration({ groups: legacyMigration.groups, job: updated });
+      }, async () => isActive() && (await refreshRemoteGroupData(userId)).groupsLoaded && isActive());
+    } catch (error) {
+      if (isActive()) setMigrationError(error instanceof Error ? error.message : '이전을 마치지 못했습니다. 다시 시도해 주세요.');
+      // A job may have been written just as the account changed.
+      if (!isActive()) {
+        setMigrationLoadAttempt((attempt) => attempt + 1);
+      }
+    } finally {
+      migrationOperation.current = false;
+      setMigrationBusy(false);
+    }
+  };
+
+  const renderLegacyPreview = () => {
+    if (legacyMigration === 'error') return <View style={styles.accountCard}>
+      <Text style={styles.accountRowDescription}>이 기기의 기존 기록 또는 이전 상태를 읽지 못했습니다.</Text>
+      <SecondaryButton title="다시 읽기" compact onPress={retryLegacyMigrationLoad} />
+    </View>;
+    if (!legacyMigration?.groups.length) return null;
+    const preview = previewLocalMigration(legacyMigration.groups);
+    return <View style={styles.accountCard}>
+      <Text style={styles.cardTitle}>이 휴대폰에 보관된 기록</Text>
+      <Text style={styles.cardDescription}>모임 {preview.groups}개 · 여행 {preview.trips}건 · 지출 {preview.expenses}건 · 사진 {preview.photos}장</Text>
+      <Text style={styles.cardDescription}>여행 종료 {preview.ended}건 · 정산 완료 {preview.settled}건</Text>
+      {legacyMigration.groups.map((item) => <Text key={item.id} style={styles.helperText}>{item.name} · 여행 {item.trips.length}건</Text>)}
+    </View>;
+  };
+
+  const renderLocalMigration = () => {
+    if (migrationUser !== authUser?.id) return null;
+    if (!legacyMigration) return <ActivityIndicator color={colors.primary} />;
+    if (legacyMigration === 'error') return renderLegacyPreview();
+    const { groups: originals, job } = legacyMigration;
+    if (job && job.userId !== authUser?.id) {
+      return <Text style={styles.screenDescription}>다른 계정으로 시작한 이전입니다. 해당 계정으로 로그인하면 진행 상태를 확인할 수 있습니다.</Text>;
+    }
+    if (!originals.length) return <Text style={styles.screenDescription}>이전할 기존 기록이 없습니다.</Text>;
+    if (job?.complete) return <>
+      <Text style={styles.screenTitle}>이전을 완료했습니다</Text>
+      <Text style={styles.screenDescription}>서버에서 기록을 확인했습니다. 기존 기록과 사진 원본은 이 휴대폰에 보관됩니다.</Text>
+      <PrimaryButton title="내 모임 열기" onPress={() => setScreen('groups')} />
+    </>;
+
+    const photoCount = previewLocalMigration(originals).photos;
+    const chosen = (groupId: string, choice: OwnerChoice) => {
+      setMigrationChoices((current) => new Map(current).set(groupId, choice));
+    };
+    const progress = job ? Object.values(job.photoProgress) : [];
+    return <>
+      <Text style={styles.screenTitle}>이 휴대폰 기록 이전</Text>
+      <Text style={styles.screenDescription}>받을 계정은 {authUser?.email ?? ownerNickname}입니다. 옮긴 모임의 소유자는 이 계정이며, 기존 멤버는 초대를 수락한 뒤 계정이 연결됩니다.</Text>
+      {renderLegacyPreview()}
+      {job ? <View style={styles.accountCard}>
+        <Text style={styles.cardTitle}>선택한 이전 범위</Text>
+        <Text style={styles.cardDescription}>
+          {job.includePhotos ? `사진 ${localMigrationPhotos(job).length}장 · 위치 ${job.includeLocation ? '포함' : '제외'}` : '사진은 이 휴대폰에 보관'}
+        </Text>
+        {job.includePhotos ? <Text style={styles.cardDescription} accessibilityLiveRegion="polite">
+          업로드 {progress.filter(({ status }) => status === 'uploaded').length}장 · 실패 {progress.filter(({ status }) => status === 'failed').length}장
+        </Text> : null}
+        {job.groups.map((item) => <Text key={item.id} style={styles.helperText}>
+          {item.name} · 소유자 {item.members.find(({ id }) => id === item.ownerMemberId)?.name}
+        </Text>)}
+      </View> : <>
+        {originals.map((item) => {
+          const choice = migrationChoices.get(item.id);
+          return <View key={item.id} style={styles.accountCard}>
+            <Text style={styles.cardTitle}>{item.name}</Text>
+            <Text style={styles.fieldLabel}>소유자로 연결할 본인 항목</Text>
+            {item.members.map((member, index) => {
+              const selected = choice && 'memberId' in choice && choice.memberId === member.id;
+              return <Pressable key={member.id} disabled={migrationBusy} accessibilityRole="radio" accessibilityState={{ checked: Boolean(selected) }}
+                onPress={() => chosen(item.id, { memberId: member.id })} style={styles.accountToggleRow}>
+                <Text style={styles.accountRowTitle}>{selected ? '●' : '○'} {index + 1}. {member.name}</Text>
+              </Pressable>;
+            })}
+            <Pressable disabled={migrationBusy} accessibilityRole="radio" accessibilityState={{ checked: Boolean(choice && 'newName' in choice) }}
+              onPress={() => chosen(item.id, { newName: '' })} style={styles.accountToggleRow}>
+              <Text style={styles.accountRowTitle}>{choice && 'newName' in choice ? '●' : '○'} 새 본인 항목 추가</Text>
+            </Pressable>
+            {choice && 'newName' in choice ? <Field label="추가할 본인 이름" placeholder="이름 입력" editable={!migrationBusy}
+              value={choice.newName} onChangeText={(newName) => chosen(item.id, { newName })} /> : null}
+          </View>;
+        })}
+        {photoCount > 0 ? <View style={styles.accountCard}>
+          <Pressable disabled={migrationBusy} accessibilityRole="checkbox" accessibilityState={{ checked: migrationPhotos }}
+            onPress={() => { setMigrationPhotos(!migrationPhotos); setMigrationLocation(false); }} style={styles.accountToggleRow}>
+            <Text style={styles.accountRowTitle}>{migrationPhotos ? '☑' : '☐'} 사진 {photoCount}장을 비공개 서버에 저장</Text>
+          </Pressable>
+          {migrationPhotos ? <>
+            <Pressable disabled={migrationBusy} accessibilityRole="checkbox" accessibilityState={{ checked: migrationLocation }}
+              onPress={() => setMigrationLocation(!migrationLocation)} style={styles.accountToggleRow}>
+              <Text style={styles.accountRowTitle}>{migrationLocation ? '☑' : '☐'} 사진에 포함된 위치 정보도 저장</Text>
+            </Pressable>
+            <Text style={styles.helperText}>위치를 제외하면 JPEG·PNG·WebP 복사본에서 위치 메타데이터를 제거합니다. HEIC·HEIF 원본을 올리려면 위치 포함을 선택해야 합니다.</Text>
+          </> : null}
+        </View> : null}
+      </>}
+      <Text style={styles.helperText}>이전 중이나 완료 후에도 기존 기록과 원본 사진은 이 휴대폰에 보관됩니다.</Text>
+      {migrationError ? <Text style={styles.formError} accessibilityLiveRegion="polite">{migrationError}</Text> : null}
+      <PrimaryButton title={migrationBusy ? '이전 및 서버 확인 중…' : job ? '이전 다시 시도' : '이 계정으로 이전 시작'}
+        disabled={migrationBusy || (!job && originals.some((item) => !migrationChoices.has(item.id)))}
+        onPress={() => { Keyboard.dismiss(); void startLocalMigration(); }} />
+    </>;
+  };
+
   const renderAccountPanel = () => (
     <>
       <View style={styles.accountProfileCard}>
@@ -1893,6 +2060,9 @@ export default function App() {
         {pushMessage ? <Text style={styles.accountFootnote} accessibilityLiveRegion="polite">{pushMessage}</Text> : null}
       </View>
 
+      {legacyMigration === 'error' || legacyMigration?.groups.length ? (
+        <SecondaryButton title="이 휴대폰 기록 이전" onPress={openLocalMigration} />
+      ) : null}
       <Pressable style={styles.logoutButton} onPress={() => { void signOut(); }} disabled={authBusy} accessibilityRole="button">
         <Text style={styles.logoutButtonText}>{authBusy ? '로그아웃 중…' : '로그아웃'}</Text>
       </Pressable>
@@ -2050,7 +2220,7 @@ export default function App() {
       {authUser ? (
         <>
           <Text style={styles.screenTitle}>내 계정</Text>
-          <Text style={styles.screenDescription}>이 계정의 모임과 여행은 이 기기에 따로 저장됩니다. 로그인 전 기록은 지우지 않고 보관하지만, 계정으로 가져오기와 다른 기기 동기화는 아직 지원하지 않아요.</Text>
+          <Text style={styles.screenDescription}>이 계정의 모임과 여행은 이 기기에 따로 저장됩니다.</Text>
         </>
       ) : (
         <>
@@ -3379,6 +3549,8 @@ export default function App() {
 
   const headerContext = screen === 'home'
     ? '친구들과 함께'
+    : screen === 'local-migration'
+      ? '휴대폰 기록 이전'
     : screen === 'groups'
       ? '내 모임'
       : screen === 'trips'
@@ -3427,7 +3599,8 @@ export default function App() {
         >
           <Text style={styles.journalTripNote}>친구와 함께한 여행을 기록하는 곳</Text>
           {invitationLink?.kind === 'valid' ? <Text style={styles.cardDescription}>로그인하면 받은 모임 초대를 확인할 수 있어요.</Text> : null}
-          {renderAuthPanel()}
+          {renderLegacyPreview()}
+          {legacyMigration === null ? <ActivityIndicator color={colors.primary} /> : renderAuthPanel()}
         </ScrollView>
       </SafeAreaView>
     );
@@ -3555,6 +3728,7 @@ export default function App() {
           </View>
         ) : null}
         {screen === 'account' && renderAccountPanel()}
+        {screen === 'local-migration' && renderLocalMigration()}
         {screen === 'notifications' && renderNotificationsPanel()}
         {screen === 'friends' && renderFriendsPanel()}
         {screen === 'home' && (
@@ -3938,15 +4112,15 @@ export default function App() {
             {(!authUser || remoteGroupSnapshotState === 'ready') ? <View accessibilityLabel="모임 구성원 상태">
               {group.members.some((member) => remoteMemberStatuses[group.id]?.[member.id] === 'pending') ? <>
                 <SectionTitle title="초대 수락 대기" trailing={`${group.members.filter((member) => remoteMemberStatuses[group.id]?.[member.id] === 'pending').length}명`} />
-                <View style={styles.memberChipFlow}>{group.members.filter((member) => remoteMemberStatuses[group.id]?.[member.id] === 'pending').map((member) => <GroupMemberChip key={member.id} member={member} status="pending" owner={member.id === group.members[0]?.id} registered={Boolean(remoteMemberAccounts[group.id]?.[member.id])} />)}</View>
+                <View style={styles.memberChipFlow}>{group.members.filter((member) => remoteMemberStatuses[group.id]?.[member.id] === 'pending').map((member) => <GroupMemberChip key={member.id} member={member} status="pending" owner={member.id === ownerMemberId} registered={Boolean(remoteMemberAccounts[group.id]?.[member.id])} />)}</View>
               </> : null}
               {group.members.some((member) => isMemberActiveForDisplay(member.id, remoteMemberStatuses[group.id]?.[member.id], Boolean(authUser))) ? <>
                 <SectionTitle title="참여 중" trailing={`${group.members.filter((member) => isMemberActiveForDisplay(member.id, remoteMemberStatuses[group.id]?.[member.id], Boolean(authUser))).length}명`} />
-                <View style={styles.memberChipFlow}>{group.members.filter((member) => isMemberActiveForDisplay(member.id, remoteMemberStatuses[group.id]?.[member.id], Boolean(authUser))).map((member) => <GroupMemberChip key={member.id} member={member} status="active" owner={member.id === group.members[0]?.id} registered={Boolean(remoteMemberAccounts[group.id]?.[member.id])} />)}</View>
+                <View style={styles.memberChipFlow}>{group.members.filter((member) => isMemberActiveForDisplay(member.id, remoteMemberStatuses[group.id]?.[member.id], Boolean(authUser))).map((member) => <GroupMemberChip key={member.id} member={member} status="active" owner={member.id === ownerMemberId} registered={Boolean(remoteMemberAccounts[group.id]?.[member.id])} />)}</View>
               </> : null}
               {group.members.some((member) => remoteMemberStatuses[group.id]?.[member.id] === 'removed') ? <>
                 <SectionTitle title="탈퇴 또는 제외" trailing={`${group.members.filter((member) => remoteMemberStatuses[group.id]?.[member.id] === 'removed').length}명`} />
-                <View style={styles.memberChipFlow}>{group.members.filter((member) => remoteMemberStatuses[group.id]?.[member.id] === 'removed').map((member) => <GroupMemberChip key={member.id} member={member} status="removed" owner={member.id === group.members[0]?.id} registered={Boolean(remoteMemberAccounts[group.id]?.[member.id])} />)}</View>
+                <View style={styles.memberChipFlow}>{group.members.filter((member) => remoteMemberStatuses[group.id]?.[member.id] === 'removed').map((member) => <GroupMemberChip key={member.id} member={member} status="removed" owner={member.id === ownerMemberId} registered={Boolean(remoteMemberAccounts[group.id]?.[member.id])} />)}</View>
               </> : null}
             </View> : null}
             {isGroupOwner && selectedGroupDbId ? (
@@ -4002,20 +4176,20 @@ export default function App() {
               placeholder="모임 이름"
               inputRef={editGroupNameInput}
               returnKeyType="next"
-              onSubmitEditing={() => (editMembers[1] ? editMemberInputs.current[editMembers[1].id] : editMemberNameInput.current)?.focus()}
+              onSubmitEditing={() => (editableMembers[0] ? editMemberInputs.current[editableMembers[0].id] : editMemberNameInput.current)?.focus()}
               onFocus={() => scrollFocusedInputIntoView(editGroupNameInput.current)}
               inputAccessoryViewID="edit-group-name-keyboard-action"
               accessoryLabel="다음"
-              onAccessoryPress={() => (editMembers[1] ? editMemberInputs.current[editMembers[1].id] : editMemberNameInput.current)?.focus()}
+              onAccessoryPress={() => (editableMembers[0] ? editMemberInputs.current[editableMembers[0].id] : editMemberNameInput.current)?.focus()}
             />
             <View style={styles.groupOwnerMemberPreview}>
               <View style={styles.groupOwnerBadge}><Text style={styles.groupOwnerBadgeText}>나</Text></View>
-              <Text style={styles.groupOwnerMemberName}>{editMembers[0]?.name ?? group.members[0]?.name}</Text>
+              <Text style={styles.groupOwnerMemberName}>{editMembers.find(({ id }) => id === ownerMemberId)?.name}</Text>
               <Text style={styles.groupOwnerMemberHint}>모임 만든 사람 · 삭제 불가</Text>
             </View>
             <Text style={styles.fieldLabel}>멤버 이름 수정</Text>
             <View style={styles.memberList}>
-              {editMembers.slice(1).map((member, index) => (
+              {editableMembers.map((member, index) => (
                 <View key={member.id} style={styles.memberListItem}>
                   <View style={styles.memberListNumber}><Text style={styles.memberListNumberText}>{index + 2}</Text></View>
                   <TextInput

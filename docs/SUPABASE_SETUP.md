@@ -47,6 +47,7 @@ Supabase Dashboard의 SQL Editor에서 아래 파일을 순서대로 열어 전�
 24. [`../supabase/migrations/202610250003_group_trip_activity_details.sql`](../supabase/migrations/202610250003_group_trip_activity_details.sql)
 25. [`../supabase/migrations/202611260001_trip_settlement_requests.sql`](../supabase/migrations/202611260001_trip_settlement_requests.sql)
 26. [`../supabase/migrations/202612020001_group_invitation_links.sql`](../supabase/migrations/202612020001_group_invitation_links.sql)
+27. [`../supabase/migrations/202612020002_local_data_migration.sql`](../supabase/migrations/202612020002_local_data_migration.sql)
 
 1~6번 마이그레이션은 계정·친구·친구 알림·푸시 토큰 기능을 준비한다. 7번은 계정별 원격 모임 스냅샷과 친구 초대·수락을 추가한다. 8번은 초대 상태 조회, 생성자 전용 원격 모임 삭제, 계정 멤버 탈퇴, 생성자용 앱 내 알림을 추가한다. 9번은 초대받은 계정에게 초대 알림을 저장하고, 수락하면 모임 생성자에게 수락 알림을 저장한다. 10번은 알림 읽음 상태를 저장한다. 11번은 여행 시작 시각을 서버가 보호하도록 하고 lifecycle RPC를 준비한다. 12번은 예정일의 자동 시작을 끄고 활성 계정 회원에게 시작 확인 알림을 만들며, 사용자가 확인한 경우에만 서버 RPC가 여행을 시작하게 한다. `pg_cron`의 15분 스케줄러는 앱 내 알림 행만 생성하며 OS 푸시를 보내지 않는다. 사진 파일은 기기별 경로를 서버에 보내지 않으며 사진 메타데이터만 스냅샷에 포함된다. 모임 초대·탈퇴·삭제 및 여행 시작의 실제 기기 흐름은 별도로 검증해야 한다.
 
@@ -68,6 +69,23 @@ Supabase Dashboard의 SQL Editor에서 아래 파일을 순서대로 열어 전�
 2. 선행 객체와 이력이 일치하면 SQL Editor에서 26번 파일을 한 번 실행합니다. 이 마이그레이션은 25번 정산 요청을 선행 조건으로 사용하지 않습니다. 이미 대시보드에서 적용한 migration은 재실행하지 않습니다.
 3. 읽기 전용 사후 조회에서 새 발급·미리보기·수락 및 명단 수정 함수의 서명을 확인합니다. `has_function_privilege`로 `authenticated` 실행 허용, `anon` 실행 거부, 비공개 `get_usable_group_invitation(text)`에 대한 두 역할의 실행 거부를 확인합니다. `pg_class.relrowsecurity`와 `has_table_privilege`로 초대 테이블의 RLS와 앱 역할의 직접 조회 차단을 확인합니다.
 4. SQL Editor 적용 이력을 이 문서에 기록합니다. SQL Editor는 CLI 이력을 자동 갱신하지 않으므로 향후 `supabase db push` 전에 실제 적용 이력과 CLI 이력을 맞춥니다.
+
+### 휴대폰 기록 이전 적용
+
+27번 마이그레이션은 정산 입력 버전, 지출 감사, 모임 초대·명단 수정과 비공개 사진 버킷을 사용합니다. 운영체제 임시 디렉터리의 PostgreSQL 17.2에서 서버 저장·검증, 두 세션의 중복 요청 처리, 초대 회귀를 확인했습니다. Storage 테스트는 객체 메타데이터 행을 삽입해 이전 계정의 지정 경로만 허용하는 RLS 정책을 확인했습니다. 원격 `myg`의 실제 객체 상태, 적용과 적용 후 확인, Storage API를 통한 사진 업로드는 확인 대기 중입니다. [Supabase Storage 접근 제어](https://supabase.com/docs/guides/storage/security/access-control)
+
+1. Dashboard에서 대상 프로젝트 `myg` (`lucgrjuewvvpgmdzjeys`)를 확인합니다. 기존 대시보드 적용 이력과 `to_regclass`, `to_regprocedure`로 25·26번의 정산·명단 수정 객체, `public.group_sync_event_audit`, `public.load_group_trip_sync_snapshot(uuid,text)`, `storage.objects.metadata`를 확인합니다. `storage.buckets`에서 `moyeogo-trip-photos`가 비공개이며 크기 제한이 20 MiB인지 확인합니다. `public.local_data_migrations`와 새 RPC가 이미 있는지도 확인합니다. [Supabase Storage 객체 스키마](https://github.com/supabase/supabase/blob/master/apps/docs/content/guides/storage/schema/design.mdx)
+2. 선행 객체가 모두 있고 27번이 미적용 상태라면 SQL Editor에서 27번 파일을 한 번 실행합니다. 25·26번이 빠져 있으면 각 항목의 적용 이력을 먼저 확인합니다. 적용한 파일을 재실행하지 않습니다.
+3. 읽기 전용으로 `prepare_local_data_migration(uuid,uuid,jsonb,boolean,boolean)`, `get_local_data_migration(uuid,uuid)`, `finish_local_data_migration(uuid,uuid)`의 서명과 인증 역할 실행 권한, 익명 역할 실행 차단을 확인합니다. 세 이전 테이블의 RLS 및 앱 역할 직접 접근 거부, `storage.objects`의 `moyeogo_trip_photo_migration_insert` 정책과 비공개 버킷을 확인합니다. 적용 결과를 이 문서에 기록하고 `supabase db push` 전에 대시보드 이력과 CLI 이력을 맞춥니다.
+4. 회귀 SQL은 테스트 전용 DB에서 실행합니다. [이전 회귀 SQL](../supabase/tests/local_data_migration.sql)
+
+**폰에서 확인할 순서**
+
+1. 기존 기기 기록이 있는 휴대폰에서 로그아웃 상태로 모임·여행·지출·사진과 완료 건수를 확인합니다.
+2. 이전할 계정으로 로그인해 **내 계정 → 이 휴대폰 기록 이전**에서 모임별 본인 항목과 사진·위치 범위를 선택합니다.
+3. 이전을 시작하고 사진 업로드 중 연결을 끊거나 앱을 닫습니다. 연결을 복구해 같은 화면에서 재시도하고 진행과 완료가 표시되는지 확인합니다.
+4. 모임의 멤버 순서·소유자, 여행 종료, 지출 결제자·분담자, 정산 완료, 대표 사진과 위치 선택 결과를 비교합니다. 다른 계정으로 로그인했을 때 초대 수락 전 이전 모임이 보이지 않는지 확인합니다.
+5. 이전 계정으로 재로그인해 모임·여행·지출이 한 번씩만 표시되는지 확인합니다. 로그인 화면에서도 기존 미리보기를 다시 확인합니다.
 
 테스트 DB에서는 [초대 회귀 SQL](../supabase/tests/group_invitation_links.sql)로 권한, 계정 불일치, 친구 지정 대상 보호, 수락 전 RLS 차단, 재발급, 만료, 재사용과 명단 저장을 확인할 수 있습니다. 같은 링크를 두 계정이 동시에 수락할 때는 두 별도 세션에서 첫 트랜잭션의 커밋을 잠시 보류한 상태로 둘째 수락을 시작합니다. 커밋 후 첫 계정만 활성화되고 둘째는 `invitation_already_used`를 반환하는지 확인합니다.
 

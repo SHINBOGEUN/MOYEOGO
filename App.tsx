@@ -5,6 +5,7 @@ import {
   ActivityIndicator,
   Alert,
   AppState,
+  BackHandler,
   Image,
   Keyboard,
   Linking,
@@ -3910,9 +3911,7 @@ export default function App() {
         {isPrimaryTab ? (
           <BrandLogo editorial />
         ) : (
-          <Pressable onPress={goBack} style={styles.backButton} hitSlop={8} accessibilityRole="button">
-            <Text style={styles.backText}>‹</Text>
-          </Pressable>
+          <ScreenBackButton onPress={goBack} />
         )}
         {screen === 'home' ? null : (
           <Text style={styles.headerContext} numberOfLines={1}>{headerContext}</Text>
@@ -4956,6 +4955,24 @@ export default function App() {
         </View>
       ) : null}
     </SafeAreaView>
+  );
+}
+
+function ScreenBackButton({ onPress }: { onPress: () => void }) {
+  const goBack = useEffectEvent(onPress);
+  useEffect(() => {
+    if (Platform.OS !== 'android') return;
+    const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
+      goBack();
+      return true;
+    });
+    return () => subscription.remove();
+  }, []);
+
+  return (
+    <Pressable onPress={onPress} style={styles.backButton} hitSlop={8} accessibilityRole="button" accessibilityLabel="뒤로">
+      <Text style={styles.backText}>‹</Text>
+    </Pressable>
   );
 }
 

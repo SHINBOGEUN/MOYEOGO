@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Keyboard, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Keyboard, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { KeyboardActionAccessory } from './KeyboardActionAccessory';
 import { KOREAN_REGIONS, type RegionNode } from '../data/koreanRegions';
 import { colors } from '../theme/colors';
@@ -36,7 +36,7 @@ export function RegionPicker({
   const options = useMemo(() => childrenAt(path), [path]);
 
   useEffect(() => {
-    if (!focusDetailAfterSelection || visible || !value.trim()) return;
+    if (Platform.OS === 'ios' || !focusDetailAfterSelection || visible || !value.trim()) return;
 
     const focusTimer = setTimeout(() => {
       detailAddressInput.current?.focus();
@@ -47,6 +47,11 @@ export function RegionPicker({
   }, [focusDetailAfterSelection, value, visible]);
 
   const close = () => setVisible(false);
+  const focusAfterDismiss = () => {
+    if (!focusDetailAfterSelection || visible) return;
+    detailAddressInput.current?.focus();
+    setFocusDetailAfterSelection(false);
+  };
   const chooseCurrent = () => {
     if (path.length === 0) return;
     onChange(path.join(' '));
@@ -78,7 +83,7 @@ export function RegionPicker({
       </View>
       {mode === 'select' ? (
         <Pressable
-          onPress={() => { Keyboard.dismiss(); setPath([]); setVisible(true); }}
+          onPress={() => { Keyboard.dismiss(); setPath([]); setFocusDetailAfterSelection(false); setVisible(true); }}
           style={styles.valueButton}
           accessibilityRole="button"
           accessibilityLabel="여행 지역 선택"
@@ -137,7 +142,7 @@ export function RegionPicker({
         </View>
       ) : null}
 
-      <Modal visible={visible} transparent animationType="slide" onRequestClose={close}>
+      <Modal visible={visible} transparent animationType="slide" onRequestClose={close} onDismiss={focusAfterDismiss}>
         <View style={styles.backdrop}>
           <Pressable style={StyleSheet.absoluteFill} onPress={close} accessibilityLabel="닫기" />
           <View style={styles.sheet}>

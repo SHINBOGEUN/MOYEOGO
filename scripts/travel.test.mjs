@@ -144,6 +144,16 @@ test('signed decimals are accepted only without a hemisphere reference', () => {
   assert.equal(coordinatesFromExif({ GPSLatitude: -33.5, GPSLatitudeRef: 'S', GPSLongitude: 70.25, GPSLongitudeRef: 'W' }), undefined);
 });
 
+test('Android picker keeps signed numeric GPS values when their hemisphere references agree', () => {
+  const exif = { GPSLatitude: -33.5, GPSLatitudeRef: 'S', GPSLongitude: -70.25, GPSLongitudeRef: 'W' };
+  assert.deepEqual(coordinatesFromExif(exif, 'android'), { latitude: -33.5, longitude: -70.25 });
+  assert.equal(coordinatesFromExif(exif, 'ios'), undefined);
+  assert.equal(coordinatesFromExif({ ...exif, GPSLatitudeRef: 'N' }, 'android'), undefined);
+  assert.equal(coordinatesFromExif({ ...exif, GPSLongitudeRef: 'E' }, 'android'), undefined);
+  assert.equal(coordinatesFromExif({ ...exif, GPSLongitudeRef: 'S' }, 'android'), undefined);
+  assert.equal(coordinatesFromExif({ ...exif, GPSLatitude: '-33.5' }, 'android'), undefined);
+});
+
 test('only photos with valid non-null-island coordinates go on the map', () => {
   assert.equal(hasMapCoordinates({ latitude: 37.5665, longitude: 126.978 }), true);
   assert.equal(hasMapCoordinates({ latitude: -33.5, longitude: -70.25 }), true);

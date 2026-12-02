@@ -41,22 +41,22 @@ function degrees(value: unknown): number | null {
   return scalar(value as CoordinatePart);
 }
 
-function withHemisphere(value: unknown, reference: unknown, maximum: number): number | undefined {
+function withHemisphere(value: unknown, reference: unknown, maximum: number, signedReference?: 'S' | 'W'): number | undefined {
   const parsed = degrees(value);
   if (parsed === null || Math.abs(parsed) > maximum) return undefined;
   const ref = typeof reference === 'string' ? reference.trim().toUpperCase() : '';
   if (ref && ref !== 'N' && ref !== 'S' && ref !== 'E' && ref !== 'W') return undefined;
   if (!ref) return parsed;
-  if (parsed < 0) return undefined;
+  if (parsed < 0) return typeof value === 'number' && ref === signedReference ? parsed : undefined;
   return ref === 'S' || ref === 'W' ? -parsed : parsed;
 }
 
 /**
  * 사진 EXIF에서 지도 좌표를 읽습니다. 최상위 GPS* 키(Android 등)가 없으면 iOS의 `{GPS}` 사전을 읽습니다.
  * 위도·경도가 모두 유효할 때만 좌표를 돌려주고, 한쪽만 있거나 0,0이면 위치를 만들지 않고 undefined를 돌려줍니다.
- * Ref가 없으면 범위 안의 음수 십진수를 그대로 쓰고, Ref가 있는데 값이 음수이면 거부합니다.
+ * Android 사진 선택기는 부호가 적용된 숫자와 원래 Ref를 함께 반환하므로 방향이 일치하는 경우에 허용합니다.
  */
-export function coordinatesFromExif(exif: Record<string, unknown> | null | undefined) {
+export function coordinatesFromExif(exif: Record<string, unknown> | null | undefined, pickerPlatform?: string) {
   if (!exif) return undefined;
   const nested = exif['{GPS}'];
   const gps = typeof nested === 'object' && nested !== null && !Array.isArray(nested) ? nested as Record<string, unknown> : undefined;
@@ -64,8 +64,9 @@ export function coordinatesFromExif(exif: Record<string, unknown> | null | undef
   const source = hasTopLevel || !gps
     ? { latitude: exif.GPSLatitude, latitudeRef: exif.GPSLatitudeRef, longitude: exif.GPSLongitude, longitudeRef: exif.GPSLongitudeRef }
     : { latitude: gps.Latitude, latitudeRef: gps.LatitudeRef, longitude: gps.Longitude, longitudeRef: gps.LongitudeRef };
-  const latitude = withHemisphere(source.latitude, source.latitudeRef, 90);
-  const longitude = withHemisphere(source.longitude, source.longitudeRef, 180);
+  const hasAndroidPickerCoordinates = pickerPlatform === 'android' && hasTopLevel;
+  const latitude = withHemisphere(source.latitude, source.latitudeRef, 90, hasAndroidPickerCoordinates ? 'S' : undefined);
+  const longitude = withHemisphere(source.longitude, source.longitudeRef, 180, hasAndroidPickerCoordinates ? 'W' : undefined);
   if (latitude === undefined || longitude === undefined) return undefined;
   if (latitude === 0 && longitude === 0) return undefined;
   return { latitude, longitude };

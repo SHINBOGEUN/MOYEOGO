@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Animated, Easing, Image, StyleSheet, Text, View } from 'react-native';
+import { Animated, Easing, Image, Platform, StyleSheet, Text, View, type LayoutChangeEvent } from 'react-native';
 import { Marker } from 'react-native-maps';
 import { colors } from '../theme/colors';
 
@@ -62,8 +62,12 @@ export function PhotoMapMarker({
 }: PhotoMapMarkerProps) {
   const { translateY, animationMs, startedAt } = useMarkerAnimation(variant);
   const [imageSettled, setImageSettled] = useState(false);
+  const [markerHeight, setMarkerHeight] = useState(0);
   const settled = animationMs !== null && imageSettled;
   const reported = useRef(false);
+  // Apple Maps는 마커 뷰의 중심을 좌표에 맞춥니다.
+  const usesAppleMaps = Platform.OS === 'ios';
+  const measureMarker = (event: LayoutChangeEvent) => setMarkerHeight(event.nativeEvent.layout.height);
 
   useEffect(() => {
     if (!settled || reported.current) return;
@@ -86,7 +90,9 @@ export function PhotoMapMarker({
       title={title}
       description={description}
       onCalloutPress={onCalloutPress}
-      anchor={{ x: 0.5, y: 1 }}
+      anchor={usesAppleMaps ? undefined : { x: 0.5, y: 1 }}
+      centerOffset={usesAppleMaps ? { x: 0, y: -markerHeight / 2 } : undefined}
+      onLayout={usesAppleMaps ? measureMarker : undefined}
       tracksViewChanges={!settled}
       accessibilityLabel={count && count > 1 ? `${title} 여행 사진 ${count}장 위치` : `${title} 여행 사진 위치`}
     >

@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import { Alert, Image, Pressable, ScrollView, Text, View } from 'react-native';
+import { Alert, Image, Platform, Pressable, ScrollView, Text, View } from 'react-native';
 import { Directory, File, Paths } from 'expo-file-system';
 import * as ImagePicker from 'expo-image-picker';
 import type { TripPhoto } from '../domain/models';
@@ -46,7 +46,7 @@ export function TripPhotos({ accountId, groupId, tripId, photos, coverPhotoId, s
       });
       if (result.canceled) return;
 
-      const assetCoordinates = new Map(result.assets.map((asset) => [asset, coordinatesFromExif(asset.exif)]));
+      const assetCoordinates = new Map(result.assets.map((asset) => [asset, coordinatesFromExif(asset.exif, Platform.OS)]));
       const locatedSelected = [...assetCoordinates.values()].filter((coordinates) => coordinates !== undefined).length;
       const shareLocation = shared ? await new Promise<boolean | undefined>((resolve) => {
         Alert.alert('공유할 때 사진 위치를 포함할까요?', `선택한 ${result.assets.length}장 중 ${locatedSelected}장에 위치 정보가 있어요. 위치 정보를 포함하면 모임 멤버가 지도와 사진 파일에서 확인할 수 있어요. 사진은 먼저 이 기기에 저장돼요. HEIC·HEIF는 위치를 포함할 때 공유할 수 있어요.`, [

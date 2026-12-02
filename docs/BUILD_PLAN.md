@@ -60,6 +60,8 @@ The current adapter uses Expo SQLite's key-value store. It survives app restarts
 
 Build a small visual proof of concept for one selected trip photo and compare a few practical treatments, such as a 3D-style animated marker or a photo-based diorama. Choose the implementation after checking quality and performance on iPhone, iPad, and Android.
 
+- Status: the comparison PoC is `src/components/MapMemoryPoc.tsx`, opened from the map tab in development builds only (`__DEV__`). The trip-level cover-photo stack marker is a **provisional** choice until on-device results are recorded; see [Map provider and markers](DECISIONS.md#지도-제공자와-마커).
+
 ## Current setup notes
 
 - The project uses Node.js 24 and npm 11 on this PC.

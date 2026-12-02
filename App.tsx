@@ -34,7 +34,8 @@ import { KeyboardActionAccessory } from './src/components/KeyboardActionAccessor
 import { RegionPicker } from './src/components/RegionPicker';
 import { TripPhotos } from './src/components/TripPhotos';
 import { PhotoMapMarker } from './src/components/PhotoMapMarker';
-import { getMapPhotoRegion, hasMapCoordinates } from './src/domain/photoLocation';
+import { MapMemoryPoc } from './src/components/MapMemoryPoc';
+import { getMapPhotoRegion, getTripMapRepresentatives, hasMapCoordinates } from './src/domain/photoLocation';
 import { TripFallbackCover } from './src/components/TripFallbackCover';
 import { getTripCoverPhoto, getTripFallbackCoverOption } from './src/domain/tripCoverPhoto';
 import { parseTripDateRange, withUpdatedTripDetails } from './src/domain/tripEditing';
@@ -231,6 +232,7 @@ export default function App() {
   const [deletedGroupIds, setDeletedGroupIds] = useState<string[]>([]);
   const [storageState, setStorageState] = useState<'loading' | 'ready' | 'error'>('loading');
   const [storageError, setStorageError] = useState<string | null>(null);
+  const [mapPocOpen, setMapPocOpen] = useState(false);
   const [storageLoadAttempt, setStorageLoadAttempt] = useState(0);
   const [storageUserId, setStorageUserId] = useState<string | null>(null);
   const [legacyMigration, setLegacyMigration] = useState<{ groups: Group[]; job: LocalMigrationJob | null } | 'error' | null>(null);
@@ -1267,6 +1269,7 @@ export default function App() {
       .map((photo) => ({ group: photoGroup, trip: photoTrip, photo })),
   );
   const mapRegion = getMapPhotoRegion(geotaggedPhotos.map(({ photo }) => photo));
+  const tripMapRepresentatives = getTripMapRepresentatives(tripRecords);
   const allExpenseTotal = tripRecords.reduce(
     (sum, record) => sum + record.trip.expenses.reduce((tripSum, expense) => tripSum + expense.amount, 0),
     0,
@@ -4053,14 +4056,16 @@ export default function App() {
                 initialRegion={mapRegion}
                 accessibilityLabel="여행 사진 위치 지도"
               >
-                {geotaggedPhotos.map(({ group: photoGroup, trip: photoTrip, photo }) => (
+                {tripMapRepresentatives.map(({ group: photoGroup, trip: photoTrip, photo, geotaggedCount }) => (
                   <PhotoMapMarker
-                    key={`${photoTrip.id}-${photo.id}`}
+                    key={`${photoGroup.id}-${photoTrip.id}-${photo.id}`}
                     coordinate={{ latitude: photo.latitude, longitude: photo.longitude }}
                     uri={photo.uri}
                     title={photoTrip.name}
-                    description={`${photoGroup.name} · ${photoTrip.destination}`}
+                    description={`${photoGroup.name} · ${photoTrip.destination}${geotaggedCount > 1 ? ` · 사진 ${geotaggedCount}장` : ''}`}
                     onCalloutPress={() => openTrip(photoGroup.id, photoTrip.id)}
+                    variant="stack"
+                    count={geotaggedCount}
                   />
                 ))}
               </MapView>
@@ -4071,7 +4076,27 @@ export default function App() {
                 </View>
               ) : null}
             </View>
-            <Text style={styles.mapPrivacyNote}>위치 정보가 있는 사진만 표시해요. 위치가 없는 사진은 여행 사진에 남고 지도에는 나오지 않습니다.</Text>
+            <Text style={styles.mapPrivacyNote}>여행마다 대표 사진 하나로 위치를 표시해요. 위치 정보가 있는 사진만 표시하고, 위치가 없는 사진은 여행 사진에 남고 지도에는 나오지 않습니다.</Text>
+            {__DEV__ ? (
+              mapPocOpen ? (
+                <MapMemoryPoc
+                  photos={tripMapRepresentatives.map(({ group: photoGroup, trip: photoTrip, photo, geotaggedCount }) => ({
+                    key: `${photoGroup.id}-${photoTrip.id}-${photo.id}`,
+                    uri: photo.uri,
+                    latitude: photo.latitude,
+                    longitude: photo.longitude,
+                    title: photoTrip.name,
+                    description: `${photoGroup.name} · ${photoTrip.destination}`,
+                    count: geotaggedCount,
+                  }))}
+                  onClose={() => setMapPocOpen(false)}
+                />
+              ) : (
+                <Pressable style={styles.secondaryButton} onPress={() => setMapPocOpen(true)} accessibilityRole="button">
+                  <Text style={styles.secondaryButtonText}>PoC: 지도 추억 표현 비교</Text>
+                </Pressable>
+              )
+            ) : null}
             <SectionTitle title="지도에 표시된 사진" trailing={`${geotaggedPhotos.length}장`} />
             {geotaggedPhotos.length === 0 ? (
               <EmptyCard title="아직 지도에 표시할 사진이 없어요" description="사진 추가 시 원본의 위치 정보가 있으면 이곳에 표시됩니다." />

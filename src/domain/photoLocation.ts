@@ -104,3 +104,24 @@ export function getMapPhotoRegion(coordinates: MapCoordinates[]) {
     longitudeDelta: Math.max(0.16, maxLongitude - minLongitude + 0.35),
   };
 }
+
+type MapPhotoLike = { id: string; latitude?: unknown; longitude?: unknown };
+type MapTripLike = { photos?: MapPhotoLike[]; coverPhotoId?: string };
+type PhotoOf<T extends MapTripLike> = NonNullable<T['photos']>[number];
+
+/**
+ * 여행마다 지도에 올릴 대표 사진 하나를 고릅니다. 대표 사진(`coverPhotoId`)에 유효한 좌표가 있으면 그 사진을,
+ * 없으면 위치가 있는 첫 사진을 씁니다(`getTripCoverPhoto`의 대표 사진 → 첫 사진 순서와 같습니다).
+ * 위치 있는 사진이 하나도 없는 여행은 결과에서 빠지고, `geotaggedCount`는 그 여행의 위치 있는 사진 수입니다.
+ */
+export function getTripMapRepresentatives<G, T extends MapTripLike>(
+  records: Array<{ group: G; trip: T }>,
+): Array<{ group: G; trip: T; photo: PhotoOf<T> & MapCoordinates; geotaggedCount: number }> {
+  return records.flatMap(({ group, trip }) => {
+    const photos: PhotoOf<T>[] = trip.photos ?? [];
+    const geotagged = photos.filter(hasMapCoordinates);
+    if (geotagged.length === 0) return [];
+    const photo = geotagged.find((item) => item.id === trip.coverPhotoId) ?? geotagged[0];
+    return [{ group, trip, photo, geotaggedCount: geotagged.length }];
+  });
+}

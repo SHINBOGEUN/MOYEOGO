@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { coordinatesFromExif, getMapPhotoRegion, hasMapCoordinates } from '../src/domain/photoLocation.ts';
+import { coordinatesFromExif, getMapPhotoRegion, getTripMapRepresentatives, hasMapCoordinates } from '../src/domain/photoLocation.ts';
 import { getTripPhase } from '../src/domain/tripLifecycle.ts';
 import { getMillisecondsUntilNextSeoulDay, getTripDday } from '../src/domain/tripDday.ts';
 import { getTripCoverPhoto, getTripFallbackCoverOption } from '../src/domain/tripCoverPhoto.ts';
@@ -167,6 +167,43 @@ test('map region falls back to Korea and covers every photo', () => {
   assert.ok(region.latitude - region.latitudeDelta / 2 <= 33.4 && region.latitude + region.latitudeDelta / 2 >= 37.6);
   assert.ok(region.longitude - region.longitudeDelta / 2 <= 126.5 && region.longitude + region.longitudeDelta / 2 >= 129.1);
   assert.ok(getMapPhotoRegion([{ latitude: 37.5, longitude: 127 }, { latitude: 37.5001, longitude: 127.0001 }]).latitudeDelta >= 0.16);
+});
+
+test('map representatives pick one geotagged photo per trip, preferring the cover photo', () => {
+  const group = { id: 'g1' };
+  const coverTrip = {
+    id: 't1',
+    coverPhotoId: 'p2',
+    photos: [
+      { id: 'p1', latitude: 37.5, longitude: 127 },
+      { id: 'p2', latitude: 33.4, longitude: 126.5 },
+      { id: 'p3' },
+    ],
+  };
+  const fallbackTrip = {
+    id: 't2',
+    coverPhotoId: 'q1',
+    photos: [
+      { id: 'q1' },
+      { id: 'q2', latitude: 0, longitude: 0 },
+      { id: 'q3', latitude: 35.1, longitude: 129 },
+      { id: 'q4', latitude: 35.2, longitude: 129.1 },
+    ],
+  };
+  const noLocationTrip = { id: 't3', photos: [{ id: 'r1' }, { id: 'r2', latitude: Number.NaN, longitude: 127 }] };
+  const noPhotoTrip = { id: 't4' };
+  const result = getTripMapRepresentatives([
+    { group, trip: coverTrip },
+    { group, trip: fallbackTrip },
+    { group, trip: noLocationTrip },
+    { group, trip: noPhotoTrip },
+  ]);
+  assert.deepEqual(result.map(({ trip, photo, geotaggedCount }) => [trip.id, photo.id, geotaggedCount]), [
+    ['t1', 'p2', 2],
+    ['t2', 'q3', 2],
+  ]);
+  assert.equal(result[0].group, group);
+  assert.deepEqual(getTripMapRepresentatives([]), []);
 });
 
 test('trip phase follows explicit start and end timestamps', () => {

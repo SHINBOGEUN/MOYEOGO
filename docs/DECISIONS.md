@@ -80,7 +80,7 @@ For the request and rationale behind these choices, see [`PRODUCT_HISTORY.md`](P
 - **Status: behavior decided; database migration and 15-minute in-app prompt schedule applied to `myg`; frontend/device behavior still needs a live test.** In a group with no trips, show “첫 여행 만들기”; when the group already has a trip, show “새 여행 만들기”. Keep D-day relative to the trip start date using Asia/Seoul time. Reaching the planned date never starts a trip automatically. Show an eligible trip-start prompt labeled “여행을 시작할까요?” with a “여행 시작” action, and offer a confirmation action on the planned trip detail. Only an explicit user action followed by confirmation may start the trip. Trip-start prompts and their actions are for active account members of that group only; guests, signed-out users, and inactive members must not be offered the action. After a successful server start, refresh the authoritative group snapshot and notifications. Ending a trip remains separate from settlement, and a user may reopen an ended but unsettled trip. The database scheduler creates app notifications only; it does not send device push notifications.
 - **Status: decided for the personal-use stage.** Add selected photos to the trip and copy them into app-private device storage. Read GPS coordinates from the photo's EXIF data when available and show those photos on the map. Keep photos without GPS in the trip gallery without inventing a location. These local photos are not shared to other devices until account, server, and storage decisions are implemented.
 - **Status: client integration and migrations are applied to `myg`; two-device runtime sync remains unverified.** For remote groups, synchronize trip expenses, settlement complete/reopen, and trip photos through apply_group_trip_sync_change and normalized group_trip_sync_* records; keep groups.client_snapshot and its owner-only full-snapshot writer separate. Only active account members read the records and group invalidation events. Expense create uses no expected version; edits/deletes compare the current entity version; server rules permit expense edits/deletes to its creator, group owner, or trip treasurer. Settlement changes are available to active members and use the trip ID as entity ID. Use actor-bound idempotency keys and reject stale versions so a failed optimistic action can restore the prior local trip snapshot. Photo objects go to the private moyeogo-trip-photos bucket before metadata registration; cover selection follows registration and compares coverVersion. Persist storage keys, never device URIs or signed URLs. Event/reconnect handling reloads the affected trip using one coherent server snapshot. Deleting the selected cover clears it atomically; tombstoned photo paths cannot be reused. Migrations 202610240001–202610240005 were run once as a transaction through the `myg` SQL Editor and read-only postflight confirmed the sync tables, both RPCs, authenticated-only execution, RLS, private photo bucket, Storage policies, Realtime publication, and trip-removal guard. Do not rerun these migrations. SQL Editor does not update CLI migration history; reconcile it before `supabase db push`. See the 2026-10-24 trip-sync task note for postflight details. Multi-device behavior is not yet verified.
-- The 지도 tab shows an interactive map with markers for geotagged trip photos; tapping a marker opens its trip. The current map uses the platform's native provider through `react-native-maps` and works in Expo Go for device testing; store builds still need provider configuration.
+- The 지도 tab shows an interactive map with markers for geotagged trip photos; tapping a marker opens its trip. The current map uses the platform's native provider through `react-native-maps` and works in Expo Go for device testing; store-build provider configuration follows [지도 제공자와 마커](#지도-제공자와-마커).
 - The 정산 tab lists trips that have expenses and opens their current settlement result.
 
 ## Trip setup
@@ -97,11 +97,36 @@ For the request and rationale behind these choices, see [`PRODUCT_HISTORY.md`](P
 
 ## Open product and technical details
 
-- Group member invitation and local-data migration flows.
+- Group member invitation flow details (invitation method/validity and role scope). Local-data migration is implemented; see [Repository and client stack](#repository-and-client-stack).
 - Account, group-membership, invitation, data-access, and local-migration design: [`ACCOUNT_MEMBERSHIP_ACCESS_DESIGN.md`](ACCOUNT_MEMBERSHIP_ACCESS_DESIGN.md). Supabase and email/Google/Kakao sign-in are approved; remaining open choices are called out in that document.
-- Handling and privacy controls for photos without GPS metadata.
-- The visual/technical form of the 3D animated map marker.
-- Map provider, backend, database, and image storage.
+- 계정 삭제 시 그 계정이 공유한 사진과 기록의 처리 범위. 모임 탈퇴 시 처리는 [여행 사진 저장·공유·삭제](#여행-사진-저장공유삭제)에 결정되어 있으나, 계정 삭제 기능과 그때의 삭제 범위는 아직 정하지 않았습니다.
+- 닫힌 항목: GPS 없는 사진의 처리와 위치 공유 동의는 [여행 사진 저장·공유·삭제](#여행-사진-저장공유삭제)에서, 지도 제공자와 3D 마커 형태는 [지도 제공자와 마커](#지도-제공자와-마커)에서, 백엔드·DB·이미지 저장소는 [저장소와 기기 간 기록](#저장소와-기기-간-기록)에서, 리전·백업·SMTP·푸시·비용은 [운영 설정](#운영-설정)에서 결정했습니다.
+
+## 지도 제공자와 마커
+
+- **상태 · 결정, 스토어 빌드 설정 전.** 지도는 기존 `react-native-maps`를 유지합니다. iOS는 기본 제공자(Apple Maps)를, Android는 Google Maps SDK를 사용합니다. 스토어·개발 빌드에서는 Android Google Maps API 키를 `android.config.googleMaps.apiKey`에 EAS 비밀값(환경 변수)으로 주입하고, 키 자체는 저장소에 넣지 않습니다. 키는 Android 앱 패키지와 서명 인증서로 제한합니다.
+  - 근거: 지도 탭과 사진 마커가 이미 이 라이브러리로 구현되어 있어 교체 비용이 없고, 폰 테스트에 쓰는 개발 빌드(`expo-dev-client`)에 별도 SDK 연동 없이 포함됩니다. Kakao·Naver 지도는 공식 React Native·Expo 지원이 없어 별도 네이티브 SDK 연동(config plugin 작성)과 각 제공자 키 발급이 추가로 필요합니다. 지금 기능은 사진 좌표에 마커를 찍는 수준이라 국내 지도의 상세 정보·장소 검색 이점이 작습니다. 국내 지도 품질 문제가 실제로 확인되면 다시 검토합니다.
+  - 확인 못 함: 현재 `app.json`에는 Google Maps 키 설정이 없고, 스토어 빌드에서의 지도 표시는 아직 확인하지 않았습니다.
+- **상태 · 형태 결정, 구현 전.** "3D 애니메이션 느낌"의 지도 마커는 3D 엔진을 쓰지 않습니다. 여행 대표 사진의 작은 썸네일 카드에 그림자와 약간의 기울기를 주고, 처음 표시될 때 짧게 떨어지고 떠오르는 애니메이션을 주는 2.5D 표현으로 정합니다. 애니메이션이 끝나면 마커의 `tracksViewChanges`를 꺼서 지도 성능을 유지합니다.
+  - 근거: [`PRODUCT_GOAL_V1.md`](PRODUCT_GOAL_V1.md)의 첫 버전 최소 경험 범위와 보급형 기기 성능을 고려했습니다. 3D 엔진·별도 렌더러는 앱 크기와 기기 부담에 비해 얻는 효과가 작습니다.
+
+## 저장소와 기기 간 기록
+
+- **상태 · 결정.** 백엔드와 데이터베이스는 Supabase(Auth, Postgres, RLS, Realtime)를 사용합니다. 공유 사진 파일은 private Storage 버킷 `moyeogo-trip-photos`에 저장하고, 서버에는 저장 경로만 기록합니다. 기기 전용 모임과 미전송 초안은 계정별 SQLite와 앱 전용 파일 저장소에 둡니다. 서버 행의 기본 키는 UUID로 하고, 앱이 만든 문자열 ID는 `client_group_id`·`client_member_id`·`trip_client_id` 같은 별도 열에 보존합니다. 적용된 스키마가 이미 이 구조이며, 외래 키·RLS는 UUID로 묶고 기기 기록 대응과 멤버 순서는 기존 ID로 유지할 수 있기 때문입니다. [데이터 개체](ACCOUNT_MEMBERSHIP_ACCESS_DESIGN.md#데이터-개체-초안)
+  - 근거: 인증·스키마·동기화 RPC·사진 버킷이 이미 `myg` 프로젝트에 적용되어 있습니다([Visual identity의 동기화 항목](#visual-identity) 참고). 행 단위 권한(RLS)과 Storage 정책으로 활성 멤버만 읽게 하는 현재 설계를 그대로 쓸 수 있습니다.
+- **상태 · 결정(기존 결정 연결).** 사진의 보존·삭제, 위치 공유 동의, GPS 없는 사진 처리, 모임 탈퇴 시 처리는 [여행 사진 저장·공유·삭제](#여행-사진-저장공유삭제)를 따릅니다. 계정 삭제 시 범위는 [남은 항목](#open-product-and-technical-details)입니다.
+- **상태 · 결정.** 여러 기기에 서로 다른 기기 기록이 있으면 자동으로 병합하지 않습니다. 각 기기에서 사용자가 이전을 직접 시작하고, 기기마다 별도 모임으로 서버에 만듭니다. 동일 계정의 같은 원본 모임은 한 번만 이전합니다. 서로 겹치는 모임·여행은 사용자가 이전 후 직접 정리합니다.
+  - 근거: [공유 모임 오프라인 및 충돌 정책](#공유-모임-오프라인-및-충돌-정책)의 자동 덮어쓰기·전체 스냅샷 병합 금지와 원본 보존 원칙에 맞춥니다. 기기마다 멤버 ID와 지출 참여자가 달라 자동 병합하면 정산 결과가 잘못될 수 있습니다.
+
+## 운영 설정
+
+- **상태 · 결정, 실제 설정 확인 못 함.** Supabase 프로젝트 리전은 국내 사용자를 위해 Seoul(`ap-northeast-2`)로 정합니다. `myg` 프로젝트의 실제 리전은 이 PC에서 대시보드에 접속하지 못해 확인하지 못했습니다. 다르면 리전 이전은 프로젝트를 새로 만들고 자료를 옮겨야 하므로, 공개 배포 전에 사용자 확인을 받아 진행합니다.
+- **상태 · 결정.** 백업: 개인·친구 사용 단계에서는 마이그레이션을 적용하기 전과 주 1회 `supabase db dump`로 수동 백업하고, 백업 파일은 저장소 밖에 보관합니다. 데이터베이스 백업에는 Storage 사진 파일이 포함되지 않습니다. 친구 범위를 넘어 공개하기 전에는 자동 일일 백업이 제공되는 유료 요금제로 전환합니다.
+  - 근거: 수동 SQL Editor 적용이 많은 현재 운영 방식에서 적용 전 복원 지점이 필요합니다. 요금제별 백업 범위는 [Supabase 백업 문서](https://supabase.com/docs/guides/platform/backups)를 따릅니다.
+- **상태 · 결정, 도메인 검증 미완료.** 인증 메일 SMTP는 Resend와 발신 주소 `noreply@moyeogo.kr`로 정합니다. 도메인 DNS 검증과 실제 수신 확인은 [인증 설정 확인 결과](SUPABASE_SETUP.md#인증-설정-확인-결과)에 따라 남아 있습니다.
+- **상태 · 결정, Android만 확인.** 푸시는 Expo Push 서비스를 사용하고 Supabase Edge Function([`friend-notification-push`](../supabase/functions/friend-notification-push/index.ts))에서 보냅니다. Android FCM V1 자격 증명은 설정되어 개발 빌드에서 확인했습니다. iOS APNs 자격 증명은 EAS로 관리하기로 하며 아직 설정·확인하지 않았습니다. 친구 요청 외 이벤트의 푸시는 구현 전입니다.
+- **상태 · 결정.** 비용과 한도: 무료 요금제로 시작합니다. 공유 사진은 장당 20 MiB 상한을 유지합니다. 데이터베이스·Storage·전송량 중 하나라도 요금제 한도의 80%에 이르거나 공개 배포를 앞두면 유료 요금제로 전환합니다. 한도 수치는 바뀔 수 있어 문서에 고정하지 않고 [Supabase 요금 안내](https://supabase.com/pricing)와 대시보드 사용량 화면으로 확인합니다.
+  - 근거: 현재는 개인·친구 사용 단계라 비용을 늘릴 이유가 없고, 한도에 닿기 전 여유를 두어 전환해야 업로드·동기화 실패를 막을 수 있습니다. 현재 요금제와 사용량은 확인 못 함입니다.
 
 ## Shared trips created by active group members
 
@@ -117,7 +142,7 @@ For the request and rationale behind these choices, see [`PRODUCT_HISTORY.md`](P
 
 - **상태 · 정책 결정 완료, 앱·서버의 정책 충족 여부와 실기기 동작은 검증 전입니다.** 서버에 연결된 공유 모임은 오프라인에서 마지막 동기화 자료를 읽고 입력을 계정별 미전송 초안으로 보존합니다. 공유 기록 변경·삭제, 정산 요청과 송금 확인은 서버 승인 후 확정합니다. 재연결 시 인증·활성 멤버십·작업 권한과 최신 상태를 확인한 뒤 사용자가 초안을 검토하고 직접 제출합니다.
 - 서버는 버전이 오래된 변경을 거부합니다. 사용자는 최신 상태와 보존된 입력을 확인한 뒤 다시 제출할 수 있습니다. 자동 덮어쓰기와 전체 스냅샷 병합을 금지하며 삭제된 항목은 복원하지 않습니다. 응답이 유실된 요청은 반영 확인 전까지 미확정 상태로 표시하고, 동일 명령의 재전송은 [Trip sync retry safety](#trip-sync-retry-safety)의 `safeToResend` 범위를 따릅니다. 정산 입력 변경은 [Expense and settlement rules](#expense-and-settlement-rules)에 따라 기존 요청을 무효화합니다.
-- 연결이 끊겨도 사용자 입력을 보존하고, 다른 멤버의 변경·삭제나 오래된 정산 상태가 기기 저장본에 의해 되돌아가는 일을 막기 위해 이 정책을 선택했습니다. 기기 전용 모임은 기존 기기 저장 방식을 따르며, 여러 기기의 기존 기록 이전에서 자동 병합할지는 열린 선택입니다. [공유 모임 오프라인 및 충돌 정책 설계](ACCOUNT_MEMBERSHIP_ACCESS_DESIGN.md#공유-모임-오프라인-및-충돌-정책)
+- 연결이 끊겨도 사용자 입력을 보존하고, 다른 멤버의 변경·삭제나 오래된 정산 상태가 기기 저장본에 의해 되돌아가는 일을 막기 위해 이 정책을 선택했습니다. 기기 전용 모임은 기존 기기 저장 방식을 따르며, 여러 기기의 기존 기록은 자동 병합하지 않고 기기마다 별도로 이전합니다([저장소와 기기 간 기록](#저장소와-기기-간-기록)). [공유 모임 오프라인 및 충돌 정책 설계](ACCOUNT_MEMBERSHIP_ACCESS_DESIGN.md#공유-모임-오프라인-및-충돌-정책)
 
 ## 여행 사진 저장·공유·삭제
 

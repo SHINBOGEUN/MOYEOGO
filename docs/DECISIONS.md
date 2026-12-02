@@ -104,11 +104,13 @@ For the request and rationale behind these choices, see [`PRODUCT_HISTORY.md`](P
 
 ## 지도 제공자와 마커
 
-- **상태 · 결정, 스토어 빌드 설정 전.** 지도는 기존 `react-native-maps`를 유지합니다. iOS는 기본 제공자(Apple Maps)를, Android는 Google Maps SDK를 사용합니다. 스토어·개발 빌드에서는 Android Google Maps API 키를 `android.config.googleMaps.apiKey`에 EAS 비밀값(환경 변수)으로 주입하고, 키 자체는 저장소에 넣지 않습니다. 키는 Android 앱 패키지와 서명 인증서로 제한합니다.
+- **상태 · 결정, 구현 완료, 실기기·EAS 빌드 확인 대기.** 지도는 기존 `react-native-maps`를 유지합니다. iOS는 기본 제공자(Apple Maps)를, Android는 Google Maps SDK를 사용합니다. 스토어·개발 빌드에서는 Android Google Maps API 키를 `android.config.googleMaps.apiKey`에 EAS 비밀값(환경 변수)으로 주입하고, 키 자체는 저장소에 넣지 않습니다. 키는 Android 앱 패키지와 서명 인증서로 제한합니다.
   - 근거: 지도 탭과 사진 마커가 이미 이 라이브러리로 구현되어 있어 교체 비용이 없고, 폰 테스트에 쓰는 개발 빌드(`expo-dev-client`)에 별도 SDK 연동 없이 포함됩니다. Kakao·Naver 지도는 공식 React Native·Expo 지원이 없어 별도 네이티브 SDK 연동(config plugin 작성)과 각 제공자 키 발급이 추가로 필요합니다. 지금 기능은 사진 좌표에 마커를 찍는 수준이라 국내 지도의 상세 정보·장소 검색 이점이 작습니다. 국내 지도 품질 문제가 실제로 확인되면 다시 검토합니다.
-  - 확인 못 함: 현재 `app.json`에는 Google Maps 키 설정이 없고, 스토어 빌드에서의 지도 표시는 아직 확인하지 않았습니다.
-- **상태 · 형태 결정, 구현 전.** "3D 애니메이션 느낌"의 지도 마커는 3D 엔진을 쓰지 않습니다. 여행 대표 사진의 작은 썸네일 카드에 그림자와 약간의 기울기를 주고, 처음 표시될 때 짧게 떨어지고 떠오르는 애니메이션을 주는 2.5D 표현으로 정합니다. 애니메이션이 끝나면 마커의 `tracksViewChanges`를 꺼서 지도 성능을 유지합니다.
+  - 구현: `MapView`는 Android에서만 `PROVIDER_GOOGLE`을 지정하고 iOS는 기본 제공자를 씁니다. 키는 환경 변수 `GOOGLE_MAPS_ANDROID_API_KEY`에서 받습니다. 저장소에 `android/` 네이티브 프로젝트가 있어 EAS 빌드가 prebuild를 하지 않으므로 `android/app/build.gradle`의 `manifestPlaceholders`로 `AndroidManifest.xml`의 `com.google.android.geo.API_KEY`에 넣고, 나중에 prebuild를 다시 할 때를 위해 `app.config.js`도 같은 값을 `android.config.googleMaps.apiKey`에 넣습니다. 등록 절차: `eas env:create --name GOOGLE_MAPS_ANDROID_API_KEY --value <키> --visibility secret --environment development` (preview·production도 같은 방식으로 등록) 후 다시 빌드합니다.
+  - 확인 못 함: EAS 비밀값 등록, 키 주입 후 개발·스토어 빌드에서 Android Google 지도 타일 표시, iOS Apple Maps 표시는 아직 확인하지 않았습니다. 키가 없으면 Android 지도 타일이 비어 보일 수 있습니다.
+- **상태 · 형태 결정, 구현 완료, 실기기 확인 대기.** "3D 애니메이션 느낌"의 지도 마커는 3D 엔진을 쓰지 않습니다. 여행 대표 사진의 작은 썸네일 카드에 그림자와 약간의 기울기를 주고, 처음 표시될 때 짧게 떨어지고 떠오르는 애니메이션을 주는 2.5D 표현으로 정합니다. 애니메이션이 끝나면 마커의 `tracksViewChanges`를 꺼서 지도 성능을 유지합니다.
   - 근거: [`PRODUCT_GOAL_V1.md`](PRODUCT_GOAL_V1.md)의 첫 버전 최소 경험 범위와 보급형 기기 성능을 고려했습니다. 3D 엔진·별도 렌더러는 앱 크기와 기기 부담에 비해 얻는 효과가 작습니다.
+  - 구현: 지도에는 위치가 있는 사진마다 그 사진의 썸네일 카드 마커(`src/components/PhotoMapMarker.tsx`)를 올립니다. 위도·경도가 모두 유효하고 0,0이 아닌 사진만 올리며(`hasMapCoordinates`), 위치가 없거나 위치를 빼고 공유된 사진은 여행 사진 목록에만 남습니다. `tracksViewChanges`는 애니메이션과 썸네일 로드가 모두 끝난 뒤 끕니다. 여행 단위 대표 사진 하나로 묶는 마커는 이번 구현 범위가 아닙니다.
 
 ## 저장소와 기기 간 기록
 

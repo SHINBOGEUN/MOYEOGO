@@ -70,3 +70,37 @@ export function coordinatesFromExif(exif: Record<string, unknown> | null | undef
   if (latitude === 0 && longitude === 0) return undefined;
   return { latitude, longitude };
 }
+
+export type MapCoordinates = { latitude: number; longitude: number };
+
+/**
+ * 지도에 마커로 올릴 수 있는 사진인지 판단합니다. 위도·경도가 모두 유한한 숫자이고
+ * 범위(±90, ±180) 안에 있으며 0,0이 아닐 때만 true입니다. 위치가 없거나 위치를 빼고 공유된 사진은 지도에 나오지 않습니다.
+ */
+export function hasMapCoordinates<T extends { latitude?: unknown; longitude?: unknown }>(photo: T): photo is T & MapCoordinates {
+  const { latitude, longitude } = photo;
+  if (typeof latitude !== 'number' || typeof longitude !== 'number') return false;
+  if (!Number.isFinite(latitude) || !Number.isFinite(longitude)) return false;
+  if (Math.abs(latitude) > 90 || Math.abs(longitude) > 180) return false;
+  return !(latitude === 0 && longitude === 0);
+}
+
+/** 좌표가 없으면 쓰는 한국 전체 영역입니다. */
+export const DEFAULT_MAP_REGION = { latitude: 36.5, longitude: 127.8, latitudeDelta: 7.2, longitudeDelta: 7.2 };
+
+/** 사진 좌표를 모두 덮는 지도 첫 영역을 계산합니다. 좌표가 없으면 한국 전체 영역을 돌려줍니다. */
+export function getMapPhotoRegion(coordinates: MapCoordinates[]) {
+  if (coordinates.length === 0) return { ...DEFAULT_MAP_REGION };
+  const latitudes = coordinates.map((item) => item.latitude);
+  const longitudes = coordinates.map((item) => item.longitude);
+  const minLatitude = Math.min(...latitudes);
+  const maxLatitude = Math.max(...latitudes);
+  const minLongitude = Math.min(...longitudes);
+  const maxLongitude = Math.max(...longitudes);
+  return {
+    latitude: (minLatitude + maxLatitude) / 2,
+    longitude: (minLongitude + maxLongitude) / 2,
+    latitudeDelta: Math.max(0.16, maxLatitude - minLatitude + 0.35),
+    longitudeDelta: Math.max(0.16, maxLongitude - minLongitude + 0.35),
+  };
+}

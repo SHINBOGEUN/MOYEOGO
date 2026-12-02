@@ -1,6 +1,6 @@
 import { StatusBar } from 'expo-status-bar';
 import { useEffect, useRef, useState } from 'react';
-import MapView, { Marker } from 'react-native-maps';
+import MapView, { PROVIDER_GOOGLE } from 'react-native-maps';
 import {
   ActivityIndicator,
   Alert,
@@ -33,6 +33,8 @@ import { DateRangePicker, formatDateRange } from './src/components/DateRangePick
 import { KeyboardActionAccessory } from './src/components/KeyboardActionAccessory';
 import { RegionPicker } from './src/components/RegionPicker';
 import { TripPhotos } from './src/components/TripPhotos';
+import { PhotoMapMarker } from './src/components/PhotoMapMarker';
+import { getMapPhotoRegion, hasMapCoordinates } from './src/domain/photoLocation';
 import { TripFallbackCover } from './src/components/TripFallbackCover';
 import { getTripCoverPhoto, getTripFallbackCoverOption } from './src/domain/tripCoverPhoto';
 import { parseTripDateRange, withUpdatedTripDetails } from './src/domain/tripEditing';
@@ -1261,17 +1263,10 @@ export default function App() {
   const homeFallbackOption = getTripFallbackCoverOption(tripsForCoverOrder, 0) ?? 2;
   const geotaggedPhotos = tripRecords.flatMap(({ group: photoGroup, trip: photoTrip }) =>
     (photoTrip.photos ?? [])
-      .filter((photo) => photo.latitude !== undefined && photo.longitude !== undefined)
+      .filter(hasMapCoordinates)
       .map((photo) => ({ group: photoGroup, trip: photoTrip, photo })),
   );
-  const mapLatitudes = geotaggedPhotos.map(({ photo }) => photo.latitude as number);
-  const mapLongitudes = geotaggedPhotos.map(({ photo }) => photo.longitude as number);
-  const mapRegion = geotaggedPhotos.length ? {
-    latitude: (Math.min(...mapLatitudes) + Math.max(...mapLatitudes)) / 2,
-    longitude: (Math.min(...mapLongitudes) + Math.max(...mapLongitudes)) / 2,
-    latitudeDelta: Math.max(0.16, Math.max(...mapLatitudes) - Math.min(...mapLatitudes) + 0.35),
-    longitudeDelta: Math.max(0.16, Math.max(...mapLongitudes) - Math.min(...mapLongitudes) + 0.35),
-  } : { latitude: 36.5, longitude: 127.8, latitudeDelta: 7.2, longitudeDelta: 7.2 };
+  const mapRegion = getMapPhotoRegion(geotaggedPhotos.map(({ photo }) => photo));
   const allExpenseTotal = tripRecords.reduce(
     (sum, record) => sum + record.trip.expenses.reduce((tripSum, expense) => tripSum + expense.amount, 0),
     0,
@@ -4054,13 +4049,15 @@ export default function App() {
             <View style={styles.mapCanvas}>
               <MapView
                 style={styles.mapView}
+                provider={Platform.OS === 'android' ? PROVIDER_GOOGLE : undefined}
                 initialRegion={mapRegion}
                 accessibilityLabel="여행 사진 위치 지도"
               >
                 {geotaggedPhotos.map(({ group: photoGroup, trip: photoTrip, photo }) => (
-                  <Marker
+                  <PhotoMapMarker
                     key={`${photoTrip.id}-${photo.id}`}
-                    coordinate={{ latitude: photo.latitude as number, longitude: photo.longitude as number }}
+                    coordinate={{ latitude: photo.latitude, longitude: photo.longitude }}
+                    uri={photo.uri}
                     title={photoTrip.name}
                     description={`${photoGroup.name} · ${photoTrip.destination}`}
                     onCalloutPress={() => openTrip(photoGroup.id, photoTrip.id)}

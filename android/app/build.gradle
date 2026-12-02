@@ -96,6 +96,8 @@ android {
         versionName "1.0.0"
 
         buildConfigField "String", "REACT_NATIVE_RELEASE_LEVEL", "\"${findProperty('reactNativeReleaseLevel') ?: 'stable'}\""
+        // Google Maps 키는 EAS 비밀값 GOOGLE_MAPS_ANDROID_API_KEY에서 받고 저장소에 넣지 않습니다.
+        manifestPlaceholders += [googleMapsApiKey: System.getenv("GOOGLE_MAPS_ANDROID_API_KEY") ?: ""]
     }
     signingConfigs {
         debug {

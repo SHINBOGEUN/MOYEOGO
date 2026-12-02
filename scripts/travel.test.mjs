@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { coordinatesFromExif } from '../src/domain/photoLocation.ts';
+import { coordinatesFromExif, getMapPhotoRegion, hasMapCoordinates } from '../src/domain/photoLocation.ts';
 import { getTripPhase } from '../src/domain/tripLifecycle.ts';
 import { getMillisecondsUntilNextSeoulDay, getTripDday } from '../src/domain/tripDday.ts';
 import { getTripCoverPhoto, getTripFallbackCoverOption } from '../src/domain/tripCoverPhoto.ts';
@@ -142,6 +142,31 @@ test('photos with partial or 0,0 GPS keep no invented location', () => {
 test('signed decimals are accepted only without a hemisphere reference', () => {
   assert.deepEqual(coordinatesFromExif({ GPSLatitude: -33.5, GPSLongitude: -70.25 }), { latitude: -33.5, longitude: -70.25 });
   assert.equal(coordinatesFromExif({ GPSLatitude: -33.5, GPSLatitudeRef: 'S', GPSLongitude: 70.25, GPSLongitudeRef: 'W' }), undefined);
+});
+
+test('only photos with valid non-null-island coordinates go on the map', () => {
+  assert.equal(hasMapCoordinates({ latitude: 37.5665, longitude: 126.978 }), true);
+  assert.equal(hasMapCoordinates({ latitude: -33.5, longitude: -70.25 }), true);
+  assert.equal(hasMapCoordinates({}), false);
+  assert.equal(hasMapCoordinates({ latitude: 37.5 }), false);
+  assert.equal(hasMapCoordinates({ longitude: 126.9 }), false);
+  assert.equal(hasMapCoordinates({ latitude: 0, longitude: 0 }), false);
+  assert.equal(hasMapCoordinates({ latitude: Number.NaN, longitude: 126.9 }), false);
+  assert.equal(hasMapCoordinates({ latitude: 37.5, longitude: Infinity }), false);
+  assert.equal(hasMapCoordinates({ latitude: 91, longitude: 126.9 }), false);
+  assert.equal(hasMapCoordinates({ latitude: 37.5, longitude: -181 }), false);
+  assert.equal(hasMapCoordinates({ latitude: '37.5', longitude: '126.9' }), false);
+});
+
+test('map region falls back to Korea and covers every photo', () => {
+  assert.deepEqual(getMapPhotoRegion([]), { latitude: 36.5, longitude: 127.8, latitudeDelta: 7.2, longitudeDelta: 7.2 });
+  assert.deepEqual(getMapPhotoRegion([{ latitude: 37.5, longitude: 127 }]), { latitude: 37.5, longitude: 127, latitudeDelta: 0.35, longitudeDelta: 0.35 });
+  const region = getMapPhotoRegion([{ latitude: 33.4, longitude: 126.5 }, { latitude: 37.6, longitude: 129.1 }]);
+  assert.ok(Math.abs(region.latitude - 35.5) < 1e-9);
+  assert.ok(Math.abs(region.longitude - 127.8) < 1e-9);
+  assert.ok(region.latitude - region.latitudeDelta / 2 <= 33.4 && region.latitude + region.latitudeDelta / 2 >= 37.6);
+  assert.ok(region.longitude - region.longitudeDelta / 2 <= 126.5 && region.longitude + region.longitudeDelta / 2 >= 129.1);
+  assert.ok(getMapPhotoRegion([{ latitude: 37.5, longitude: 127 }, { latitude: 37.5001, longitude: 127.0001 }]).latitudeDelta >= 0.16);
 });
 
 test('trip phase follows explicit start and end timestamps', () => {

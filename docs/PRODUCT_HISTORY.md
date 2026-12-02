@@ -790,3 +790,10 @@
 - **결정** 지도는 `react-native-maps`(iOS Apple Maps, Android Google Maps, 키는 EAS 비밀값)를 유지하고 마커는 3D 엔진 없이 2.5D 사진 카드로 정했습니다. 저장소는 Supabase Postgres와 private 버킷 `moyeogo-trip-photos`, 기기 전용 기록은 SQLite로 확정했습니다. 여러 기기의 기기 기록은 자동 병합하지 않고 기기마다 별도 모임으로 이전합니다. 운영은 Seoul 리전, 적용 전·주 1회 수동 백업 후 공개 전 유료 요금제 자동 백업, Resend SMTP, Expo Push(Edge Function 발송), 무료 요금제 시작 후 한도 80% 또는 공개 전 유료 전환으로 정했습니다. [지도](DECISIONS.md#지도-제공자와-마커) · [저장소](DECISIONS.md#저장소와-기기-간-기록) · [운영](DECISIONS.md#운영-설정)
 - **근거** 이미 구현·적용된 구성을 유지해 개발 빌드에 추가 SDK 연동 없이 지도를 쓰고 기존 RLS·Storage 정책을 그대로 쓰며, 서버 기본 키는 적용된 스키마대로 UUID로 하고 앱 문자열 ID는 별도 열에 보존하기로 했습니다. 또 충돌 정책의 자동 병합 금지와 원본 보존 원칙에 맞췄습니다. 요금제 한도 수치는 바뀔 수 있어 문서에 고정하지 않았습니다.
 - **확인 못 함** `myg`의 실제 리전·요금제·사용량, Resend 도메인 검증, iOS APNs 설정, 스토어 빌드의 지도 표시는 확인하지 못했습니다. 계정 삭제 시 사진·기록 삭제 범위와 초대 방식·역할 범위는 남은 항목입니다.
+
+### 114. 승인된 지도 제공자에 맞춘 여행 지도와 사진 위치 마커
+
+- **요청과 이유** 승인된 지도 제공자 결정(react-native-maps 유지, iOS Apple Maps, Android Google Maps, 키는 EAS 비밀값)에 맞춰 여행 지도와 사진 위치 표시를 구현해 달라고 요청했습니다.
+- **구현 결과** Android에서만 `PROVIDER_GOOGLE`을 지정하고 iOS는 기본 제공자를 씁니다. 키는 `GOOGLE_MAPS_ANDROID_API_KEY` 환경 변수에서 `android/app/build.gradle`의 `manifestPlaceholders`와 `app.config.js`로 주입하며 저장소에는 넣지 않습니다. 지도 마커는 사진 썸네일 카드(그림자, 기울기, 떨어졌다 떠오르는 애니메이션)로 바꾸고, 애니메이션과 이미지 로드가 끝나면 `tracksViewChanges`를 끕니다. 좌표 선별과 첫 지도 영역 계산은 `src/domain/photoLocation.ts`의 `hasMapCoordinates`·`getMapPhotoRegion`으로 옮겨 0,0·범위 밖·한쪽만 있는 좌표를 지도에서 뺍니다.
+- **검증** `npm run check`에서 타입 검사와 단위 테스트 110개를 통과했습니다.
+- **확인 못 함** EAS 비밀값 등록과 빌드, 실기기의 지도 타일·마커 애니메이션·마커 탭으로 여행 열기는 확인하지 못했습니다.

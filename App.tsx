@@ -44,7 +44,8 @@ import { getSignupPasswordError, getSignupPasswordRequirements } from './src/dom
 import { hasVerifiedEmailForApp, isDuplicateSignupResponse } from './src/domain/authSignup';
 import { createAuthCallbackHandler } from './src/domain/authCallback';
 import { buildGroupMemberNames, buildRemoteFriendInvites, mergeSelectedFriendNames } from './src/domain/groupCreation';
-import { applyGroupEdits, getMemberRemovalError } from './src/domain/groupEditing';
+import { applyGroupEdits, buildGroupEditFriendAdditions, buildGroupEditFriendInvites, getMemberRemovalError } from './src/domain/groupEditing';
+import { formatGroupInvitationLink, GroupInvitationLinkSession, parseGroupInvitationLink, type GroupInvitationLink } from './src/domain/groupInvitationLink';
 import * as WebBrowser from 'expo-web-browser';
 import * as ExpoLinking from 'expo-linking';
 import { isSupabaseConfigured, supabase } from './src/data/supabase';
@@ -54,6 +55,7 @@ import { cancelFriendRequest, isNicknameAvailable, loadSocialData, removeFriend,
 import { loadFriendNotifications, markFriendNotificationRead, type FriendNotification } from './src/data/friendNotifications';
 import { clearStalePushToken, registerPushToken, unregisterPushToken } from './src/data/pushNotifications';
 import { acceptRemoteGroupInvitation, createRemoteGroupTrip, deleteRemoteGroup, deleteRemoteGroupTrip, leaveRemoteGroup, loadGroupNotifications, loadMyGroupInvitations, loadRemoteGroups, markGroupNotificationRead, saveRemoteGroup, startRemoteGroupTrip, subscribeGroupNotifications, subscribeRemoteGroups, RemoteGroupApiError, type RemoteGroup, type RemoteGroupInvitation, type RemoteGroupNotification } from './src/data/remoteGroups';
+import { acceptGroupInvitationLink, issueGroupInvitationLink, previewGroupInvitationLink, type GroupInvitationLinkPreview } from './src/data/remoteGroups';
 import { isMemberActiveForDisplay, isRemoteMemberActive, mergeRemoteGroupSnapshot, RemoteGroupRefreshGeneration } from './src/domain/remoteGroupRefresh';
 import { preserveLocalGroupPhotoUris } from './src/data/localGroupPhotos';
 import { getGroupActivityRpcDiagnostic, listGroupActivity, type GroupActivityEvent } from './src/data/remoteGroupActivity';
@@ -80,6 +82,21 @@ import Storage from 'expo-sqlite/kv-store';
 WebBrowser.maybeCompleteAuthSession();
 
 const authRedirectUrl = () => ExpoLinking.createURL('auth/callback');
+
+function invitationLinkErrorMessage(error: unknown) {
+  switch (error instanceof Error ? error.message : '') {
+    case 'invitation_invalid': return { message: '유효하지 않은 초대 링크예요. 모임을 만든 사람에게 새 링크를 요청해 주세요.', retry: false };
+    case 'invitation_expired': return { message: '초대 링크의 유효기간이 지났어요. 새 링크를 요청해 주세요.', retry: false };
+    case 'invitation_already_used': return { message: '이미 사용한 초대 링크예요. 참여한 모임은 모임 목록에서 확인해 주세요.', retry: false };
+    case 'invitation_account_already_in_group': return { message: '이 계정은 이미 모임에 참여 중이거나 받은 초대가 있어요. 모임 목록과 받은 초대를 확인해 주세요.', retry: false };
+    default: return { message: '초대 링크를 확인하지 못했어요. 인터넷 연결을 확인한 뒤 다시 시도해 주세요.', retry: true };
+  }
+}
+
+type InvitationLinkPreviewState = { link: GroupInvitationLink; userId: string } & (
+  | { details: GroupInvitationLinkPreview }
+  | { error: ReturnType<typeof invitationLinkErrorMessage> }
+);
 
 type Screen =
   | 'home'
@@ -219,6 +236,7 @@ export default function App() {
   const [groupMemberAccounts, setGroupMemberAccounts] = useState<Record<string, string>>({});
   const [remoteMemberStatuses, setRemoteMemberStatuses] = useState<Record<string, Record<string, 'pending' | 'active' | 'removed'>>>({});
   const [remoteGroupSnapshotState, setRemoteGroupSnapshotState] = useState<'loading' | 'ready' | 'error'>('loading');
+  const remoteGroupListUser = useRef<string | null>(null);
   const [remoteGroupDbIds, setRemoteGroupDbIds] = useState<Record<string, string>>({});
   const [groupActivityUi, setGroupActivityUi] = useState<GroupActivityUiState | null>(null);
   const [groupActivityReload, setGroupActivityReload] = useState(0);
@@ -228,12 +246,26 @@ export default function App() {
   const [groupInvitations, setGroupInvitations] = useState<RemoteGroupInvitation[]>([]);
   const [groupInvitationState, setGroupInvitationState] = useState<'loading' | 'ready' | 'error'>('loading');
   const [acceptingInvitationId, setAcceptingInvitationId] = useState<string | null>(null);
+  const friendInvitationAcceptOperation = useRef(false);
+  const [linkSession] = useState(() => new GroupInvitationLinkSession());
+  const [invitationLink, setInvitationLink] = useState<GroupInvitationLink | null>(null);
+  const [invitationLinkPreview, setInvitationLinkPreview] = useState<InvitationLinkPreviewState | null>(null);
+  const [invitationPreviewAttempt, setInvitationPreviewAttempt] = useState(0);
+  const [invitationLinkAccepting, setInvitationLinkAccepting] = useState(false);
+  const [invitationPasteDraft, setInvitationPasteDraft] = useState<string | null>(null);
+  const [invitationIssueDraft, setInvitationIssueDraft] = useState<{ groupId: string; name: string } | null>(null);
+  const [invitationIssuing, setInvitationIssuing] = useState(false);
+  const invitationIssueOperation = useRef(false);
   const [groupCreating, setGroupCreating] = useState(false);
   const groupCreateOperation = useRef(false);
   const [editGroupName, setEditGroupName] = useState('');
   const [editMembers, setEditMembers] = useState<Member[]>([]);
   const [editMemberDraft, setEditMemberDraft] = useState('');
   const [selectedEditFriendIds, setSelectedEditFriendIds] = useState<string[]>([]);
+  const [editFriendAccounts, setEditFriendAccounts] = useState<Record<string, string>>({});
+  const [groupEditSaving, setGroupEditSaving] = useState(false);
+  const groupEditOperation = useRef(false);
+  const editGroupBase = useRef<{ userId: string; groupDbId?: string; original: Group } | null>(null);
   const [tripName, setTripName] = useState('');
   const [destination, setDestination] = useState('');
   const [detailAddress, setDetailAddress] = useState('');
@@ -361,26 +393,60 @@ export default function App() {
       if (!active) return;
       const sessionUser = session?.user ?? null;
       const verifiedUser = hasVerifiedEmailForApp(sessionUser) ? sessionUser : null;
+      const nextUserId = verifiedUser?.id ?? null;
+      if (activeNotificationUser.current !== null && activeNotificationUser.current !== nextUserId) {
+        setInvitationLinkPreview(null);
+        setInvitationPasteDraft(null);
+        setInvitationIssueDraft(null);
+        editGroupBase.current = null;
+        remoteGroupListUser.current = null;
+      }
+      activeNotificationUser.current = nextUserId;
+      remoteGroupRefreshGeneration.current.setActiveUser(nextUserId);
+      setInvitationLink(linkSession.setUser(nextUserId));
       setAuthUser(verifiedUser);
       setAuthStatus(verifiedUser ? 'signed-in' : 'signed-out');
     });
 
-    const exchangeAuthUrl = async (url: string | null) => {
+    let receivedLiveInvitation = false;
+    const handleIncomingUrl = async (url: string | null, live: boolean) => {
       if (!active || !url) return;
+      const link = parseGroupInvitationLink(url);
+      if (link) {
+        if (live || !receivedLiveInvitation) {
+          receivedLiveInvitation = live;
+          setInvitationLink(linkSession.receive(link));
+        }
+        return;
+      }
       try {
         await handleAuthCallback(url);
       } catch (error) {
         if (active) setAuthMessage(error instanceof Error ? error.message : '인증 링크를 확인하지 못했어요.');
       }
     };
-    void Linking.getInitialURL().then(exchangeAuthUrl);
-    const linkListener = Linking.addEventListener('url', ({ url }) => { void exchangeAuthUrl(url); });
+    void Linking.getInitialURL().then((url) => handleIncomingUrl(url, false)).catch(() => undefined);
+    const linkListener = Linking.addEventListener('url', ({ url }) => { void handleIncomingUrl(url, true); });
     return () => {
       active = false;
       authListener.subscription.unsubscribe();
       linkListener.remove();
     };
-  }, [handleAuthCallback]);
+  }, [handleAuthCallback, linkSession]);
+
+  useEffect(() => {
+    const userId = authStatus === 'signed-in' ? authUser?.id : null;
+    const link = invitationLink;
+    if (!supabase || !userId || link?.kind !== 'valid' || !linkSession.isCurrent(link, userId)) return;
+    let active = true;
+    setInvitationLinkPreview(null);
+    void previewGroupInvitationLink(supabase, link.token, userId).then((details) => {
+      if (active && linkSession.isCurrent(link, userId)) setInvitationLinkPreview({ link, userId, details });
+    }).catch((error: unknown) => {
+      if (active && linkSession.isCurrent(link, userId)) setInvitationLinkPreview({ link, userId, error: invitationLinkErrorMessage(error) });
+    });
+    return () => { active = false; };
+  }, [authStatus, authUser?.id, invitationLink, invitationPreviewAttempt, linkSession]);
 
   const refreshSocialData = async () => {
     if (!supabase || !authUser) return;
@@ -408,6 +474,7 @@ export default function App() {
       return { groupsLoaded: false, invitationsLoaded: false, remoteGroups: null as RemoteGroup[] | null };
     }
     if (remoteResult.status === 'fulfilled') {
+      remoteGroupListUser.current = requestedUserId;
       setRemoteGroupSnapshotState('ready');
       setRemoteMemberStatuses(Object.fromEntries(remoteResult.value.map((item) => [item.group.id, item.memberStatuses])));
       setRemoteMemberAccounts(Object.fromEntries(remoteResult.value.map((item) => [item.group.id, item.memberAccounts])));
@@ -923,6 +990,12 @@ export default function App() {
   const isGroupOwner = Boolean(group && authUser?.id && remoteMemberAccounts[group.id]?.[group.members[0]?.id] === authUser.id);
   const isAccountMember = Boolean(currentMemberId && remoteMemberStatuses[group?.id ?? '']?.[currentMemberId] === 'active');
   const selectedGroupDbId = group ? remoteGroupDbIds[group.id] : undefined;
+  const canEditGroup = selectedGroupDbId === undefined
+    ? Boolean(authUser && remoteGroupListUser.current === authUser.id) : Boolean(selectedGroupDbId && isGroupOwner);
+  const availableGroupMembers = group?.members.filter((member) => remoteMemberStatuses[group.id]?.[member.id] !== 'pending') ?? [];
+  const editingExpense = screen === 'edit-expense' ? trip?.expenses.find((expense) => expense.id === editingExpenseId) : undefined;
+  const expenseMemberChoices = group?.members.filter((member) => remoteMemberStatuses[group.id]?.[member.id] !== 'pending'
+    || editingExpense?.payerId === member.id || editingExpense?.participantIds.includes(member.id)) ?? [];
   const groupActivityKey = group && trip && selectedGroupDbId && authUser?.id
     ? `${group.id}:${selectedGroupDbId}:${trip.id}:${authUser.id}`
     : null;
@@ -1100,6 +1173,7 @@ export default function App() {
   const shouldShowBottomNavigation = !['create-group', 'edit-group', 'create-trip', 'edit-trip', 'add-expense', 'edit-expense'].includes(screen);
 
   const goBack = () => {
+    if (screen === 'edit-group' && groupEditOperation.current) return;
     if (screen === 'group' || screen === 'create-group') setScreen(activeTab);
     else if (screen === 'edit-group') setScreen('group');
     else if (screen === 'trip' || screen === 'create-trip') setScreen('group');
@@ -2333,9 +2407,11 @@ export default function App() {
     setGroupCreating(true);
     try {
       await saveRemoteGroup(supabase, newGroup, friendInvites);
-      setGroups((current) => [newGroup, ...current]);
+      if (activeNotificationUser.current !== authUser.id) return;
+      setGroups((current) => current.some((item) => item.id === newGroup.id) ? current : [newGroup, ...current]);
       setSelectedGroupId(newGroup.id);
       setScreen('group');
+      await refreshRemoteGroupData(authUser.id);
     } catch (error) {
       Alert.alert('모임을 저장하지 못했어요', error instanceof Error ? error.message : '네트워크 연결을 확인한 뒤 다시 시도해 주세요.');
     } finally {
@@ -2345,10 +2421,13 @@ export default function App() {
   };
 
   const acceptGroupInvitation = async (invitation: RemoteGroupInvitation) => {
-    if (!supabase || acceptingInvitationId) return;
+    const userId = authUser?.id;
+    if (!supabase || !userId || invitation.friendUserId !== userId || friendInvitationAcceptOperation.current) return;
+    friendInvitationAcceptOperation.current = true;
     setAcceptingInvitationId(invitation.invitationId);
     try {
       const accepted = await acceptRemoteGroupInvitation(supabase, invitation.invitationId);
+      if (activeNotificationUser.current !== userId) return;
       if (accepted.status !== 'accepted') throw new Error('초대를 수락하지 못했어요. 다시 시도해 주세요.');
       const invitationNotification = groupNotifications.find((notification) =>
         notification.type === 'group_invitation' && notification.invitationId === accepted.invitationId,
@@ -2356,14 +2435,16 @@ export default function App() {
       if (invitationNotification && !invitationNotification.readAt) {
         await markGroupNotificationAsRead(invitationNotification.id);
       }
-      const refreshResult = await refreshRemoteGroupData(authUser!.id);
+      const refreshResult = await refreshRemoteGroupData(userId);
+      if (activeNotificationUser.current !== userId) return;
       await refreshGroupNotifications();
-      if (!refreshResult.groupsLoaded) {
+      if (activeNotificationUser.current === userId && !refreshResult.groupsLoaded) {
         Alert.alert('초대를 수락했어요', '모임 목록을 새로고침하지 못했어요. 모임 화면에서 다시 시도해 주세요.');
       }
     } catch (error) {
-      Alert.alert('초대를 수락하지 못했어요', error instanceof Error ? error.message : '네트워크 연결을 확인한 뒤 다시 시도해 주세요.');
+      if (activeNotificationUser.current === userId) Alert.alert('초대를 수락하지 못했어요', error instanceof Error ? error.message : '네트워크 연결을 확인한 뒤 다시 시도해 주세요.');
     } finally {
+      friendInvitationAcceptOperation.current = false;
       setAcceptingInvitationId(null);
     }
   };
@@ -2372,6 +2453,85 @@ export default function App() {
     setSelectedGroupId(groupId);
     setSelectedTripId(null);
     setScreen('group');
+  };
+
+  const closeInvitationLink = () => {
+    linkSession.clear();
+    setInvitationLink(null);
+    setInvitationLinkPreview(null);
+  };
+
+  const submitPastedInvitation = () => {
+    Keyboard.dismiss();
+    setInvitationLink(linkSession.receive(parseGroupInvitationLink(invitationPasteDraft ?? '') ?? { kind: 'invalid' }));
+    setInvitationPasteDraft(null);
+  };
+
+  const confirmInvitationLink = async () => {
+    const link = invitationLink;
+    const userId = authUser?.id;
+    if (!supabase || !userId || link?.kind !== 'valid' || !linkSession.beginAcceptance(link, userId)) return;
+    setInvitationLinkAccepting(true);
+    try {
+      const accepted = await acceptGroupInvitationLink(supabase, link.token, userId);
+      if (activeNotificationUser.current !== userId) return;
+      const refreshed = await refreshRemoteGroupData(userId);
+      if (!linkSession.isCurrent(link, userId)) return;
+      closeInvitationLink();
+      setActiveTab('groups');
+      setFriendIntroVisible(false);
+      if (refreshed.remoteGroups?.some((item) => item.group.id === accepted.groupId)) {
+        openGroup(accepted.groupId);
+      } else {
+        setScreen('groups');
+        Alert.alert('초대를 수락했어요', '모임 목록의 새로고침을 눌러 참여한 모임을 확인해 주세요.');
+      }
+    } catch (error) {
+      if (!linkSession.isCurrent(link, userId)) return;
+      const failure = invitationLinkErrorMessage(error);
+      if (failure.retry) {
+        Alert.alert('초대 수락 결과를 확인하지 못했어요', '인터넷 연결을 확인하고 다시 시도해 주세요. 수락이 이미 처리됐다면 모임 목록에서 확인할 수 있어요.');
+      } else {
+        setInvitationLinkPreview({ link, userId, error: failure });
+        if (error instanceof Error && error.message === 'invitation_already_used') void refreshRemoteGroupData(userId);
+      }
+    } finally {
+      linkSession.finishAcceptance(link);
+      setInvitationLinkAccepting(false);
+    }
+  };
+
+  const shareInvitationLink = async () => {
+    const userId = authUser?.id;
+    const draft = invitationIssueDraft;
+    if (!supabase || !userId || !group || !selectedGroupDbId || !isGroupOwner || draft?.groupId !== group.id
+      || invitationIssueOperation.current) return;
+    const memberName = draft.name.trim();
+    if (!memberName || memberName.length > 120) return Alert.alert('초대할 멤버 이름을 1~120자로 입력해 주세요.');
+    Keyboard.dismiss();
+    invitationIssueOperation.current = true;
+    setInvitationIssuing(true);
+    try {
+      const issued = await issueGroupInvitationLink(supabase, selectedGroupDbId, memberName, userId);
+      if (activeNotificationUser.current !== userId) return;
+      void refreshRemoteGroupData(userId);
+      const link = formatGroupInvitationLink(issued.token);
+      const message = '모여Go에서 모임에 초대했어요. 링크가 열리지 않으면 앱의 모임 탭에서 ‘초대 링크 입력’을 눌러 주소를 붙여넣어 주세요.';
+      const result = await Share.share(Platform.OS === 'ios' ? { message, url: link } : { message: `${message}\n${link}` });
+      if (activeNotificationUser.current === userId && result.action === Share.sharedAction) {
+        setInvitationIssueDraft((current) => current === draft ? null : current);
+      }
+    } catch (error) {
+      if (activeNotificationUser.current !== userId) return;
+      const code = error instanceof Error ? error.message : '';
+      const message = code === 'duplicate_group_member' || code === 'not_allowed_or_invalid_member'
+        ? '이미 등록된 멤버 이름이에요. 링크로 초대할 새 멤버의 이름을 입력해 주세요.'
+        : '인터넷 연결과 공유 앱을 확인한 뒤 다시 시도해 주세요.';
+      Alert.alert('초대 링크를 공유하지 못했어요', message);
+    } finally {
+      invitationIssueOperation.current = false;
+      setInvitationIssuing(false);
+    }
   };
 
   const deleteGroup = async () => {
@@ -2505,16 +2665,19 @@ export default function App() {
   };
 
   const startEditGroup = () => {
-    if (!group) return;
+    if (!group || !authUser?.id || !canEditGroup) return;
     Keyboard.dismiss();
+    editGroupBase.current = { userId: authUser.id, groupDbId: selectedGroupDbId, original: group };
     setEditGroupName(group.name);
     setEditMembers(group.members.map((member) => ({ ...member })));
     setEditMemberDraft('');
     setSelectedEditFriendIds([]);
+    setEditFriendAccounts({});
     setScreen('edit-group');
   };
 
   const addEditMember = () => {
+    if (groupEditOperation.current) return;
     const name = editMemberDraft.trim();
     if (!name) return;
     if (editMembers.some((member) => member.name.trim().toLocaleLowerCase() === name.toLocaleLowerCase())) {
@@ -2526,35 +2689,88 @@ export default function App() {
   };
 
   const addSelectedEditFriends = () => {
-    const selectedNames = (socialData?.friends ?? [])
-      .filter((friend) => selectedEditFriendIds.includes(friend.user_id))
-      .map((friend) => friend.nickname);
-    const { added, skipped } = mergeSelectedFriendNames(
-      editMembers[0]?.name ?? '', editMembers.slice(1).map((member) => member.name), selectedNames,
+    if (!group || groupEditOperation.current) return;
+    const selectedFriends = (socialData?.friends ?? []).filter((friend) => selectedEditFriendIds.includes(friend.user_id));
+    const { added, skipped } = buildGroupEditFriendAdditions(
+      editMembers, selectedFriends,
+      [...Object.values(remoteMemberAccounts[group.id] ?? {}), ...Object.values(editFriendAccounts)], makeId,
     );
-    if (added.length > 0) setEditMembers((current) => [...current, ...added.map((name) => ({ id: makeId(), name }))]);
+    setEditMembers((current) => [...current, ...added.map(({ member }) => member)]);
+    if (editGroupBase.current?.groupDbId) {
+      setEditFriendAccounts((current) => ({
+        ...current,
+        ...Object.fromEntries(added.map(({ member, friendUserId }) => [member.id, friendUserId])),
+      }));
+    }
     setSelectedEditFriendIds([]);
-    if (skipped.length > 0) Alert.alert('이미 추가한 친구는 건너뛰었어요.', `${skipped.length}명은 모임에 이미 있어요.`);
+    if (skipped > 0) Alert.alert('이미 추가한 친구는 건너뛰었어요.', `${skipped}명은 모임에 이미 있어요.`);
   };
 
+  const isProtectedEditMember = (memberId: string) => Boolean(group && selectedGroupDbId && (
+    remoteMemberAccounts[group.id]?.[memberId] || remoteMemberStatuses[group.id]?.[memberId] === 'pending'
+      || remoteMemberStatuses[group.id]?.[memberId] === 'removed'
+  ));
+
   const removeEditMember = (memberId: string) => {
-    if (!group) return;
+    if (!group || groupEditOperation.current || isProtectedEditMember(memberId)) return;
     const error = getMemberRemovalError(group, memberId);
     if (error) return Alert.alert('멤버를 삭제할 수 없어요', error);
     setEditMembers((current) => current.filter((member) => member.id !== memberId));
+    setEditFriendAccounts((current) => {
+      const next = { ...current };
+      delete next[memberId];
+      return next;
+    });
   };
 
-  const saveGroupEdits = () => {
-    if (!group) return;
+  const saveGroupEdits = async () => {
+    const base = editGroupBase.current;
+    const userId = authUser?.id;
+    if (!group || !base || !userId || base.userId !== userId || base.original.id !== group.id || groupEditOperation.current) return;
     Keyboard.dismiss();
     let updated: Group;
     try {
-      updated = applyGroupEdits(group, editGroupName, editMembers);
+      updated = applyGroupEdits({ ...base.original, trips: group.trips }, editGroupName, editMembers);
     } catch (error) {
       return Alert.alert(error instanceof Error ? error.message : '모임 정보를 확인해 주세요.');
     }
-    setGroups((current) => current.map((item) => item.id === updated.id ? updated : item));
-    setScreen('group');
+    if (base.groupDbId === undefined && selectedGroupDbId === undefined) {
+      setGroups((current) => current.map((item) => item.id === updated.id ? updated : item));
+      setScreen('group');
+      return;
+    }
+    if (!supabase || !base.groupDbId || base.groupDbId !== selectedGroupDbId || !isGroupOwner) {
+      return Alert.alert('모임 정보를 다시 확인해 주세요', '모임 화면으로 돌아가 최신 명단을 불러온 뒤 수정해 주세요.');
+    }
+    groupEditOperation.current = true;
+    setGroupEditSaving(true);
+    try {
+      await saveRemoteGroup(supabase, updated, buildGroupEditFriendInvites(updated.members, editFriendAccounts), {
+        groupDbId: base.groupDbId, userId, original: base.original,
+      });
+      if (activeNotificationUser.current !== userId) return;
+      const refreshed = await refreshRemoteGroupData(userId);
+      if (activeNotificationUser.current !== userId) return;
+      setScreen('group');
+      if (!refreshed.remoteGroups?.some((item) => item.group.id === group.id)) {
+        Alert.alert('모임을 저장했어요', '최신 명단을 불러오지 못했어요. 모임 화면에서 다시 시도해 주세요.');
+      }
+    } catch (error) {
+      if (activeNotificationUser.current !== userId) return;
+      const code = error instanceof Error ? error.message : '';
+      const messages: Record<string, string> = {
+        group_roster_changed: '다른 기기에서 명단이 변경됐어요. 모임 화면으로 돌아가 최신 명단을 확인한 뒤 다시 수정해 주세요.',
+        invitation_account_already_in_group: '선택한 친구가 이미 참여 중이거나 수락을 기다리고 있어요.',
+        invitee_must_be_an_accepted_friend: '친구 관계가 변경됐어요. 친구 목록을 확인한 뒤 다시 선택해 주세요.',
+        cannot_remove_referenced_group_member: '여행 또는 지출에 기록된 멤버는 삭제할 수 없어요.',
+        cannot_remove_linked_group_member: '참여 중이거나 초대를 기다리는 계정 멤버는 삭제할 수 없어요.',
+      };
+      if (code === 'group_roster_changed') void refreshRemoteGroupData(userId);
+      Alert.alert('모임을 저장하지 못했어요', messages[code] ?? '인터넷 연결을 확인한 뒤 다시 시도해 주세요.');
+    } finally {
+      groupEditOperation.current = false;
+      setGroupEditSaving(false);
+    }
   };
 
   const confirmDeleteGroup = () => {
@@ -2855,9 +3071,7 @@ export default function App() {
           ...group,
           trips: group.trips.map((existingTrip) => existingTrip.id === trip!.id ? savedTrip : existingTrip),
         };
-        const friendInvites = Object.entries(remoteMemberAccounts[group.id] ?? {})
-          .map(([memberId, friendUserId]) => ({ memberId, friendUserId }));
-        await saveRemoteGroup(supabase!, updatedGroup, friendInvites);
+        await saveRemoteGroup(supabase!, updatedGroup);
         setGroups((current) => current.map((item) => item.id === group.id ? updatedGroup : item));
         setSelectedTripId(savedTrip.id);
         setScreen('trip');
@@ -2898,7 +3112,7 @@ export default function App() {
     setExpenseTitle('');
     setExpenseAmount('');
     setPayerId(firstMember);
-    setParticipantIds(group.members.map((member) => member.id));
+    setParticipantIds(availableGroupMembers.map((member) => member.id));
     setEditingExpenseId(null);
     setScreen('add-expense');
   };
@@ -3212,6 +3426,7 @@ export default function App() {
           automaticallyAdjustKeyboardInsets
         >
           <Text style={styles.journalTripNote}>친구와 함께한 여행을 기록하는 곳</Text>
+          {invitationLink?.kind === 'valid' ? <Text style={styles.cardDescription}>로그인하면 받은 모임 초대를 확인할 수 있어요.</Text> : null}
           {renderAuthPanel()}
         </ScrollView>
       </SafeAreaView>
@@ -3263,6 +3478,31 @@ export default function App() {
           <ActivityIndicator size="large" color={colors.primary} />
           <Text style={styles.storageGateTitle}>이 계정의 여행 기록을 불러오고 있어요</Text>
         </View>
+      </SafeAreaView>
+    );
+  }
+
+  if (invitationLink && authUser?.id && linkSession.isCurrent(invitationLink, authUser.id)) {
+    const preview = invitationLinkPreview?.link === invitationLink && invitationLinkPreview.userId === authUser.id
+      ? invitationLinkPreview : null;
+    const details = preview && 'details' in preview ? preview.details : null;
+    const failure = invitationLink.kind === 'invalid' ? invitationLinkErrorMessage(new Error('invitation_invalid'))
+      : preview && 'error' in preview ? preview.error : null;
+    return (
+      <SafeAreaView style={styles.safeArea}>
+        <StatusBar style="dark" />
+        <ScrollView contentContainerStyle={styles.authGateContent}>
+          <Text style={styles.pageTitle}>모임 초대</Text>
+          {failure ? <Text style={styles.pageDescription} accessibilityLiveRegion="polite">{failure.message}</Text> : null}
+          {!details && !failure ? <ActivityIndicator color={colors.primary} accessibilityLabel="초대 확인 중" /> : null}
+          {details ? <>
+            <Text style={styles.cardTitle}>{details.groupName}</Text>
+            <Text style={styles.pageDescription}>{details.memberName} 이름으로 초대받았어요. 수락하면 이 계정으로 모임에 참여해요.</Text>
+            <PrimaryButton title={invitationLinkAccepting ? '수락 중…' : '초대 수락'} onPress={() => { void confirmInvitationLink(); }} disabled={invitationLinkAccepting} />
+          </> : null}
+          {failure?.retry ? <PrimaryButton title="다시 시도" onPress={() => setInvitationPreviewAttempt((attempt) => attempt + 1)} /> : null}
+          <SecondaryButton title="닫기" onPress={closeInvitationLink} disabled={invitationLinkAccepting} />
+        </ScrollView>
       </SafeAreaView>
     );
   }
@@ -3399,6 +3639,11 @@ export default function App() {
         {screen === 'groups' && (
           <>
             <SectionTitle title="받은 모임 초대" trailing={groupInvitations.length > 0 ? `${groupInvitations.length}개` : undefined} onRefresh={() => { if (authUser?.id) void refreshRemoteGroupData(authUser.id); }} />
+            {invitationPasteDraft === null ? <SecondaryButton title="초대 링크 입력" onPress={() => setInvitationPasteDraft('')} compact /> : <>
+              <Field label="초대 링크" value={invitationPasteDraft} onChangeText={setInvitationPasteDraft} placeholder="받은 초대 링크 붙여넣기" autoCapitalize="none" onSubmitEditing={submitPastedInvitation} />
+              <PrimaryButton title="초대 확인" compact onPress={submitPastedInvitation} disabled={!invitationPasteDraft.trim()} />
+              <SecondaryButton title="취소" compact onPress={() => setInvitationPasteDraft(null)} />
+            </>}
             {groupInvitationState === 'loading' ? <ActivityIndicator color={colors.primary} style={{ marginVertical: 14 }} /> : null}
             {groupInvitationState === 'error' ? <View style={styles.groupInvitationCard}>
               <Text style={styles.cardDescription}>초대함을 불러오지 못했어요.</Text>
@@ -3684,9 +3929,9 @@ export default function App() {
             <Text style={styles.eyebrow}>FRIENDS CIRCLE</Text>
             <View style={styles.groupTitleRow}>
               <Text style={[styles.pageTitle, styles.groupTitleText]}>{group.name}</Text>
-              <Pressable onPress={startEditGroup} style={styles.editTripButton} accessibilityRole="button" accessibilityLabel="모임 수정">
+              {canEditGroup ? <Pressable onPress={startEditGroup} style={styles.editTripButton} accessibilityRole="button" accessibilityLabel="모임 수정">
                 <Text style={styles.editTripButtonText}>수정</Text>
-              </Pressable>
+              </Pressable> : null}
             </View>
             {authUser && remoteGroupSnapshotState === 'loading' ? <View style={styles.groupInvitationCard} accessibilityRole="progressbar"><ActivityIndicator color={colors.primary} /><Text style={styles.cardDescription}>멤버 상태를 확인하고 있어요.</Text></View> : null}
             {authUser && remoteGroupSnapshotState === 'error' ? <View style={styles.groupInvitationCard}><Text style={styles.cardDescription}>멤버 상태를 확인하지 못했어요. 수락 대기 여부와 인원수를 표시할 수 없습니다.</Text><SecondaryButton title="다시 시도" compact onPress={() => { if (authUser?.id) void refreshRemoteGroupData(authUser.id); }} /></View> : null}
@@ -3704,6 +3949,17 @@ export default function App() {
                 <View style={styles.memberChipFlow}>{group.members.filter((member) => remoteMemberStatuses[group.id]?.[member.id] === 'removed').map((member) => <GroupMemberChip key={member.id} member={member} status="removed" owner={member.id === group.members[0]?.id} registered={Boolean(remoteMemberAccounts[group.id]?.[member.id])} />)}</View>
               </> : null}
             </View> : null}
+            {isGroupOwner && selectedGroupDbId ? (
+              invitationIssueDraft?.groupId === group.id ? <>
+                <Field label="초대할 멤버 이름" value={invitationIssueDraft.name}
+                  onChangeText={(name) => setInvitationIssueDraft({ groupId: group.id, name })}
+                  placeholder="새 멤버의 이름" editable={!invitationIssuing} onSubmitEditing={() => { void shareInvitationLink(); }} />
+                <Text style={styles.memberHint}>링크는 7일 동안 한 번 사용할 수 있어요. 링크 초대가 수락되기 전에 같은 이름으로 다시 발급하면 이전 링크는 사용할 수 없어요.</Text>
+                <PrimaryButton title={invitationIssuing ? '링크 준비 중…' : '링크 발급 및 공유'} onPress={() => { void shareInvitationLink(); }}
+                  disabled={invitationIssuing || !invitationIssueDraft.name.trim()} />
+                <SecondaryButton title="닫기" onPress={() => setInvitationIssueDraft(null)} disabled={invitationIssuing} compact />
+              </> : <SecondaryButton title="일회용 초대 링크" onPress={() => setInvitationIssueDraft({ groupId: group.id, name: '' })} compact />
+            ) : null}
             {isGroupOwner ? <SecondaryButton title={groupActionBusy ? '삭제 중…' : '모임 삭제'} onPress={() => Alert.alert('모임을 삭제할까요?', '모임과 여행 기록이 영구 삭제돼요.', [{ text: '취소', style: 'cancel' }, { text: '삭제', style: 'destructive', onPress: () => { void deleteGroup(); } }])} disabled={groupActionBusy} /> : isAccountMember ? <SecondaryButton title={groupActionBusy ? '처리 중…' : '모임 탈퇴'} onPress={() => Alert.alert('모임에서 나갈까요?', '모임에서 나가면 목록에서 사라져요.', [{ text: '취소', style: 'cancel' }, { text: '탈퇴', style: 'destructive', onPress: () => { void leaveGroup(); } }])} disabled={groupActionBusy} /> : null}
             {(!authUser || remoteGroupSnapshotState === 'ready') ? <Text style={styles.pageDescription}>{group.members.filter((member) => isMemberActiveForDisplay(member.id, remoteMemberStatuses[group.id]?.[member.id], Boolean(authUser))).map((member) => member.name).join(' · ')}</Text> : null}
             <PrimaryButton title={group.trips.length === 0 ? "첫 여행 만들기" : "새 여행 만들기"} onPress={startCreateTrip} disabled={tripSaving || (Boolean(authUser) && remoteGroupSnapshotState !== 'ready')} />
@@ -3741,6 +3997,7 @@ export default function App() {
             <Field
               label="모임 이름"
               value={editGroupName}
+              editable={!groupEditSaving}
               onChangeText={setEditGroupName}
               placeholder="모임 이름"
               inputRef={editGroupNameInput}
@@ -3763,6 +4020,7 @@ export default function App() {
                   <View style={styles.memberListNumber}><Text style={styles.memberListNumberText}>{index + 2}</Text></View>
                   <TextInput
                     value={member.name}
+                    editable={!groupEditSaving}
                     onChangeText={(name) => setEditMembers((current) => current.map((item) => item.id === member.id ? { ...item, name } : item))}
                     ref={(input) => { editMemberInputs.current[member.id] = input; }}
                     onFocus={() => scrollFocusedInputIntoView(editMemberInputs.current[member.id])}
@@ -3770,15 +4028,16 @@ export default function App() {
                     style={[styles.input, styles.editMemberInput]}
                     accessibilityLabel={`${index + 2}번째 멤버 이름`}
                   />
-                  <Pressable
+                  {!isProtectedEditMember(member.id) ? <Pressable
                     onPress={() => removeEditMember(member.id)}
+                    disabled={groupEditSaving}
                     style={styles.memberRemoveButton}
                     hitSlop={8}
                     accessibilityRole="button"
                     accessibilityLabel={`${member.name || '멤버'} 삭제`}
                   >
                     <Text style={styles.memberRemoveText}>×</Text>
-                  </Pressable>
+                  </Pressable> : null}
                 </View>
               ))}
             </View>
@@ -3787,6 +4046,7 @@ export default function App() {
             <View style={styles.memberEntryRow}>
               <TextInput
                 value={editMemberDraft}
+                editable={!groupEditSaving}
                 onChangeText={setEditMemberDraft}
                 ref={editMemberNameInput}
                 onSubmitEditing={() => {
@@ -3813,15 +4073,19 @@ export default function App() {
               </Pressable>
             </View>
             <Text style={styles.fieldLabel}>앱 친구에서 선택</Text>
-            <Text style={styles.groupFriendPickerHint}>선택한 친구는 현재 이 기기의 모임 명단에만 추가돼요. 친구에게 초대나 여행 기록은 전달되지 않아요.</Text>
+            <Text style={styles.groupFriendPickerHint}>{editGroupBase.current?.groupDbId
+              ? '저장하면 선택한 친구에게 모임 초대가 전송돼요. 친구가 수락하면 모임에 참여해요.'
+              : '선택한 친구의 이름을 이 기기의 모임 명단에 추가해요.'}</Text>
             {(socialData?.friends.length ?? 0) > 0 ? (
               <View style={styles.groupFriendPicker}>
                 {socialData?.friends.map((friend) => {
                   const selected = selectedEditFriendIds.includes(friend.user_id);
-                  const alreadyAdded = editMembers.some((member) => member.name.trim().toLocaleLowerCase() === friend.nickname.trim().toLocaleLowerCase());
+                  const alreadyAdded = editMembers.some((member) => member.name.trim().toLocaleLowerCase() === friend.nickname.trim().toLocaleLowerCase()
+                    || editFriendAccounts[member.id] === friend.user_id || remoteMemberAccounts[group.id]?.[member.id] === friend.user_id);
                   return (
                     <Pressable
                       key={friend.user_id}
+                      disabled={groupEditSaving || alreadyAdded}
                       style={[styles.groupFriendChoiceRow, selected && styles.groupFriendChoiceRowSelected]}
                       onPress={() => {
                         Keyboard.dismiss();
@@ -3830,7 +4094,7 @@ export default function App() {
                           : [...current, friend.user_id]);
                       }}
                       accessibilityRole="checkbox"
-                      accessibilityState={{ checked: selected }}
+                      accessibilityState={{ checked: selected, disabled: groupEditSaving || alreadyAdded }}
                     >
                       <View style={[styles.groupFriendCheckbox, selected && styles.groupFriendCheckboxSelected]}>
                         {selected ? <Text style={styles.groupFriendCheckboxMark}>✓</Text> : null}
@@ -3849,10 +4113,10 @@ export default function App() {
             ) : (
               <Text style={styles.memberHint}>연결된 앱 친구가 없어요. 이름을 직접 입력해 추가할 수 있어요.</Text>
             )}
-            <PrimaryButton title="수정 완료" onPress={saveGroupEdits} />
+            <PrimaryButton title={groupEditSaving ? '저장 중…' : '수정 완료'} onPress={() => { void saveGroupEdits(); }} disabled={groupEditSaving} />
 
-            <Pressable onPress={confirmDeleteGroup} style={styles.deleteGroupAction} accessibilityRole="button" accessibilityLabel={`${group.name} 모임 삭제`}><Text style={styles.deleteGroupActionText}>모임 삭제</Text></Pressable>
-            <SecondaryButton title="취소" onPress={() => { Keyboard.dismiss(); setScreen('group'); }} compact />
+            {!editGroupBase.current?.groupDbId ? <Pressable onPress={confirmDeleteGroup} disabled={groupEditSaving} style={styles.deleteGroupAction} accessibilityRole="button" accessibilityLabel={`${group.name} 모임 삭제`}><Text style={styles.deleteGroupActionText}>모임 삭제</Text></Pressable> : null}
+            <SecondaryButton title="취소" onPress={() => { Keyboard.dismiss(); setScreen('group'); }} disabled={groupEditSaving} compact />
           </>
         )}
 
@@ -3890,7 +4154,8 @@ export default function App() {
             />
             <Text style={styles.fieldLabel}>총무</Text>
             <View style={styles.chipWrap}>
-              {group.members.map((member) => (
+              {group.members.filter((member) => remoteMemberStatuses[group.id]?.[member.id] !== 'pending'
+                || (screen === 'edit-trip' && trip?.treasurerId === member.id)).map((member) => (
                 <ChoiceChip key={member.id} label={member.name} selected={treasurerId === member.id} onPress={() => setTreasurerId(member.id)} />
               ))}
             </View>
@@ -4109,14 +4374,14 @@ export default function App() {
             </View>
             <Text style={styles.fieldLabel}>결제한 사람</Text>
             <View style={styles.chipWrap}>
-                {group.members.map((member) => (
+                {expenseMemberChoices.map((member) => (
                   <ChoiceChip key={member.id} label={member.name} selected={payerId === member.id} onPress={() => { Keyboard.dismiss(); setPayerId(member.id); }} />
               ))}
             </View>
             <Text style={styles.fieldLabel}>비용을 나눌 사람</Text>
             <Text style={styles.fieldHint}>선택한 사람끼리 균등 분할해요. 남는 1원은 모임 멤버 순서로 배분합니다.</Text>
             <View style={styles.chipWrap}>
-              {group.members.map((member) => (
+              {expenseMemberChoices.map((member) => (
                 <ChoiceChip
                   key={member.id}
                   label={member.name}
@@ -4314,6 +4579,7 @@ function Field({
   trailingActionLabel,
   onTrailingActionPress,
   autoCapitalize = 'sentences',
+  editable = true,
 }: {
   label: string;
   value: string;
@@ -4332,6 +4598,7 @@ function Field({
   trailingActionLabel?: string;
   onTrailingActionPress?: () => void;
   autoCapitalize?: 'none' | 'sentences' | 'words' | 'characters';
+  editable?: boolean;
 }) {
   return (
     <View style={styles.field}>
@@ -4340,6 +4607,7 @@ function Field({
         <TextInput
           ref={inputRef}
           value={value}
+          editable={editable}
           onChangeText={onChangeText}
           placeholder={placeholder}
           placeholderTextColor={colors.muted}

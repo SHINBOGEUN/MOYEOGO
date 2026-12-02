@@ -1,6 +1,36 @@
 import type { Group } from './models';
 import type { Member } from './settlement';
 
+export function buildGroupEditFriendAdditions(
+  members: Member[],
+  selectedFriends: { user_id: string; nickname: string }[],
+  existingAccountIds: string[],
+  makeMemberId: () => string,
+) {
+  const names = new Set(members.map((member) => member.name.trim().toLocaleLowerCase()));
+  const accountIds = new Set(existingAccountIds);
+  const added: { member: Member; friendUserId: string }[] = [];
+  let skipped = 0;
+  for (const friend of selectedFriends) {
+    const name = friend.nickname.trim();
+    const normalizedName = name.toLocaleLowerCase();
+    if (!name || names.has(normalizedName) || accountIds.has(friend.user_id)) {
+      skipped += 1;
+      continue;
+    }
+    names.add(normalizedName);
+    accountIds.add(friend.user_id);
+    added.push({ member: { id: makeMemberId(), name }, friendUserId: friend.user_id });
+  }
+  return { added, skipped };
+}
+
+export function buildGroupEditFriendInvites(members: Member[], friendAccountsByMemberId: Record<string, string>) {
+  return members.flatMap(({ id }) => Object.hasOwn(friendAccountsByMemberId, id)
+    ? [{ memberId: id, friendUserId: friendAccountsByMemberId[id] }]
+    : []);
+}
+
 /** A saved member referenced by a trip cannot be removed without breaking its records. */
 export function getMemberRemovalError(group: Group, memberId: string): string | null {
   if (group.members[0]?.id === memberId) return '모임을 만든 사람은 삭제할 수 없어요.';

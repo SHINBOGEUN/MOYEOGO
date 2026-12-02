@@ -2,8 +2,11 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import type { Group, Trip, TripPhoto } from '../domain/models';
 import { supabase } from './supabase';
 
-/** One remote account can be linked to a member only through an accepted-friend invitation. */
+/** Maps a newly selected accepted friend to a group roster entry. */
 export type RemoteFriendInvite = { memberId: string; friendUserId: string };
+export type IssuedGroupInvitationLink = { token: string; expiresAt: string };
+export type GroupInvitationLinkPreview = { groupName: string; memberName: string; expiresAt: string };
+export type AcceptedGroupInvitationLink = { groupId: string; memberId: string };
 
 export type RemoteGroupInvitation = {
   invitationId: string;
@@ -103,24 +106,61 @@ function snapshotWithoutLocalPhotoUris(group: Group): Group {
 
 /**
  * Creates or updates a group snapshot. The authenticated account is always the owner/member.
- * friendInvites maps existing Group member IDs to accepted-friend Supabase user IDs; all other
- * members remain name-only guests. Pending invitees do not gain group read access until accepted.
+ * friendInvites maps new member IDs to accepted-friend Supabase user IDs. An edit only
+ * writes the roster and group name, using the server's current trips.
  */
 export async function saveRemoteGroup(
   client: SupabaseClient,
   group: Group,
   friendInvites: RemoteFriendInvite[] = [],
+  edit?: { groupDbId: string; userId: string; original: Pick<Group, 'name' | 'members'> },
 ): Promise<void> {
   const members = group.members.map((member) => ({
     member_id: member.id,
     display_name: member.name,
     friend_user_id: friendInvites.find((invite) => invite.memberId === member.id)?.friendUserId ?? null,
   }));
+  if (edit) {
+    unwrap(await client.rpc('edit_group_roster', {
+      requested_group_db_id: edit.groupDbId,
+      expected_user_id: edit.userId,
+      expected_name: edit.original.name,
+      expected_members: edit.original.members,
+      requested_name: group.name,
+      requested_members: members,
+      requested_roster: group.members,
+    }));
+    return;
+  }
   unwrap(await client.rpc('save_group_snapshot', {
     requested_group_id: group.id,
     requested_name: group.name,
     requested_members: members,
     requested_snapshot: { version: 1, group: snapshotWithoutLocalPhotoUris(group) },
+  }));
+}
+
+export async function issueGroupInvitationLink(
+  client: SupabaseClient, groupDbId: string, memberName: string, userId: string,
+): Promise<IssuedGroupInvitationLink> {
+  return unwrap(await client.rpc('create_group_invitation', {
+    requested_group_db_id: groupDbId, requested_member_name: memberName, expected_user_id: userId,
+  }));
+}
+
+export async function previewGroupInvitationLink(
+  client: SupabaseClient, token: string, userId: string,
+): Promise<GroupInvitationLinkPreview> {
+  return unwrap(await client.rpc('preview_group_invitation', {
+    plain_token: token, expected_user_id: userId,
+  }));
+}
+
+export async function acceptGroupInvitationLink(
+  client: SupabaseClient, token: string, userId: string,
+): Promise<AcceptedGroupInvitationLink> {
+  return unwrap(await client.rpc('accept_group_invitation', {
+    plain_token: token, expected_user_id: userId,
   }));
 }
 

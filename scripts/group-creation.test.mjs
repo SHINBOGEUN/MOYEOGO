@@ -17,6 +17,10 @@ test('accepted friends map by member ID while guests remain name-only', () => {
   );
 });
 
+test('name-only guests cannot inherit account IDs from object properties', () => {
+  assert.deepEqual(buildRemoteFriendInvites([{ id: 'guest', name: 'constructor' }], {}), []);
+});
+
 test('본인을 제외하고 친구 한 명 이상을 추가해야 모임을 만든다', () => {
   assert.throws(() => buildGroupMemberNames('보근', []), /친구를 한 명 이상/);
 });

@@ -39,7 +39,7 @@ export function mergeSelectedFriendNames(ownerNickname: string, existingNames: s
 /** Maps only explicitly selected friend names to their newly created group member IDs. */
 export function buildRemoteFriendInvites(members: Member[], friendAccountsByName: Record<string, string>) {
   return members.flatMap((member) => {
-    const friendUserId = friendAccountsByName[member.name];
+    const friendUserId = Object.hasOwn(friendAccountsByName, member.name) ? friendAccountsByName[member.name] : undefined;
     return friendUserId ? [{ memberId: member.id, friendUserId }] : [];
   });
 }

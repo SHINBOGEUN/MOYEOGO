@@ -46,6 +46,7 @@ Supabase Dashboard의 SQL Editor에서 아래 파일을 순서대로 열어 전�
 23. [`../supabase/migrations/202610250002_group_expense_audit_read_api.sql`](../supabase/migrations/202610250002_group_expense_audit_read_api.sql)
 24. [`../supabase/migrations/202610250003_group_trip_activity_details.sql`](../supabase/migrations/202610250003_group_trip_activity_details.sql)
 25. [`../supabase/migrations/202611260001_trip_settlement_requests.sql`](../supabase/migrations/202611260001_trip_settlement_requests.sql)
+26. [`../supabase/migrations/202612020001_group_invitation_links.sql`](../supabase/migrations/202612020001_group_invitation_links.sql)
 
 1~6번 마이그레이션은 계정·친구·친구 알림·푸시 토큰 기능을 준비한다. 7번은 계정별 원격 모임 스냅샷과 친구 초대·수락을 추가한다. 8번은 초대 상태 조회, 생성자 전용 원격 모임 삭제, 계정 멤버 탈퇴, 생성자용 앱 내 알림을 추가한다. 9번은 초대받은 계정에게 초대 알림을 저장하고, 수락하면 모임 생성자에게 수락 알림을 저장한다. 10번은 알림 읽음 상태를 저장한다. 11번은 여행 시작 시각을 서버가 보호하도록 하고 lifecycle RPC를 준비한다. 12번은 예정일의 자동 시작을 끄고 활성 계정 회원에게 시작 확인 알림을 만들며, 사용자가 확인한 경우에만 서버 RPC가 여행을 시작하게 한다. `pg_cron`의 15분 스케줄러는 앱 내 알림 행만 생성하며 OS 푸시를 보내지 않는다. 사진 파일은 기기별 경로를 서버에 보내지 않으며 사진 메타데이터만 스냅샷에 포함된다. 모임 초대·탈퇴·삭제 및 여행 시작의 실제 기기 흐름은 별도로 검증해야 한다.
 
@@ -58,6 +59,19 @@ Supabase Dashboard의 SQL Editor에서 아래 파일을 순서대로 열어 전�
 2026-10-25에 `202610250003_group_trip_activity_details.sql`을 `myg` (`lucgrjuewvvpgmdzjeys`) SQL Editor에서 한 트랜잭션으로 적용했다. 사전 조회에서 RPC는 없었고, 선행 audit table은 존재했다. 독립 SQL·QA 검토에서 차단 이슈는 없었다. 읽기 전용 사후 점검에서 RPC 존재, `SECURITY DEFINER`/`STABLE`, authenticated 실행 허용과 anon/public 거부, 활성 멤버 및 현재 여행 확인, 최대 5행 cursor page, 감사 테이블 RLS, authenticated/anon 직접 감사 테이블 SELECT 거부를 확인했다. RPC는 `expense.create`에만 제목과 원화 금액을 노출하며 raw audit JSON을 반환하지 않는다. 실제 앱에서 여행 활동 및 지출 제목·금액 표시까지는 아직 기기 검증하지 않았다. SQL Editor 적용은 CLI migration history에 자동 등록되지 않으므로 `supabase db push` 전에 이력을 맞춘다.
 
 프로필과 닉네임 기능에 필요한 첫 세 마이그레이션을 적용한 뒤 로그인하면 닉네임 등록 화면이 나타난다. 이미 로그인한 계정은 migration 적용 직후 앱에서 닉네임 중복 확인을 다시 시도하면 된다. DB 적용에 실패하면 중복 확인 RPC를 찾을 수 없다는 오류가 표시되므로 세 번째 migration 적용 여부와 PostgREST 스키마 캐시를 점검한다.
+
+### 모임 수정과 일회용 초대 링크 적용
+
+26번 마이그레이션은 원격 모임의 이름·명단 수정과 일회용 링크의 발급·미리보기·수락을 연결합니다. 로컬 PostgreSQL 17에서 전체 마이그레이션, 초대 회귀 SQL, 두 세션 동시 수락을 확인했습니다. 원격 `myg`에 대한 사전·사후 조회와 적용은 확인 못 함입니다.
+
+1. Supabase Dashboard에서 프로젝트 `myg` (`lucgrjuewvvpgmdzjeys`)를 확인합니다. 적용 전에 읽기 전용으로 `to_regclass`를 사용해 `public.group_invitations`, `public.group_member_invitations`, `public.group_trip_sync_expenses`가 있는지 확인합니다. `to_regprocedure`로 `public.save_group_snapshot(text,text,jsonb,jsonb)`, `public.create_group_invitation(uuid,timestamp with time zone)`, `public.accept_group_invitation(text)`가 있는지 확인합니다. 새 `public.preview_group_invitation(text,uuid)` 또는 `public.edit_group_roster(uuid,uuid,text,jsonb,text,jsonb,jsonb)`가 이미 있으면 적용 이력부터 확인합니다.
+2. 선행 객체와 이력이 일치하면 SQL Editor에서 26번 파일을 한 번 실행합니다. 이 마이그레이션은 25번 정산 요청을 선행 조건으로 사용하지 않습니다. 이미 대시보드에서 적용한 migration은 재실행하지 않습니다.
+3. 읽기 전용 사후 조회에서 새 발급·미리보기·수락 및 명단 수정 함수의 서명을 확인합니다. `has_function_privilege`로 `authenticated` 실행 허용, `anon` 실행 거부, 비공개 `get_usable_group_invitation(text)`에 대한 두 역할의 실행 거부를 확인합니다. `pg_class.relrowsecurity`와 `has_table_privilege`로 초대 테이블의 RLS와 앱 역할의 직접 조회 차단을 확인합니다.
+4. SQL Editor 적용 이력을 이 문서에 기록합니다. SQL Editor는 CLI 이력을 자동 갱신하지 않으므로 향후 `supabase db push` 전에 실제 적용 이력과 CLI 이력을 맞춥니다.
+
+테스트 DB에서는 [초대 회귀 SQL](../supabase/tests/group_invitation_links.sql)로 권한, 계정 불일치, 친구 지정 대상 보호, 수락 전 RLS 차단, 재발급, 만료, 재사용과 명단 저장을 확인할 수 있습니다. 같은 링크를 두 계정이 동시에 수락할 때는 두 별도 세션에서 첫 트랜잭션의 커밋을 잠시 보류한 상태로 둘째 수락을 시작합니다. 커밋 후 첫 계정만 활성화되고 둘째는 `invitation_already_used`를 반환하는지 확인합니다.
+
+실기기 확인 순서입니다. 생성자가 모임 수정에서 친구를 추가한 뒤 친구 계정의 받은 초대에서 수락합니다. 이어서 생성자가 `일회용 초대 링크`를 공유합니다. 아직 모임에 참여하지 않은 계정의 폰에서 앱을 종료한 상태로 링크를 열어 로그인하고 초대 내용을 확인합니다. 명시적으로 수락한 뒤 모임 목록을 확인하고 같은 링크를 다시 열어 사용 거절을 확인합니다. 메시지 앱에서 `moyeogo://` 주소가 열리지 않으면 모임 탭의 `초대 링크 입력`에서 붙여넣기를 확인합니다.
 
 ## 3. 이메일 인증번호와 확인 메일
 
@@ -136,11 +150,9 @@ Android 원격 푸시를 위해 Firebase 프로젝트 `moyeogo-push-2026`에 And
 
 - 모임/여행/지출의 최초 생성과 기기 간 동기화
 - 현재 SQLite 데이터 백업과 중복 없는 서버 이전
-- 초대 링크 화면과 초대 수락 화면
 - 비공개 사진 Storage bucket 생성/정책, 사진 업로드
 - 서버 정산 요청 migration 적용 및 계정 간 송금 확인 흐름 검증 (`202611260001` 적용 대기)
 - 알림 설정 OFF·로그아웃 후 미수신 검증; iOS 자격 증명과 실기기 검증
-- 친구를 모임에 초대하거나 그룹 초대 코드를 입력하는 화면
 
 서버 동기화 구현 전에 사진 GPS 위치의 공유 범위, 로컬 데이터 충돌 해결, 프로젝트 리전/백업 정책을 확정한다.
 

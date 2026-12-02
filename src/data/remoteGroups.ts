@@ -1,5 +1,5 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
-import type { Group, Trip, TripPhoto } from '../domain/models';
+import type { Group, Trip } from '../domain/models';
 import { supabase } from './supabase';
 
 /** Maps a newly selected accepted friend to a group roster entry. */
@@ -40,6 +40,8 @@ export type AcceptedRemoteGroupInvitation = {
 type RemoteGroupNotificationBase = {
   id: string;
   groupId: string;
+  /** public.groups.id UUID string. */
+  groupDbId: string;
   groupName: string;
   memberId: string;
   memberName: string;
@@ -54,8 +56,6 @@ export type RemoteGroupNotification = RemoteGroupNotificationBase & (
       type: 'trip_start_prompt';
       /** App-facing client ID of the group. */
       groupId: string;
-      /** public.groups.id UUID string; pass this as requested_group_id to start_group_trip. */
-      groupDbId: string;
       /** App trip ID from groups.client_snapshot, not public.trips.id. */
       tripId: string;
       tripName: string;
@@ -71,11 +71,17 @@ export type RemoteGroupNotification = RemoteGroupNotificationBase & (
       type: 'trip_created';
       /** App-facing client ID of the group. */
       groupId: string;
-      /** public.groups.id UUID string. */
-      groupDbId: string;
       /** App trip ID from groups.client_snapshot, not public.trips.id. */
       tripId: string;
       tripName: string;
+    }
+  | {
+      type: 'settlement_requested';
+      /** App trip ID from groups.client_snapshot, not public.trips.id. */
+      tripId: string;
+      tripName: string;
+      /** public.group_trip_settlement_requests.id; memberName is the requesting treasurer. */
+      settlementRequestId: string;
     }
 );
 
@@ -92,14 +98,14 @@ function unwrap<T>(result: { data: T | null; error: { message: string } | null }
   return result.data;
 }
 
-// Local file URIs are device-specific and are not uploaded by this API. Keep photo metadata
-// while ensuring private device paths never enter the shared JSON snapshot.
-function snapshotWithoutLocalPhotoUris(group: Group): Group {
+// Photo metadata is authoritative only in the normalized sync store.
+function snapshotWithoutTripPhotos(group: Group): Group {
   return {
     ...group,
     trips: group.trips.map((trip) => ({
       ...trip,
-      photos: trip.photos?.map((photo: TripPhoto) => ({ ...photo, uri: '' })),
+      photos: undefined,
+      coverPhotoId: undefined,
     })),
   };
 }
@@ -136,7 +142,7 @@ export async function saveRemoteGroup(
     requested_group_id: group.id,
     requested_name: group.name,
     requested_members: members,
-    requested_snapshot: { version: 1, group: snapshotWithoutLocalPhotoUris(group) },
+    requested_snapshot: { version: 1, group: snapshotWithoutTripPhotos(group) },
   }));
 }
 
@@ -166,7 +172,8 @@ export async function acceptGroupInvitationLink(
 
 /** Loads groups for which the current account is the owner or an accepted active member. */
 export async function loadRemoteGroups(client: SupabaseClient): Promise<RemoteGroup[]> {
-  return unwrap(await client.rpc('list_my_group_snapshots')) as RemoteGroup[];
+  const result = unwrap(await client.rpc('list_my_group_snapshots')) as RemoteGroup[];
+  return result.map((item) => ({ ...item, group: snapshotWithoutTripPhotos(item.group) }));
 }
 
 /**

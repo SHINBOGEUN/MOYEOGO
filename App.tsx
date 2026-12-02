@@ -1,5 +1,5 @@
 import { StatusBar } from 'expo-status-bar';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useEffectEvent, useRef, useState } from 'react';
 import MapView, { PROVIDER_GOOGLE } from 'react-native-maps';
 import {
   ActivityIndicator,
@@ -58,7 +58,7 @@ import type { User } from '@supabase/supabase-js';
 import { getNicknameError, normalizeFriendCode, normalizeNickname } from './src/domain/nickname';
 import { cancelFriendRequest, isNicknameAvailable, loadSocialData, removeFriend, respondFriendRequest, saveProfile, searchFriend, sendFriendRequest, type FriendEntry, type SocialData, type SocialProfile } from './src/data/social';
 import { loadFriendNotifications, markFriendNotificationRead, type FriendNotification } from './src/data/friendNotifications';
-import { clearStalePushToken, registerPushToken, unregisterPushToken } from './src/data/pushNotifications';
+import { clearStalePushToken, registerPushToken, subscribePushTokenChanges, unregisterPushToken } from './src/data/pushNotifications';
 import { acceptRemoteGroupInvitation, createRemoteGroupTrip, deleteRemoteGroup, deleteRemoteGroupTrip, leaveRemoteGroup, loadGroupNotifications, loadMyGroupInvitations, loadRemoteGroups, markGroupNotificationRead, saveRemoteGroup, startRemoteGroupTrip, subscribeGroupNotifications, subscribeRemoteGroups, RemoteGroupApiError, type RemoteGroup, type RemoteGroupInvitation, type RemoteGroupNotification } from './src/data/remoteGroups';
 import { acceptGroupInvitationLink, issueGroupInvitationLink, previewGroupInvitationLink, type GroupInvitationLinkPreview } from './src/data/remoteGroups';
 import { isMemberActiveForDisplay, isRemoteMemberActive, mergeRemoteGroupSnapshot, RemoteGroupRefreshGeneration } from './src/domain/remoteGroupRefresh';
@@ -125,6 +125,9 @@ type Screen =
   | 'add-expense';
 
 type PrimaryTab = 'groups' | 'trips' | 'home' | 'map' | 'friends';
+
+// Group notification types delivered by the group-notification-push Edge Function.
+const groupPushKinds = new Set<string>(['member_left', 'group_invitation', 'invitation_accepted', 'trip_start_prompt', 'trip_started', 'trip_created', 'settlement_requested']);
 
 const groupActivityLabels: Record<GroupActivityEvent['type'], string> = {
   photo_added: '사진을 추가했어요',
@@ -377,7 +380,9 @@ export default function App() {
   const [notificationReturnScreen, setNotificationReturnScreen] = useState<Screen>('home');
   const [pushMessage, setPushMessage] = useState('');
   const [pushRefreshIndex, setPushRefreshIndex] = useState(0);
-  const pushOperation = useRef<Promise<void>>(Promise.resolve());
+  const rotatedPushToken = useRef<Notifications.DevicePushToken | undefined>(undefined);
+  const lastOpenedPush = useRef<string | null>(null);
+  const notificationPreferenceVersion = useRef(0);
   const signingOut = useRef(false);
   const activeNotificationUser = useRef<string | null>(null);
   activeNotificationUser.current = authStatus === 'signed-in' ? authUser?.id ?? null : null;
@@ -596,6 +601,7 @@ export default function App() {
         ? { ...row, readAt: optimisticReadAt?.get(row.id) ?? new Date().toISOString() }
         : row));
       setGroupNotificationState('ready');
+      return rows;
     } catch {
       if (activeNotificationUser.current !== requestedUserId) return;
       setGroupNotificationState('error');
@@ -673,8 +679,14 @@ export default function App() {
     const requestedUserId = authUser.id;
     const subscription = AppState.addEventListener('change', (state) => {
       if (state === 'active') {
+        const preferenceVersion = notificationPreferenceVersion.current;
         void loadSocialData(client).then((data) => {
-          if (activeNotificationUser.current === requestedUserId) setSocialData(data);
+          if (activeNotificationUser.current !== requestedUserId || data.profile.user_id !== requestedUserId ||
+            notificationPreferenceVersion.current !== preferenceVersion) return;
+          setSocialData(data);
+          setSocialProfile((current) => current?.user_id === requestedUserId
+            ? { ...current, notifications_enabled: data.profile.notifications_enabled } : current);
+          setNotificationsEnabled(data.profile.notifications_enabled);
         }).catch(() => undefined);
         void refreshFriendNotifications();
         setPushRefreshIndex((value) => value + 1);
@@ -737,37 +749,51 @@ export default function App() {
     if (authStatus !== 'signed-in' || !authUser?.id || !supabase) return;
     const client = supabase;
     const userId = authUser.id;
-    pushOperation.current = pushOperation.current.catch(() => undefined).then(async () => {
-      if (signingOut.current || activeNotificationUser.current !== userId) return;
-      try {
-        await clearStalePushToken(client, userId);
-      } catch {
-        setPushMessage('이전 계정의 기기 알림을 해제하지 못했어요. 네트워크를 확인한 뒤 다시 시도해 주세요.');
-      }
+    let active = true;
+    const isCurrent = () => active && !signingOut.current && activeNotificationUser.current === userId;
+    void clearStalePushToken(client, userId, isCurrent).catch(() => {
+      if (isCurrent()) setPushMessage('이전 계정의 기기 알림을 해제하지 못했어요. 네트워크를 확인한 뒤 다시 시도해 주세요.');
     });
+    return () => { active = false; };
   }, [authStatus, authUser?.id, pushRefreshIndex]);
 
   useEffect(() => {
-    if (authStatus !== 'signed-in' || !authUser?.id || !socialProfile?.nickname || !supabase) return;
+    if (authStatus !== 'signed-in' || !authUser?.id || socialProfile?.user_id !== authUser.id || !socialProfile.nickname || !supabase) return;
     const client = supabase;
     const userId = authUser.id;
     const enabled = socialProfile.notifications_enabled;
-    pushOperation.current = pushOperation.current.catch(() => undefined).then(async () => {
-      if (signingOut.current || activeNotificationUser.current !== userId) return;
+    let active = true;
+    const isCurrent = () => active && !signingOut.current && activeNotificationUser.current === userId;
+    void (async () => {
       try {
         if (enabled) {
-          const result = await registerPushToken(client, userId);
+          const nativeToken = rotatedPushToken.current;
+          rotatedPushToken.current = undefined;
+          const result = await registerPushToken(client, userId, isCurrent, nativeToken);
+          if (!isCurrent() || result === 'cancelled') return;
           setPushMessage(result === 'permission-denied' ? '기기 알림 권한이 꺼져 있어요. 기기 설정에서 허용할 수 있어요.' : '');
         } else {
-          await unregisterPushToken(client);
-          setPushMessage('');
+          await unregisterPushToken(client, userId, isCurrent);
+          if (isCurrent()) setPushMessage('');
         }
-      } catch (error) {
-        if (__DEV__) console.warn('[push notification registration]', error);
-        setPushMessage(enabled ? '기기 푸시 알림을 연결하지 못했어요. 앱을 다시 열면 재시도해요.' : '기기 알림 해제를 완료하지 못했어요. 앱을 다시 열면 재시도해요.');
+      } catch {
+        if (isCurrent()) setPushMessage(enabled ? '기기 푸시 알림을 연결하지 못했어요. 앱을 다시 열면 재시도해요.' : '기기 알림 해제를 완료하지 못했어요. 앱을 다시 열면 재시도해요.');
       }
+    })();
+    return () => { active = false; };
+  }, [authStatus, authUser?.id, socialProfile?.user_id, socialProfile?.nickname, socialProfile?.notifications_enabled, pushRefreshIndex]);
+
+  useEffect(() => {
+    if (authStatus !== 'signed-in' || !authUser?.id || socialProfile?.user_id !== authUser.id || !socialProfile.notifications_enabled) return;
+    const unsubscribe = subscribePushTokenChanges((token) => {
+      rotatedPushToken.current = token;
+      setPushRefreshIndex((current) => current + 1);
     });
-  }, [authStatus, authUser?.id, socialProfile?.nickname, socialProfile?.notifications_enabled, pushRefreshIndex]);
+    return () => {
+      unsubscribe();
+      rotatedPushToken.current = undefined;
+    };
+  }, [authStatus, authUser?.id, socialProfile?.user_id, socialProfile?.notifications_enabled]);
 
   useEffect(() => {
     if (screen === 'friends' && authStatus === 'signed-in' && authUser?.id && supabase) {
@@ -940,22 +966,24 @@ export default function App() {
   const group = groups.find((item) => item.id === selectedGroupId);
   const trip = group?.trips.find((item) => item.id === selectedTripId);
   useEffect(() => {
-    let current = true;
-    if (screen !== 'settlement' || !group || !trip || !supabase || !remoteGroupDbIds[group.id]) {
+    const userId = authStatus === 'signed-in' ? authUser?.id : undefined;
+    let active = true;
+    const isCurrent = () => active && activeNotificationUser.current === userId;
+    if (screen !== 'settlement' || !userId || !group || !trip || !supabase || !remoteGroupDbIds[group.id]) {
       setSettlementRequest(null);
       setSettlementRequestLoading(false);
       setSettlementRequestLoadFailed(false);
-      return () => { current = false; };
+      return;
     }
     setSettlementRequest(null);
     setSettlementRequestLoading(true);
     setSettlementRequestLoadFailed(false);
     void loadRemoteSettlementRequest(supabase, remoteGroupDbIds[group.id], trip.id)
-      .then((request) => { if (current) setSettlementRequest(request); })
-      .catch(() => { if (current) setSettlementRequestLoadFailed(true); })
-      .finally(() => { if (current) setSettlementRequestLoading(false); });
-    return () => { current = false; };
-  }, [screen, group?.id, group?.members, trip?.id, trip?.settledAt, trip?.expenses, remoteGroupDbIds[group?.id ?? '']]);
+      .then((request) => { if (isCurrent()) setSettlementRequest(request); })
+      .catch(() => { if (isCurrent()) setSettlementRequestLoadFailed(true); })
+      .finally(() => { if (isCurrent()) setSettlementRequestLoading(false); });
+    return () => { active = false; };
+  }, [screen, authStatus, authUser?.id, group?.id, group?.members, trip?.id, trip?.settledAt, trip?.expenses, remoteGroupDbIds[group?.id ?? '']]);
 
   const sendSettlementRequest = async (transfers: Array<{ fromMemberId: string; toMemberId: string; amount: number }>) => {
     if (!group || !trip || !supabase || !remoteGroupDbIds[group.id]) return;
@@ -1484,8 +1512,7 @@ export default function App() {
     setAuthBusy(true);
     signingOut.current = true;
     try {
-      await pushOperation.current;
-      if (authUser?.id) await unregisterPushToken(supabase);
+      if (authUser?.id) await unregisterPushToken(supabase, authUser.id);
     } catch {
       setAuthBusy(false);
       signingOut.current = false;
@@ -1495,6 +1522,7 @@ export default function App() {
     const { error } = await supabase.auth.signOut();
     setAuthBusy(false);
     signingOut.current = false;
+    if (error) setPushRefreshIndex((current) => current + 1);
     setAuthMessage(error ? error.message : '로그아웃되었습니다.');
   };
 
@@ -1551,6 +1579,7 @@ export default function App() {
     try {
       const profile = await saveProfile(supabase, savedNickname, nextEnabled);
       if (activeNotificationUser.current !== requestedUserId) return;
+      notificationPreferenceVersion.current += 1;
       setSocialProfile(profile);
       setSocialData((current) => current?.profile.user_id === requestedUserId ? { ...current, profile } : current);
       setNotificationsEnabled(profile.notifications_enabled);
@@ -1881,19 +1910,58 @@ export default function App() {
     openFriends(notification.kind === 'friend_request' ? 'received' : 'friends');
   };
 
+  const openGroupNotification = async (notification: RemoteGroupNotification) => {
+    const userId = authUser?.id;
+    const isCurrent = () => !signingOut.current && activeNotificationUser.current === userId;
+    if (!userId || !isCurrent()) return;
+    const rows = await refreshGroupNotifications();
+    if (!isCurrent()) return;
+    const latest = rows?.find((row) => row.id === notification.id);
+    if (!latest) return;
+    const { remoteGroups: freshGroups, invitationsLoaded } = await refreshRemoteGroupData(userId);
+    if (!isCurrent()) return;
+    if (latest.type === 'group_invitation') {
+      if (!invitationsLoaded) return;
+      if (!latest.readAt) void markGroupNotificationAsRead(latest.id);
+      setActiveTab('groups');
+      setScreen('groups');
+      return;
+    }
+    const target = freshGroups?.find(({ groupDbId }) => groupDbId === latest.groupDbId);
+    const memberId = target && Object.keys(target.memberAccounts).find((id) => target.memberAccounts[id] === userId);
+    if (!target || !memberId || target.memberStatuses[memberId] !== 'active') return;
+    const tripId = 'tripId' in latest ? latest.tripId : null;
+    if (tripId && !target.group.trips.some((item) => item.id === tripId)) return;
+    if (!latest.readAt) void markGroupNotificationAsRead(latest.id);
+    if (tripId) openTrip(target.group.id, tripId, latest.type === 'settlement_requested' ? 'settlement' : 'trip');
+    else openGroup(target.group.id);
+  };
+
+  const openFromPush = useEffectEvent((response: Notifications.NotificationResponse) => {
+    const kind = response.notification.request.content.data?.kind;
+    if (typeof kind !== 'string' || (kind !== 'friend_request' && kind !== 'friend_accepted' && !groupPushKinds.has(kind))) return;
+    const requestId = response.notification.request.identifier;
+    if (lastOpenedPush.current === requestId) return;
+    lastOpenedPush.current = requestId;
+    openNotifications();
+    if (groupPushKinds.has(kind) && authUser?.id) void refreshRemoteGroupData(authUser.id);
+  });
+
   useEffect(() => {
     if (authStatus !== 'signed-in' || !authUser?.id) return;
-    const openFromPush = (response: Notifications.NotificationResponse | null) => {
-      const kind = response?.notification.request.content.data?.kind;
-      if (kind === 'friend_request' || kind === 'friend_accepted') openNotifications();
-    };
-    const responseSubscription = Notifications.addNotificationResponseReceivedListener(openFromPush);
-    void Notifications.getLastNotificationResponseAsync().then((response) => {
-      if (!response) return;
+    const userId = authUser.id;
+    let active = true;
+    const handleResponse = (response: Notifications.NotificationResponse | null) => {
+      if (!response || !active || signingOut.current || activeNotificationUser.current !== userId) return;
       openFromPush(response);
-      void Notifications.clearLastNotificationResponseAsync();
-    }).catch(() => undefined);
-    return () => responseSubscription.remove();
+      void Notifications.clearLastNotificationResponseAsync().catch(() => undefined);
+    };
+    const responseSubscription = Notifications.addNotificationResponseReceivedListener(handleResponse);
+    void Notifications.getLastNotificationResponseAsync().then(handleResponse).catch(() => undefined);
+    return () => {
+      active = false;
+      responseSubscription.remove();
+    };
   }, [authStatus, authUser?.id]);
 
   const finishFriendIntro = async (action: 'home' | 'find' | 'share') => {
@@ -2132,7 +2200,7 @@ export default function App() {
           accessibilityRole="switch"
           accessibilityState={{ checked: notificationsEnabled }}
         >
-          <View style={styles.accountToggleCopy}><Text style={styles.accountRowTitle}>알림 받기</Text><Text style={styles.accountRowDescription}>친구 요청과 수락 알림 설정</Text></View>
+          <View style={styles.accountToggleCopy}><Text style={styles.accountRowTitle}>알림 받기</Text><Text style={styles.accountRowDescription}>친구, 모임, 정산 기기 알림 설정</Text></View>
           <View style={[styles.settingToggle, notificationsEnabled && styles.settingToggleOn]}><View style={[styles.settingToggleKnob, notificationsEnabled && styles.settingToggleKnobOn]} /></View>
         </Pressable>
         {pushMessage ? <Text style={styles.accountFootnote} accessibilityLiveRegion="polite">{pushMessage}</Text> : null}
@@ -2151,7 +2219,6 @@ export default function App() {
   const renderNotificationsPanel = () => (
     <>
       <Text style={styles.screenTitle}>알림</Text>
-      <Text style={styles.accountRowDescription}>친구 요청과 수락 소식을 확인해요.</Text>
       <SectionTitle title="모임 알림" trailing={groupNotifications.length ? `${groupNotifications.length}개` : undefined} onRefresh={() => { void refreshGroupNotifications(); }} />
       {groupNotificationState === 'loading' ? <ActivityIndicator color={colors.primary} style={{ marginVertical: 12 }} /> : null}
       {groupNotificationState === 'error' ? <View style={styles.accountCard}><Text style={styles.accountRowDescription}>모임 알림을 불러오지 못했어요.</Text><SecondaryButton title="다시 시도" compact onPress={() => { void refreshGroupNotifications(); }} /></View> : null}
@@ -2162,14 +2229,17 @@ export default function App() {
         const isTripStarted = notification.type === 'trip_started';
         const isTripCreated = notification.type === 'trip_created';
         const isTripStartPrompt = notification.type === 'trip_start_prompt';
+        const isSettlementRequested = notification.type === 'settlement_requested';
         const promptGroup = isTripStartPrompt ? groups.find((item) => item.id === notification.groupId) : undefined;
         const promptMemberId = promptGroup && authUser?.id
           ? Object.entries(remoteMemberAccounts[promptGroup.id] ?? {}).find(([, userId]) => userId === authUser.id)?.[0]
           : undefined;
         const canStartPromptTrip = Boolean(authUser && promptMemberId && remoteGroupSnapshotState === 'ready' && remoteMemberStatuses[notification.groupId]?.[promptMemberId] === 'active');
         if (isTripStartPrompt && !canStartPromptTrip) return null;
-        const title = isTripStartPrompt ? '여행 시작할까요?' : isTripCreated ? '새 여행이 추가됐어요' : isTripStarted ? '여행 시작' : isInvitation ? '모임 초대' : isAccepted ? '초대 수락' : '모임 탈퇴';
-        const body = isTripCreated
+        const title = isSettlementRequested ? '정산 요청' : isTripStartPrompt ? '여행 시작할까요?' : isTripCreated ? '새 여행이 추가됐어요' : isTripStarted ? '여행 시작' : isInvitation ? '모임 초대' : isAccepted ? '초대 수락' : '모임 탈퇴';
+        const body = isSettlementRequested
+          ? `${notification.memberName}님이 ${notification.groupName} 모임의 ${notification.tripName} 정산을 요청했어요. 보낼 금액을 확인해 주세요.`
+          : isTripCreated
           ? `${notification.groupName} 모임에 ${notification.tripName} 여행이 추가됐어요. 여행 상세를 확인해 보세요.`
           : isTripStarted
           ? `${notification.tripName} 여행이 시작됐어요.`
@@ -2182,13 +2252,13 @@ export default function App() {
               : notification.groupName + '에서 ' + notification.memberName + '님이 탈퇴했어요.';
         const isRead = Boolean(notification.readAt);
         return <View key={notification.id} style={styles.notificationCard}>
-          <Pressable onPress={() => { if (!isRead) void markGroupNotificationAsRead(notification.id); if (isInvitation) { setActiveTab('groups'); setScreen('groups'); } else if (isTripCreated) { void (async () => { if (supabase && authUser?.id) await refreshRemoteGroupData(authUser.id); openTrip(notification.groupId, notification.tripId); })(); } else if (isTripStarted || isTripStartPrompt) openTrip(notification.groupId, notification.tripId); else openGroup(notification.groupId); }} style={styles.notificationEntry} accessibilityRole="button" accessibilityLabel={title + ': ' + body + (isRead ? ', 읽음' : ', 읽지 않음')}>
+          <Pressable onPress={() => { void openGroupNotification(notification); }} style={styles.notificationEntry} accessibilityRole="button" accessibilityLabel={title + ': ' + body + (isRead ? ', 읽음' : ', 읽지 않음')}>
             <View style={styles.notificationCopy}>
               <View style={styles.notificationTitleRow}><Text style={styles.notificationTitle}>{title}</Text>{!isRead ? <View style={styles.notificationUnreadDot} /> : null}{!isRead ? <Text style={styles.notificationStatus}>읽지 않음</Text> : null}</View>
               <Text style={styles.notificationBody}>{body}</Text>
               <Text style={styles.notificationDate}>{new Date(notification.createdAt).toLocaleString('ko-KR')}</Text>
             </View>
-            {isInvitation ? <Text style={styles.groupInvitationAcceptText}>초대 확인</Text> : isTripStartPrompt ? <Text style={styles.groupInvitationAcceptText}>여행 시작</Text> : <Text style={styles.accountChevron}>›</Text>}
+            {isInvitation ? <Text style={styles.groupInvitationAcceptText}>초대 확인</Text> : isSettlementRequested ? <Text style={styles.groupInvitationAcceptText}>정산 확인</Text> : isTripStartPrompt ? <Text style={styles.groupInvitationAcceptText}>여행 시작</Text> : <Text style={styles.accountChevron}>›</Text>}
           </Pressable>
           {isTripStartPrompt ? <View style={styles.notificationActions}><PrimaryButton title="여행 시작" compact disabled={tripStartBusy} onPress={() => { void markGroupNotificationAsRead(notification.id); confirmStartTrip(notification.groupDbId, notification.groupId, notification.tripId); }} /></View> : null}
         </View>;

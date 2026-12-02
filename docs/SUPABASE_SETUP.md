@@ -49,6 +49,7 @@ Supabase Dashboard의 SQL Editor에서 아래 파일을 순서대로 열어 전�
 26. [`../supabase/migrations/202612020001_group_invitation_links.sql`](../supabase/migrations/202612020001_group_invitation_links.sql)
 27. [`../supabase/migrations/202612020002_local_data_migration.sql`](../supabase/migrations/202612020002_local_data_migration.sql)
 28. [`../supabase/migrations/202612020003_trip_photo_operations.sql`](../supabase/migrations/202612020003_trip_photo_operations.sql)
+29. [`../supabase/migrations/202612020004_group_settlement_push_notifications.sql`](../supabase/migrations/202612020004_group_settlement_push_notifications.sql) — 선행 마이그레이션 적용을 확인한 뒤 [모임·정산 푸시](#모임정산-푸시)의 절차를 따릅니다.
 
 1~6번 마이그레이션은 계정·친구·친구 알림·푸시 토큰 기능을 준비한다. 7번은 계정별 원격 모임 스냅샷과 친구 초대·수락을 추가한다. 8번은 초대 상태 조회, 생성자 전용 원격 모임 삭제, 계정 멤버 탈퇴, 생성자용 앱 내 알림을 추가한다. 9번은 초대받은 계정에게 초대 알림을 저장하고, 수락하면 모임 생성자에게 수락 알림을 저장한다. 10번은 알림 읽음 상태를 저장한다. 11번은 여행 시작 시각을 서버가 보호하도록 하고 lifecycle RPC를 준비한다. 12번은 예정일의 자동 시작을 끄고 활성 계정 회원에게 시작 확인 알림을 만들며, 사용자가 확인한 경우에만 서버 RPC가 여행을 시작하게 한다. `pg_cron`의 15분 스케줄러는 앱 내 알림 행만 생성하며 OS 푸시를 보내지 않는다. 사진 파일은 기기별 경로를 서버에 보내지 않으며 사진 메타데이터만 스냅샷에 포함된다. 모임 초대·탈퇴·삭제 및 여행 시작의 실제 기기 흐름은 별도로 검증해야 한다.
 
@@ -159,11 +160,26 @@ Supabase URL 또는 publishable key가 없으면 앱은 인증 화면에 설정 
 
 ## 7. 친구 알림과 푸시
 
-친구 요청 INSERT와 대기 중 요청 수락은 각각 수신자 소유의 `friend_notifications` 행을 만든다. 모든 로그인 화면에서 알림함과 읽지 않은 수를 확인할 수 있다. 앱이 열려 있으면 Realtime으로 새 행을 반영한다. `user_devices`의 Expo 토큰은 직접 조회·수정 권한을 주지 않고 로그인 사용자용 등록·해제 RPC로만 관리한다. 알림 설정을 끄거나 로그아웃하면 해당 기기 토큰을 해제한다.
+친구 요청 INSERT와 대기 중 요청 수락은 각각 수신자 소유의 `friend_notifications` 행을 만든다. 모든 로그인 화면에서 알림함과 읽지 않은 수를 확인할 수 있다. 앱이 열려 있으면 Realtime으로 새 행을 반영한다. `user_devices`의 Expo 토큰은 직접 조회·수정 권한을 주지 않고 로그인 사용자용 등록·해제 RPC로만 관리한다. 알림 설정을 끄거나 로그아웃하면 해당 기기 토큰을 해제한다. OS 설정에서 알림 권한을 끈 뒤 앱이 다시 등록을 시도할 때도 토큰을 해제하고, OS가 기기 토큰을 바꾸면(`addPushTokenListener`) 새 토큰으로 다시 등록한다. Android 채널은 `friend-updates`(친구 알림)와 `group-updates`(모임·정산 알림)를 만든다.
 
 현재 `myg` 프로젝트에는 [`../supabase/functions/friend-notification-push/index.ts`](../supabase/functions/friend-notification-push/index.ts) 함수를 `friend-notification-push`로 배포하고, 함수 전용 비밀 헤더를 Edge Function Secret `FRIEND_NOTIFICATIONS_WEBHOOK_SECRET`에 저장했다. Edge Function의 레거시 JWT 검증은 껐으며 함수 코드가 전용 비밀 헤더를 검증한다. Database Webhooks 통합(`pg_net`)을 설치하고 `public.friend_notifications`의 INSERT만 이 함수에 POST하는 `friend_notification_push` 웹훅을 만들었다. 비밀값은 저장소나 앱에 기록하지 않는다. 새 프로젝트에서도 같은 함수·비밀 헤더·웹훅을 별도로 배포해야 한다.
 
 Android 원격 푸시를 위해 Firebase 프로젝트 `moyeogo-push-2026`에 Android 앱 `com.shinbogeun.moyeogo`를 등록했다. 루트의 `google-services.json`과 푸시 발송 전용 서비스 계정 키(`.secrets/`)는 Git에서 제외한다. 전용 계정에는 FCM 발송 역할만 부여하고, FCM V1 키를 Expo 계정 `shinbogeun`의 `moyeogo` Android `development` 자격 증명에 연결했다. `app.json`에는 EAS 프로젝트 ID와 Android Firebase 설정 경로가 있다. JDK 17로 새 개발 APK를 빌드해 에뮬레이터와 갤럭시에 설치했다. 알림 권한 허용 후 기기 토큰 등록을 DB에서 확인했고, Expo 테스트 푸시의 티켓·영수증이 모두 `ok`였다. 서로 다른 두 계정으로 에뮬레이터에서 갤럭시로 친구 요청을 보내 갤럭시 푸시 수신을 확인했고, 갤럭시에서 수락하자 에뮬레이터 OS 알림창에 수락 푸시가 표시됐다. 앱 안의 친구 목록·알림함도 갱신됐다. 알림 설정 OFF·로그아웃 후 미수신과 iOS는 아직 실기기 검증 전이다. Expo Go는 이 푸시 검증 대상이 아니다.
+
+### 모임·정산 푸시
+
+모임 알림 6종과 `settlement_requested` 푸시를 로컬에 준비했습니다. `myg`의 적용 이력, Edge Function 배포, 웹훅 설정은 확인 전입니다.
+
+- 29번 마이그레이션은 `settlement_request_id`와 송금 항목 INSERT 트리거를 추가합니다. 앱 목록과 푸시 claim에서 현재 멤버십, 여행, 초대와 정산 상태를 확인합니다. 테이블 SELECT와 Realtime에도 정산 요청 수신자와 미확인 상태를 확인하는 RLS가 적용됩니다.
+- `claim_group_notification_push(uuid)`는 알림당 발송 시도를 한 번으로 제한합니다. claim 뒤 Expo 요청이 실패하면 앱 알림함은 계속 사용할 수 있으며 기기 푸시는 유실될 수 있습니다. 두 푸시 함수는 Expo 티켓이 `DeviceNotRegistered`를 반환한 등록을 비활성화합니다. 이후 생성되는 Expo 영수증은 자동으로 조회하지 않습니다. [Expo 발송 티켓과 영수증](https://docs.expo.dev/push-notifications/sending-notifications/)
+
+1. 읽기 전용 사전 확인으로 대상이 `myg`인지, 25번의 정산 테이블과 28번까지의 선행 마이그레이션이 적용됐는지 확인합니다. `group_notification_push_attempts`, `claim_group_notification_push(uuid)`, `settlement_request_id`의 존재 여부로 29번 적용 상태를 확인합니다. 이전 버전이 이미 적용됐다면 차이를 후속 마이그레이션으로 준비합니다.
+2. 29번이 적용되기 전이라면 SQL Editor에서 파일 전체를 한 번 실행합니다.
+3. 읽기 전용 사후 확인으로 알림 종류 7종과 송금 INSERT 트리거, `group_notifications_read_own`의 정산 필터를 점검합니다. 두 claim의 `service_role` 전용 실행 권한과 앱 역할의 트리거·내부 판정 함수 접근 차단도 확인합니다. 일회용 DB에서 SQL 회귀 테스트를 실행합니다. [정산 알림 SQL 테스트](../supabase/tests/group_settlement_notifications.sql)
+4. 29번 확인 후 `group-notification-push`와 `friend-notification-push`를 JWT 검증을 끈 상태로 배포해 공통 Expo 발송 모듈을 반영합니다. 예를 들어 `supabase functions deploy group-notification-push --no-verify-jwt`를 사용합니다.
+5. Edge Function Secret `GROUP_NOTIFICATIONS_WEBHOOK_SECRET`에 친구 웹훅과 별도의 임의 비밀값을 저장합니다. 저장소와 앱에 비밀값을 기록하지 않습니다.
+6. Database Webhook `group_notification_push`에서 `public.group_notifications`의 INSERT만 `group-notification-push`로 POST합니다. `x-webhook-secret` 헤더에는 5번 값을 사용합니다.
+7. SQL Editor 수동 적용 내역은 `supabase db push` 전에 CLI 마이그레이션 이력과 맞춥니다.
 
 ## 아직 연결하지 않은 서버 기능
 
@@ -172,6 +188,7 @@ Android 원격 푸시를 위해 Firebase 프로젝트 `moyeogo-push-2026`에 And
 - 비공개 사진 Storage bucket 생성/정책, 사진 업로드
 - 서버 정산 요청 migration 적용 및 계정 간 송금 확인 흐름 검증 (`202611260001` 적용 대기)
 - 알림 설정 OFF·로그아웃 후 미수신 검증; iOS 자격 증명과 실기기 검증
+- 모임·정산 푸시: 29번 마이그레이션 적용, `group-notification-push` 배포, 웹훅·비밀값 설정과 실기기 수신 검증
 
 사진 GPS와 오프라인 충돌 처리 기준은 [결정 기록](DECISIONS.md#여행-사진-저장공유삭제)에 있습니다. 프로젝트 리전과 백업 운영은 배포 전 확인합니다.
 

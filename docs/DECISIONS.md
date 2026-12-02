@@ -133,7 +133,10 @@ For the request and rationale behind these choices, see [`PRODUCT_HISTORY.md`](P
 - **상태 · 결정.** 백업: 개인·친구 사용 단계에서는 마이그레이션을 적용하기 전과 주 1회 `supabase db dump`로 수동 백업하고, 백업 파일은 저장소 밖에 보관합니다. 데이터베이스 백업에는 Storage 사진 파일이 포함되지 않습니다. 친구 범위를 넘어 공개하기 전에는 자동 일일 백업이 제공되는 유료 요금제로 전환합니다.
   - 근거: 수동 SQL Editor 적용이 많은 현재 운영 방식에서 적용 전 복원 지점이 필요합니다. 요금제별 백업 범위는 [Supabase 백업 문서](https://supabase.com/docs/guides/platform/backups)를 따릅니다.
 - **상태 · 결정, 도메인 검증 미완료.** 인증 메일 SMTP는 Resend와 발신 주소 `noreply@moyeogo.kr`로 정합니다. 도메인 DNS 검증과 실제 수신 확인은 [인증 설정 확인 결과](SUPABASE_SETUP.md#인증-설정-확인-결과)에 따라 남아 있습니다.
-- **상태 · 결정, Android만 확인.** 푸시는 Expo Push 서비스를 사용하고 Supabase Edge Function([`friend-notification-push`](../supabase/functions/friend-notification-push/index.ts))에서 보냅니다. Android FCM V1 자격 증명은 설정되어 개발 빌드에서 확인했습니다. iOS APNs 자격 증명은 EAS로 관리하기로 하며 아직 설정·확인하지 않았습니다. 친구 요청 외 이벤트의 푸시는 구현 전입니다.
+- **상태 · 친구 푸시는 Android 개발 빌드에서 확인했습니다.** 푸시는 Expo Push와 Supabase Edge Function을 사용합니다. Android FCM V1 자격 증명은 설정했습니다. iOS APNs 자격 증명은 EAS에서 관리하며 설정과 수신 확인이 남았습니다.
+- **상태 · 모임·정산 푸시는 로컬에 구현했습니다.** 모임 알림 6종과 정산 요청은 `group_notifications` INSERT 웹훅에서 `group-notification-push`로 보냅니다. 정산 요청 알림은 송금할 활성 계정 멤버에게 요청당 한 건을 기록하며 요청한 총무는 제외합니다. 대기 중이고 수신자가 확인할 송금이 남은 요청만 표시합니다. 알림에는 송금 금액을 담지 않습니다. Android 채널은 `group-updates`입니다. 배포와 검증 절차는 [모임·정산 푸시](SUPABASE_SETUP.md#모임정산-푸시)에 있습니다.
+  - 정산 알림은 송금 항목을 저장하는 트랜잭션에서 기록합니다. 중복 호출에는 알림당 Expo 발송 시도를 한 번만 허용합니다.
+- **상태 · 푸시 토큰 관리를 로컬에 구현했습니다.** 계정 전환, 로그아웃, 앱 알림 끄기, OS 권한 철회 후 앱 복귀 시 해당 기기의 등록을 해제합니다. 기기 토큰 변경 시 다시 등록하며, 응답 유실 후에도 재시도하거나 로그아웃할 수 있도록 진행 중인 토큰을 기기에 보관합니다. 실기기 확인이 남았습니다.
 - **상태 · 결정.** 비용과 한도: 무료 요금제로 시작합니다. 공유 사진은 장당 20 MiB 상한을 유지합니다. 데이터베이스·Storage·전송량 중 하나라도 요금제 한도의 80%에 이르거나 공개 배포를 앞두면 유료 요금제로 전환합니다. 한도 수치는 바뀔 수 있어 문서에 고정하지 않고 [Supabase 요금 안내](https://supabase.com/pricing)와 대시보드 사용량 화면으로 확인합니다.
   - 근거: 현재는 개인·친구 사용 단계라 비용을 늘릴 이유가 없고, 한도에 닿기 전 여유를 두어 전환해야 업로드·동기화 실패를 막을 수 있습니다. 현재 요금제와 사용량은 확인 못 함입니다.
 

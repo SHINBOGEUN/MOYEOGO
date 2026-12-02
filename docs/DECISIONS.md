@@ -48,7 +48,7 @@ For the request and rationale behind these choices, see [`PRODUCT_HISTORY.md`](P
 - **Status: required for local OAuth testing.** Test Google and Kakao OAuth in the installed Expo development build, not Expo Go, because OAuth callbacks need the app's custom scheme. Use `moyeogo://auth/callback` as the callback in the app and include it in Supabase's allowed redirect URLs. Expo Go remains available for non-OAuth feature testing. See [Expo's OAuth guidance](https://docs.expo.dev/guides/authentication/#oauth-or-openid-connect-providers).
 - **Status: decided.** Keep the email-signup form visually compact, with slightly shorter fields, closer vertical spacing, and smaller stacked social and submit buttons than the sign-in form.
 - **Status: decided.** A pending Supabase Auth row may appear in the dashboard while email confirmation is waiting; it is not an active app account. Do not grant app access without a session whose email is confirmed. If Supabase obfuscates a duplicate signup response, do not show the OTP screen or claim a new email was sent; return the user to login with a clear message.
-- **Status: implemented locally; remote sync pending.** Keep groups, trips, and expenses in the device-local SQLite-backed key-value store using Expo SQLite, behind `GroupStore`, with a separate storage key for each authenticated Supabase user ID. A newly seen account starts with an empty dataset; never attach pre-account/legacy local records to it automatically. Preserve that legacy dataset on the device until an explicit import flow is approved. Signing into the same account on another device will still show an empty local dataset until remote sync is implemented. The initial database schema and row-level policies are prepared as a migration, but the app does not yet read/write groups remotely. See [`SUPABASE_SETUP.md`](SUPABASE_SETUP.md) and [`ACCOUNT_MEMBERSHIP_ACCESS_DESIGN.md`](ACCOUNT_MEMBERSHIP_ACCESS_DESIGN.md).
+- **상태 · 휴대폰 기록 이전 구현, 원격 적용 대기.** `GroupStore`는 계정별 SQLite 저장 키를 사용합니다. 로그인 전 SQLite 기록을 별도로 보존하고, 사용자가 모임별 본인 항목과 사진·위치 범위를 직접 확인해야 이전을 시작합니다. 소유자 이외의 기존 멤버는 계정 연결 없이 유지합니다. 동일 계정의 같은 원본 모임은 한 번만 이전하며, 서버 검증 후에도 기존 기기 기록과 사진 원본을 보존합니다. [이전 설계와 구현 범위](ACCOUNT_MEMBERSHIP_ACCESS_DESIGN.md#현재-휴대폰-데이터-이전)
 
 ## 계정 프로필과 친구
 
@@ -112,6 +112,12 @@ For the request and rationale behind these choices, see [`PRODUCT_HISTORY.md`](P
 ## Trip sync retry safety
 
 - **Status: decided; domain contract implemented, UI integration pending.** Only expense and settlement command RPCs may expose `safeToResend`, and only with the original command ID. A retry must repeat the exact action, entity, payload, expected version, actor, and idempotency key. The RPC stores the request hash and result by `(actor_user_id, idempotency_key)` and returns the stored result for an identical successful request; a changed request with the same key is rejected. Photo flows include separate Storage operations and are not marked safe for whole-operation replay. A refreshed snapshot reconciles entity state but does not identify a specific command result. See [`remoteTripSync.ts`](../src/data/remoteTripSync.ts) and [`tripSyncRecovery.ts`](../src/domain/tripSyncRecovery.ts).
+
+## 공유 모임 오프라인 및 충돌 정책
+
+- **상태 · 정책 결정 완료, 앱·서버의 정책 충족 여부와 실기기 동작은 검증 전입니다.** 서버에 연결된 공유 모임은 오프라인에서 마지막 동기화 자료를 읽고 입력을 계정별 미전송 초안으로 보존합니다. 공유 기록 변경·삭제, 정산 요청과 송금 확인은 서버 승인 후 확정합니다. 재연결 시 인증·활성 멤버십·작업 권한과 최신 상태를 확인한 뒤 사용자가 초안을 검토하고 직접 제출합니다.
+- 서버는 버전이 오래된 변경을 거부합니다. 사용자는 최신 상태와 보존된 입력을 확인한 뒤 다시 제출할 수 있습니다. 자동 덮어쓰기와 전체 스냅샷 병합을 금지하며 삭제된 항목은 복원하지 않습니다. 응답이 유실된 요청은 반영 확인 전까지 미확정 상태로 표시하고, 동일 명령의 재전송은 [Trip sync retry safety](#trip-sync-retry-safety)의 `safeToResend` 범위를 따릅니다. 정산 입력 변경은 [Expense and settlement rules](#expense-and-settlement-rules)에 따라 기존 요청을 무효화합니다.
+- 연결이 끊겨도 사용자 입력을 보존하고, 다른 멤버의 변경·삭제나 오래된 정산 상태가 기기 저장본에 의해 되돌아가는 일을 막기 위해 이 정책을 선택했습니다. 기기 전용 모임은 기존 기기 저장 방식을 따르며, 여러 기기의 기존 기록 이전에서 자동 병합할지는 열린 선택입니다. [공유 모임 오프라인 및 충돌 정책 설계](ACCOUNT_MEMBERSHIP_ACCESS_DESIGN.md#공유-모임-오프라인-및-충돌-정책)
 
 ## Group activity history MVP
 

@@ -28,7 +28,7 @@ import {
 import type { Group, Trip, TripPhoto } from './src/domain/models';
 import { createAccountGroupStore, loadLegacyMigrationSnapshot, loadLocalMigrationJob } from './src/data/groupStore';
 import { createLocalMigrationJob, runLocalMigration } from './src/data/localDataMigration';
-import { localMigrationPhotos, previewLocalMigration, type LocalMigrationJob, type OwnerChoice } from './src/domain/localDataMigration';
+import { localMigrationPhotos, migrationPhotoMimeType, prepareMigrationPhotoBytes, previewLocalMigration, type LocalMigrationJob, type OwnerChoice } from './src/domain/localDataMigration';
 import { DateRangePicker, formatDateRange } from './src/components/DateRangePicker';
 import { KeyboardActionAccessory } from './src/components/KeyboardActionAccessory';
 import { RegionPicker } from './src/components/RegionPicker';
@@ -59,13 +59,13 @@ import { clearStalePushToken, registerPushToken, unregisterPushToken } from './s
 import { acceptRemoteGroupInvitation, createRemoteGroupTrip, deleteRemoteGroup, deleteRemoteGroupTrip, leaveRemoteGroup, loadGroupNotifications, loadMyGroupInvitations, loadRemoteGroups, markGroupNotificationRead, saveRemoteGroup, startRemoteGroupTrip, subscribeGroupNotifications, subscribeRemoteGroups, RemoteGroupApiError, type RemoteGroup, type RemoteGroupInvitation, type RemoteGroupNotification } from './src/data/remoteGroups';
 import { acceptGroupInvitationLink, issueGroupInvitationLink, previewGroupInvitationLink, type GroupInvitationLinkPreview } from './src/data/remoteGroups';
 import { isMemberActiveForDisplay, isRemoteMemberActive, mergeRemoteGroupSnapshot, RemoteGroupRefreshGeneration } from './src/domain/remoteGroupRefresh';
-import { preserveLocalGroupPhotoUris } from './src/data/localGroupPhotos';
+import { isSameSharedPhoto, isTripPhotoDraft, preserveLocalGroupPhotoUris, submitTripPhotoBatch } from './src/data/localGroupPhotos';
 import { getGroupActivityRpcDiagnostic, listGroupActivity, type GroupActivityEvent } from './src/data/remoteGroupActivity';
 import { appendGroupActivityPage } from './src/domain/groupActivityPagination';
 import {
-  completeRemoteSettlement, createRemoteExpense, deleteRemoteExpense, deleteRemoteTripPhoto,
+  cancelRemoteTripPhotoUpload, completeRemoteSettlement, createRemoteExpense, deleteRemoteExpense, deleteRemoteTripPhoto,
   completeRemoteSettlementTransfer, downloadRemoteTripPhoto, loadRemoteSettlementRequest, loadRemoteTripSync,
-  reopenRemoteSettlement, requestRemoteSettlement, setRemoteTripCover,
+  MAX_PHOTO_BYTES, RemoteTripSyncError, reopenRemoteSettlement, requestRemoteSettlement, retryTripPhotoCleanup, setRemoteTripCover,
   subscribeRemoteTripSync, uploadRemoteTripPhoto, updateRemoteExpense,
   type RemotePhotoInput, type RemoteSettlementRequest, type RemoteTripSyncSnapshot,
 } from './src/data/remoteTripSync';
@@ -211,6 +211,8 @@ const money = (amount: number) => `${new Intl.NumberFormat('ko-KR').format(amoun
 const makeId = () => Math.random().toString(36).slice(2, 10);
 const commonExpenseTitles = ['점심 식사', '저녁 식사', '숙소비', '교통비', '카페·간식'];
 const profilePhotoStorageKey = (userId: string) => `moyeogo:profile-photo:user:${encodeURIComponent(userId)}:v1`;
+const tripPhotoPublicationKey = (userId: string, groupId: string, tripId: string, photoId: string) =>
+  `moyeogo:photo-publication:v1:${userId}:${groupId}:${tripId}:${photoId}`;
 const friendIntroStorageKey = (userId: string) => `moyeogo:friend-intro:user:${encodeURIComponent(userId)}:v1`;
 const getAccountNickname = (user: User | null) => {
   if (!user) return '';
@@ -222,6 +224,8 @@ const getAccountNickname = (user: User | null) => {
 
 export default function App() {
   const [groups, setGroups] = useState<Group[]>([]);
+  const latestPhotoGroups = useRef(groups);
+  latestPhotoGroups.current = groups;
   const [deletedGroupIds, setDeletedGroupIds] = useState<string[]>([]);
   const [storageState, setStorageState] = useState<'loading' | 'ready' | 'error'>('loading');
   const [storageError, setStorageError] = useState<string | null>(null);
@@ -355,6 +359,12 @@ export default function App() {
   const [settlementRequestLoading, setSettlementRequestLoading] = useState(false);
   const [settlementRequestLoadFailed, setSettlementRequestLoadFailed] = useState(false);
   const tripSyncRevisions = useRef(new Map<string, number>());
+  const photoAccountEpoch = useRef(0);
+  const photoAccountEpochAtRender = photoAccountEpoch.current;
+  const photoGroupAccess = useRef(new Set<string>());
+  const observedTripPhotos = useRef(new Map<string, Map<string, number>>());
+  const photoDownloads = useRef(new Set<string>());
+  const photoActions = useRef(new Set<string>());
   const tripSyncVersions = useRef(new Map<string, { coverVersion: number; settlementVersion: number; inputVersion?: number }>());
   const tripSyncOperations = useRef(new Map<string, number>());
   const tripSyncOperationSequence = useRef(0);
@@ -419,6 +429,13 @@ export default function App() {
       const sessionUser = session?.user ?? null;
       const verifiedUser = hasVerifiedEmailForApp(sessionUser) ? sessionUser : null;
       const nextUserId = verifiedUser?.id ?? null;
+      if (activeNotificationUser.current !== nextUserId) {
+        photoAccountEpoch.current += 1;
+        photoGroupAccess.current.clear();
+        observedTripPhotos.current.clear();
+        tripSyncRevisions.current.clear();
+        tripSyncVersions.current.clear();
+      }
       if (activeNotificationUser.current !== null && activeNotificationUser.current !== nextUserId) {
         setInvitationLinkPreview(null);
         setInvitationPasteDraft(null);
@@ -505,6 +522,18 @@ export default function App() {
       setRemoteMemberAccounts(Object.fromEntries(remoteResult.value.map((item) => [item.group.id, item.memberAccounts])));
       setRemoteGroupDbIds(Object.fromEntries(remoteResult.value.map((item) => [item.group.id, item.groupDbId ?? ''])));
       const latestRemoteGroups = [...new Map(remoteResult.value.map((item) => [item.group.id, item.group])).values()];
+      const nextPhotoAccess = new Set(remoteResult.value.filter((item) => Object.entries(item.memberAccounts)
+        .some(([memberId, userId]) => userId === requestedUserId && item.memberStatuses[memberId] === 'active'))
+        .map((item) => item.groupDbId));
+      for (const dbId of photoGroupAccess.current) {
+        if (!nextPhotoAccess.has(dbId)) {
+          try {
+            const cache = new Directory(Paths.cache, 'moyeogo-trip-photos', 'accounts', requestedUserId, dbId);
+            if (cache.exists) cache.delete();
+          } catch { /* The account-scoped cache can no longer be reached through the group. */ }
+        }
+      }
+      photoGroupAccess.current = nextPhotoAccess;
       setGroups((current) => {
         const deletedIds = new Set(deletedGroupIds);
         const withLocalPhotoUris = preserveLocalGroupPhotoUris(latestRemoteGroups, current);
@@ -512,7 +541,9 @@ export default function App() {
         return mergeRemoteGroupSnapshot(
           withSyncedTripEntities.filter((item) => !deletedIds.has(item.id)),
           current,
-          new Set(Object.keys(remoteGroupDbIds)),
+          new Set([...Object.keys(remoteGroupDbIds), ...current.filter((item) =>
+            item.trips.some((candidate) => candidate.syncRevision !== undefined || candidate.photos?.some((photo) => photo.storageKey)))
+            .map((item) => item.id)]),
         ).filter((item) => !deletedIds.has(item.id));
       });
     } else {
@@ -788,7 +819,16 @@ export default function App() {
         if (!active) return;
         setDeletedGroupIds(savedDeletedGroupIds);
         const deletedIds = new Set(savedDeletedGroupIds);
-        setGroups(savedGroups.filter((item) => !deletedIds.has(item.id)));
+        const legacyCache = new Directory(Paths.cache, 'moyeogo-trip-photos').uri;
+        const accountCache = new Directory(Paths.cache, 'moyeogo-trip-photos', 'accounts', userId).uri;
+        setGroups(savedGroups.filter((item) => !deletedIds.has(item.id)).map((item) => ({
+          ...item,
+          trips: item.trips.map((candidate) => ({
+            ...candidate,
+            photos: candidate.photos?.map((photo) => photo.uri.startsWith(legacyCache) &&
+              (!photo.uri.startsWith(accountCache) || !new File(photo.uri).exists) ? { ...photo, uri: '' } : photo),
+          })),
+        })));
         setStorageUserId(userId);
         setStorageState('ready');
       })
@@ -1109,43 +1149,80 @@ export default function App() {
   };
 
   const applyTripSyncSnapshot = async (snapshot: RemoteTripSyncSnapshot, groupId: string, tripId: string, dbId: string) => {
+    const userId = authUser?.id;
+    const isCurrent = () => Boolean(userId && activeNotificationUser.current === userId &&
+      photoAccountEpoch.current === photoAccountEpochAtRender && photoGroupAccess.current.has(dbId));
+    if (!userId || !isCurrent()) return;
     const key = `${groupId}:${tripId}`;
     if (snapshot.groupRevision < (tripSyncRevisions.current.get(key) ?? -1)) return;
     tripSyncRevisions.current.set(key, snapshot.groupRevision);
     tripSyncVersions.current.set(key, { coverVersion: snapshot.coverVersion, settlementVersion: snapshot.settlementVersion, inputVersion: snapshot.inputVersion });
+    const livePhotos = new Map(snapshot.photos.map((photo) => [photo.id, photo.version]));
+    observedTripPhotos.current.set(key, livePhotos);
+    const previous = latestPhotoGroups.current.find((item) => item.id === groupId)?.trips.find((item) => item.id === tripId);
+    const cache = new Directory(Paths.cache, 'moyeogo-trip-photos', 'accounts', userId, dbId, tripId);
+    const documents = new Directory(Paths.document, 'moyeogo-trip-photos', 'accounts', userId, groupId, tripId);
+    const validUris = new Map<string, string>();
+    for (const photo of previous?.photos ?? []) {
+      if (!photo.storageKey || !photo.uri) continue;
+      const file = new File(photo.uri);
+      const current = snapshot.photos.find((item) => item.id === photo.id);
+      if (current && isSameSharedPhoto(photo, current) && file.exists) validUris.set(photo.id, photo.uri);
+      else if (file.exists && (photo.uri.startsWith(cache.uri) || photo.uri.startsWith(documents.uri))) {
+        try { file.delete(); } catch { /* The snapshot still removes the obsolete reference. */ }
+      }
+    }
     setGroups((current) => current.map((item) => item.id !== groupId ? item : {
       ...item,
       trips: item.trips.map((existingTrip) => existingTrip.id !== tripId
         ? existingTrip
-        : mergeRemoteTripSyncSnapshot(existingTrip, snapshot)),
+        : (() => {
+          const merged = mergeRemoteTripSyncSnapshot(existingTrip, snapshot);
+          return { ...merged, photos: merged.photos?.map((photo) => photo.storageKey
+            ? { ...photo, uri: validUris.get(photo.id) ?? (photo.uri && new File(photo.uri).exists ? photo.uri : '') }
+            : photo) };
+        })()),
     }));
     setTripSyncMessage('');
 
-    const cachedPhotoIds = new Set(groups.find((item) => item.id === groupId)?.trips
-      .find((item) => item.id === tripId)?.photos?.filter((photo) => photo.uri).map((photo) => photo.id) ?? []);
-    const missingPhotos = snapshot.photos.filter((photo) => photo.storageKey && !cachedPhotoIds.has(photo.id));
-    if (!supabase || !missingPhotos.length) return;
-    await Promise.all(missingPhotos.map(async (photo) => {
+    const client = supabase;
+    if (!client) return;
+    let failed = false;
+    for (const photo of snapshot.photos) {
+      if (validUris.has(photo.id) || !isCurrent()) continue;
+      const requestKey = `${photoAccountEpochAtRender}:${photo.storageKey}:${photo.version}`;
+      if (photoDownloads.current.has(requestKey)) continue;
+      photoDownloads.current.add(requestKey);
       try {
-        const bytes = await downloadRemoteTripPhoto(supabase!, photo.storageKey);
-        const directory = new Directory(Paths.cache, 'moyeogo-trip-photos', dbId, tripId);
-        directory.create({ intermediates: true, idempotent: true });
         const extension = photo.mimeType === 'image/png' ? 'png' : photo.mimeType === 'image/webp' ? 'webp'
           : photo.mimeType === 'image/heic' ? 'heic' : photo.mimeType === 'image/heif' ? 'heif' : 'jpg';
-        const file = new File(directory, `${photo.id}.${extension}`);
-        file.write(bytes);
+        const file = new File(cache, `${photo.id}-${photo.version}.${extension}`);
+        if (!file.exists) {
+          const bytes = await downloadRemoteTripPhoto(client, photo.storageKey);
+          if (!isCurrent() || observedTripPhotos.current.get(key)?.get(photo.id) !== photo.version) continue;
+          cache.create({ intermediates: true, idempotent: true });
+          try { file.write(bytes); } catch (error) {
+            if (file.exists) file.delete();
+            throw error;
+          }
+        }
         setGroups((current) => current.map((item) => item.id !== groupId ? item : {
           ...item,
           trips: item.trips.map((existingTrip) => existingTrip.id !== tripId ? existingTrip : {
             ...existingTrip,
             photos: (existingTrip.photos ?? []).map((existingPhoto) => existingPhoto.id === photo.id
-              && existingPhoto.version === photo.version ? { ...existingPhoto, uri: file.uri } : existingPhoto),
+              && existingPhoto.version === photo.version && !existingPhoto.uri ? { ...existingPhoto, uri: file.uri } : existingPhoto),
           }),
         }));
-      } catch (error) {
-        setTripSyncMessage(tripSyncFailureMessage(error, '공유 사진을 이 기기에 내려받지 못했어요.'));
+      } catch {
+        failed = true;
+      } finally {
+        photoDownloads.current.delete(requestKey);
       }
-    }));
+    }
+    if (failed && isCurrent() && observedTripPhotos.current.get(key) === livePhotos) {
+      setTripSyncMessage('공유 사진을 이 기기에 내려받지 못했어요. 다시 동기화를 눌러 주세요.');
+    }
   };
 
   useEffect(() => {
@@ -1171,6 +1248,9 @@ export default function App() {
       if (!active) return;
       setTripSyncLoadingFor(groupId, tripId, false);
       setTripSyncMessage(tripSyncFailureMessage(error, '다른 기기와 동기화하지 못했어요.'));
+      if (error instanceof RemoteTripSyncError && error.code === 'trip_not_found_or_forbidden') {
+        void refreshRemoteGroupData(authUser.id);
+      }
     });
     return () => { active = false; unsubscribe(); };
   }, [authStatus, authUser?.id, group?.id, trip?.id, remoteGroupDbIds[group?.id ?? ''], isAccountMember]);
@@ -3010,11 +3090,19 @@ export default function App() {
   };
 
   const saveTripPhotos = (updatePhotos: (current: TripPhoto[]) => TripPhoto[]) => {
-    if (!group || !trip) return;
+    if (!group || !trip || !authUser || activeNotificationUser.current !== authUser.id ||
+      photoAccountEpoch.current !== photoAccountEpochAtRender ||
+      !latestPhotoGroups.current.some((item) => item.id === group.id && item.trips.some((candidate) => candidate.id === trip.id))) return false;
     setGroups((current) => current.map((item) => item.id !== group.id ? item : {
       ...item,
-      trips: item.trips.map((existingTrip) => existingTrip.id !== trip.id ? existingTrip : { ...existingTrip, photos: updatePhotos(existingTrip.photos ?? []) }),
+      trips: item.trips.map((existingTrip) => {
+        if (existingTrip.id !== trip.id) return existingTrip;
+        const photos = updatePhotos(existingTrip.photos ?? []);
+        return { ...existingTrip, photos, coverPhotoId: photos.some((photo) => photo.id === existingTrip.coverPhotoId)
+          ? existingTrip.coverPhotoId : undefined };
+      }),
     }));
+    return true;
   };
 
   const canSyncSelectedTrip = () => Boolean(
@@ -3023,123 +3111,183 @@ export default function App() {
   );
 
   const retryTripSync = async () => {
-    if (!supabase || !group || !trip || !remoteGroupDbIds[group.id]) return;
+    if (!supabase || !group || !trip || !authUser || !selectedGroupDbId) return;
+    const owner = authUser.id;
+    const current = () => activeNotificationUser.current === owner && photoAccountEpoch.current === photoAccountEpochAtRender;
     setTripSyncLoadingFor(group.id, trip.id, true);
     try {
-      const snapshot = await loadRemoteTripSync(supabase, remoteGroupDbIds[group.id], trip.id);
-      await applyTripSyncSnapshot(snapshot, group.id, trip.id, remoteGroupDbIds[group.id]);
+      const snapshot = await loadRemoteTripSync(supabase, selectedGroupDbId, trip.id);
+      if (!current()) return;
+      await applyTripSyncSnapshot(snapshot, group.id, trip.id, selectedGroupDbId);
+      if (!current()) return;
+      try {
+        await retryTripPhotoCleanup(supabase, selectedGroupDbId, trip.id);
+      } catch {
+        // 동기화 결과는 유지하고 서버 파일 정리 실패만 따로 알립니다.
+        if (current()) setTripSyncMessage('서버 파일 정리를 완료하지 못했어요. 다시 동기화로 재시도해 주세요.');
+      }
     } catch (error) {
+      if (!current()) return;
       setTripSyncMessage(tripSyncFailureMessage(error, '다른 기기와 동기화하지 못했어요.'));
+      if (error instanceof RemoteTripSyncError && error.code === 'trip_not_found_or_forbidden') {
+        await refreshRemoteGroupData(owner);
+      }
     } finally {
-      setTripSyncLoadingFor(group.id, trip.id, false);
+      if (current()) setTripSyncLoadingFor(group.id, trip.id, false);
     }
   };
 
-  const handleTripPhotosAdded = async (photos: TripPhoto[]) => {
-    if (!photos.length || !canSyncSelectedTrip() || !group || !trip || !supabase || !authUser) return;
-    const dbId = remoteGroupDbIds[group.id];
+  const photoActionScope = () => {
+    const client = supabase;
+    const dbId = selectedGroupDbId;
+    const userId = authUser?.id;
+    if (!client || !dbId || !userId || !group || !trip || !canSyncSelectedTrip()) return undefined;
     const key = `${group.id}:${trip.id}`;
-    let firstAdded: import('./src/data/remoteTripSync').RemotePhoto | undefined;
-    let remotelyAddedCount = 0;
+    const actionKey = `${photoAccountEpochAtRender}:${key}`;
+    const active = () => activeNotificationUser.current === userId && photoAccountEpoch.current === photoAccountEpochAtRender &&
+      photoGroupAccess.current.has(dbId);
+    return { client, dbId, key, actionKey, active, userId, groupId: group.id, tripId: trip.id };
+  };
+
+  const handleTripPhotosAdded = async (photos: TripPhoto[]) => {
+    const scope = photoActionScope();
+    if (!scope || !scope.active()) {
+      Alert.alert('사진을 공유하지 못했어요', '사진은 이 기기에 남아 있어요. 계정과 모임 연결을 확인한 뒤 다시 공유해 주세요.');
+      return;
+    }
+    if (photoActions.current.has(scope.actionKey)) return;
+    photoActions.current.add(scope.actionKey);
     try {
-      for (const photo of photos) {
-        const bytes = await new File(photo.uri).bytes();
-        const extension = photo.uri.match(/\.([a-z0-9]+)(?:\?|$)/i)?.[1]?.toLowerCase();
-        const mimeType = extension === 'png' ? 'image/png' : extension === 'webp' ? 'image/webp' : 'image/jpeg';
+      const { shared, failures } = await submitTripPhotoBatch(photos, async (photo) => {
+        if (!scope.active()) throw new Error('photo_session_changed');
+        const file = new File(photo.uri);
+        if (!file.exists || file.size < 1) throw new Error('photo_file_missing');
+        if (file.size > MAX_PHOTO_BYTES) throw new Error('photo_too_large');
+        const original = await file.bytes();
+        const mime = migrationPhotoMimeType(original);
+        if (!mime || (!photo.shareLocation && (mime === 'image/heic' || mime === 'image/heif'))) {
+          throw new Error('photo_format_not_shareable');
+        }
+        const { bytes, mimeType } = prepareMigrationPhotoBytes(original, photo.shareLocation === true);
+        if (!scope.active()) throw new Error('photo_session_changed');
         const metadata: RemotePhotoInput & { bytes: Uint8Array } = {
-          ...photo,
-          storageKey: `${dbId}/${trip.id}/${photo.id}`,
-          mimeType,
-          sizeBytes: bytes.byteLength,
-          bytes,
+          id: photo.id, addedAt: photo.addedAt, storageKey: `${scope.dbId}/${scope.tripId}/${photo.id}`,
+          mimeType, sizeBytes: bytes.byteLength, bytes,
+          ...(photo.shareLocation ? { latitude: photo.latitude, longitude: photo.longitude } : {}),
         };
-        const result = await uploadRemoteTripPhoto(supabase, dbId, trip.id, metadata);
-        const saved = result.entity;
-        if (saved) remotelyAddedCount += 1;
-        if (!saved) throw new Error('사진 등록 결과가 비어 있어요.');
-        if (!firstAdded) firstAdded = saved;
-        setGroups((current) => current.map((item) => item.id !== group.id ? item : {
-          ...item,
-          trips: item.trips.map((existingTrip) => existingTrip.id !== trip.id ? existingTrip : {
-            ...existingTrip,
-            photos: (existingTrip.photos ?? []).map((existingPhoto) => existingPhoto.id === saved.id ? { ...saved, uri: existingPhoto.uri } : existingPhoto),
-          }),
-        }));
-      }
-      if (firstAdded && !trip.coverPhotoId) {
-        const expectedCoverVersion = tripSyncVersions.current.get(key)?.coverVersion ?? 0;
-        const result = await setRemoteTripCover(supabase, dbId, trip.id, firstAdded, expectedCoverVersion);
-        tripSyncVersions.current.set(key, {
-          coverVersion: result.entityVersion,
-          settlementVersion: tripSyncVersions.current.get(key)?.settlementVersion ?? 0,
-          inputVersion: tripSyncVersions.current.get(key)?.inputVersion,
-        });
-        setGroups((current) => current.map((item) => item.id !== group.id ? item : {
-          ...item,
-          trips: item.trips.map((existingTrip) => existingTrip.id === trip.id ? { ...existingTrip, coverPhotoId: firstAdded!.id } : existingTrip),
-        }));
-      }
-      setTripSyncMessage('');
-    } catch (error) {
-      const message = tripSyncFailureMessage(error, '이 기기에는 저장했지만 모임에 공유하지 못했어요.', {
-        succeeded: remotelyAddedCount, total: photos.length,
+        const { entity, groupRevision } = await uploadRemoteTripPhoto(scope.client, scope.dbId, scope.tripId, metadata,
+          scope.active, () => Storage.setItem(tripPhotoPublicationKey(scope.userId, scope.groupId, scope.tripId, photo.id), '1'));
+        // 등록이 확인된 사진은 더 이상 초안이 아니므로 결과 미확인 표식을 지웁니다.
+        await Storage.removeItem(tripPhotoPublicationKey(scope.userId, scope.groupId, scope.tripId, photo.id)).catch(() => undefined);
+        if (!scope.active()) return;
+        if (groupRevision >= (tripSyncRevisions.current.get(scope.key) ?? -1)) {
+          tripSyncRevisions.current.set(scope.key, groupRevision);
+          saveTripPhotos((current) => current.map((item) => item.id === entity.id ? { ...entity, uri: photo.uri } : item));
+        }
       });
-      setTripSyncMessage(message);
-      Alert.alert('사진 동기화 실패', message);
+      if (!scope.active()) return;
+      if (shared > 0) {
+        const snapshot = await loadRemoteTripSync(scope.client, scope.dbId, scope.tripId).catch(() => undefined);
+        if (snapshot) void applyTripSyncSnapshot(snapshot, scope.groupId, scope.tripId, scope.dbId);
+      }
+      if (!scope.active()) return;
+      if (failures.length) {
+        const restriction = failures.some((error) => error instanceof Error &&
+          ['photo_too_large', 'photo_format_not_shareable', 'photo_file_missing'].includes(error.message))
+          ? ' 파일과 형식을 확인해 주세요. 공유할 사진은 20 MiB 이하여야 해요. HEIC·HEIF는 위치를 포함해야 공유할 수 있어요.'
+          : ' 연결을 확인한 뒤 미공유 사진을 다시 공유해 주세요.';
+        Alert.alert('사진 공유 결과', `${shared}장을 공유했어요. ${failures.length}장은 공유를 확인하지 못해 이 기기에 남겼어요.${restriction}`);
+      }
+    } finally {
+      photoActions.current.delete(scope.actionKey);
     }
   };
 
   const handleTripPhotoRemoved = async (photo: TripPhoto) => {
-    if (!canSyncSelectedTrip() || !group || !trip || !supabase) return;
-    if (photo.version === undefined) {
-      setTripSyncMessage('이 사진은 이 기기에만 저장되어 있어 다른 기기와 공유되지 않았어요.');
-      return;
+    if (!authUser || !group || !trip || activeNotificationUser.current !== authUser.id ||
+      photoAccountEpoch.current !== photoAccountEpochAtRender) return false;
+    const actionKey = `${photoAccountEpochAtRender}:${group.id}:${trip.id}`;
+    const pendingKey = tripPhotoPublicationKey(authUser.id, group.id, trip.id, photo.id);
+    const draft = isTripPhotoDraft(photo);
+    if (photoActions.current.has(actionKey)) return false;
+    const attempted = draft && await Storage.getItem(pendingKey);
+    if (photoActions.current.has(actionKey)) return false;
+    if (draft && !attempted) return true;
+    const scope = photoActionScope();
+    if (!scope || !scope.active()) {
+      Alert.alert('공유 사진을 삭제하지 못했어요', '연결과 모임 권한을 확인한 뒤 다시 시도해 주세요.');
+      return false;
     }
+    photoActions.current.add(scope.actionKey);
     try {
-      const result = await deleteRemoteTripPhoto(supabase, remoteGroupDbIds[group.id], trip.id, photo.id, photo.version);
-      const key = `${group.id}:${trip.id}`;
-      const versions = tripSyncVersions.current.get(key);
-      tripSyncVersions.current.set(key, {
-        coverVersion: result.coverVersion ?? versions?.coverVersion ?? 0,
-        settlementVersion: versions?.settlementVersion ?? 0,
-        inputVersion: versions?.inputVersion,
-      });
-      if (!result.storageObjectDeleted) setTripSyncMessage(tripSyncFailureMessage(result.storageCleanupError, '사진은 모임에서 삭제했지만 서버 파일 정리가 완료되지 않았어요.'));
-      else setTripSyncMessage('');
+      const version = draft ? await cancelRemoteTripPhotoUpload(scope.client, scope.dbId, scope.tripId, photo.id) : photo.version;
+      if (!scope.active()) return false;
+      if (version === null) {
+        await Storage.removeItem(pendingKey).catch(() => undefined);
+        return true;
+      }
+      if (version === undefined) return false;
+      const result = await deleteRemoteTripPhoto(scope.client, scope.dbId, scope.tripId, photo.id, version);
+      if (!scope.active()) return false;
+      if (result.groupRevision >= (tripSyncRevisions.current.get(scope.key) ?? -1)) {
+        tripSyncRevisions.current.set(scope.key, result.groupRevision);
+        const versions = tripSyncVersions.current.get(scope.key);
+        if (versions && result.coverVersion !== undefined) {
+          tripSyncVersions.current.set(scope.key, { ...versions, coverVersion: result.coverVersion });
+        }
+      }
+      if (!result.storageObjectDeleted) {
+        Alert.alert('사진을 모임에서 삭제했어요', '서버 파일 정리가 남아 있어요. 다시 동기화에서 정리를 재시도할 수 있어요.');
+      }
+      await Storage.removeItem(pendingKey).catch(() => undefined);
       return true;
     } catch (error) {
-      setTripSyncMessage(tripSyncFailureMessage(error, '사진을 다른 기기와 동기화하지 못했어요.'));
-      Alert.alert('사진 삭제 동기화 실패', '모임 서버에서 사진을 삭제하지 못해 여행 목록에 그대로 두었어요. 연결을 확인한 뒤 다시 시도해 주세요.');
+      if (scope.active()) Alert.alert('사진 삭제를 확인하지 못했어요',
+        tripSyncFailureMessage(error, '연결을 확인하고 다시 동기화한 뒤 시도해 주세요.'));
       return false;
+    } finally {
+      photoActions.current.delete(scope.actionKey);
     }
   };
 
   const saveTripCoverPhoto = async (coverPhotoId?: string) => {
-    if (!group || !trip) return;
-    setGroups((current) => current.map((item) => item.id !== group.id ? item : {
-      ...item,
-      trips: item.trips.map((existingTrip) => existingTrip.id !== trip.id ? existingTrip : { ...existingTrip, coverPhotoId }),
-    }));
-    if (!coverPhotoId || !canSyncSelectedTrip() || !supabase) return;
-    const photo = trip.photos?.find((item) => item.id === coverPhotoId);
-    if (!photo?.storageKey || photo.version === undefined) {
-      setTripSyncMessage('대표 사진은 이 기기에만 저장되어 있어 모임과 동기화되지 않았어요.');
-      Alert.alert('대표 사진 동기화 실패', '이 기기에만 저장된 사진은 다른 기기의 대표 사진으로 설정할 수 없어요.');
+    if (!group || !trip || !coverPhotoId || !authUser || activeNotificationUser.current !== authUser.id ||
+      photoAccountEpoch.current !== photoAccountEpochAtRender) return;
+    const scope = photoActionScope();
+    if (!selectedGroupDbId && trip.syncRevision === undefined && remoteGroupListUser.current === authUser.id) {
+      setGroups((current) => current.map((item) => item.id !== group.id ? item : {
+        ...item,
+        trips: item.trips.map((existingTrip) => existingTrip.id !== trip.id ? existingTrip : { ...existingTrip, coverPhotoId }),
+      }));
       return;
     }
-    const key = `${group.id}:${trip.id}`;
+    const photo = trip.photos?.find((item) => item.id === coverPhotoId);
+    const versions = scope && tripSyncVersions.current.get(scope.key);
+    if (!scope || !scope.active() || !versions || !photo?.storageKey || photo.version === undefined) {
+      Alert.alert('대표 사진을 설정하지 못했어요', '공유된 사진과 최신 여행 정보를 확인한 뒤 다시 시도해 주세요.');
+      return;
+    }
+    if (photoActions.current.has(scope.actionKey)) return;
+    photoActions.current.add(scope.actionKey);
     try {
-      const result = await setRemoteTripCover(supabase, remoteGroupDbIds[group.id], trip.id, photo as import('./src/data/remoteTripSync').RemotePhoto,
-        tripSyncVersions.current.get(key)?.coverVersion ?? 0);
-      tripSyncVersions.current.set(key, {
-        coverVersion: result.entityVersion,
-        settlementVersion: tripSyncVersions.current.get(key)?.settlementVersion ?? 0,
-        inputVersion: tripSyncVersions.current.get(key)?.inputVersion,
-      });
-      setTripSyncMessage('');
+      const result = await setRemoteTripCover(scope.client, scope.dbId, scope.tripId,
+        photo as import('./src/data/remoteTripSync').RemotePhoto, versions.coverVersion);
+      if (!scope.active() || result.groupRevision < (tripSyncRevisions.current.get(scope.key) ?? -1)) return;
+      tripSyncRevisions.current.set(scope.key, result.groupRevision);
+      tripSyncVersions.current.set(scope.key, { ...versions, coverVersion: result.coverVersion ?? result.entityVersion });
+      setGroups((current) => current.map((item) => item.id !== group.id ? item : {
+        ...item,
+        trips: item.trips.map((existingTrip) => existingTrip.id !== trip.id ? existingTrip : { ...existingTrip, coverPhotoId }),
+      }));
     } catch (error) {
-      setTripSyncMessage(tripSyncFailureMessage(error, '대표 사진을 공유하지 못했어요.'));
-      Alert.alert('대표 사진 동기화 실패', '대표 사진이 이 기기에서만 바뀌었어요. 모임에 공유하지 못했습니다.');
+      if (!scope.active()) return;
+      const snapshot = await loadRemoteTripSync(scope.client, scope.dbId, scope.tripId).catch(() => undefined);
+      if (!scope.active()) return;
+      if (snapshot) void applyTripSyncSnapshot(snapshot, scope.groupId, scope.tripId, scope.dbId);
+      if (snapshot?.coverPhotoId !== coverPhotoId) Alert.alert('대표 사진 변경을 확인하지 못했어요',
+        tripSyncFailureMessage(error, '다시 동기화한 뒤 대표 사진을 선택해 주세요.'));
+    } finally {
+      photoActions.current.delete(scope.actionKey);
     }
   };
 
@@ -3242,7 +3390,11 @@ export default function App() {
           trips: group.trips.map((existingTrip) => existingTrip.id === trip!.id ? savedTrip : existingTrip),
         };
         await saveRemoteGroup(supabase!, updatedGroup);
-        setGroups((current) => current.map((item) => item.id === group.id ? updatedGroup : item));
+        setGroups((current) => current.map((item) => item.id !== group.id ? item : {
+          ...item,
+          trips: item.trips.map((existingTrip) => existingTrip.id === savedTrip.id
+            ? withUpdatedTripDetails(existingTrip, details) : existingTrip),
+        }));
         setSelectedTripId(savedTrip.id);
         setScreen('trip');
       } else {
@@ -4392,12 +4544,16 @@ export default function App() {
               <SecondaryButton title="정산 결과 보기" onPress={() => { setSettlementReturnScreen('trip'); setScreen('settlement'); }} disabled={trip.expenses.length === 0} compact />
             </View>
             <TripPhotos
+              key={`${authUser?.id}:${group.id}:${trip.id}`}
+              accountId={authUser!.id}
+              groupId={group.id}
               tripId={trip.id}
               photos={trip.photos ?? []}
               coverPhotoId={trip.coverPhotoId}
+              shared={Boolean(selectedGroupDbId || trip.syncRevision !== undefined || trip.photos?.some((photo) => photo.storageKey))}
               onChange={saveTripPhotos}
               onCoverPhotoChange={saveTripCoverPhoto}
-              onAddPhotos={handleTripPhotosAdded}
+              onSharePhotos={handleTripPhotosAdded}
               onRemovePhoto={handleTripPhotoRemoved}
             />
             {authUser && isAccountMember && remoteGroupSnapshotState === 'ready' && selectedGroupDbId && supabase ? (
@@ -4438,7 +4594,7 @@ export default function App() {
               <View style={styles.groupInvitationCard} accessibilityLiveRegion="polite">
                 {tripSyncOutcomeTripKey === `${group.id}:${trip.id}` && tripSyncOutcome ? <Text accessibilityLabel={tripSyncOutcomeCommandId ? "동기화 요청 결과" : "기기 저장 상태"} style={styles.cardDescription}>{tripSyncOutcome === 'local-save-failed' ? '이 기기 저장 실패' : tripSyncOutcome === 'applied' ? '서버 반영 확인됨' : tripSyncOutcome === 'rejected' ? '서버가 변경을 거절함 · 이 기기에는 저장됨' : '서버 반영 여부 불명확 · 이 기기에는 저장됨'}</Text> : null}
                 <Text style={styles.cardDescription}>{(tripSyncMessageTripKey === `${group.id}:${trip.id}` ? tripSyncMessage : '') || (tripSyncLoadingTripKey === `${group.id}:${trip.id}` && tripSyncLoading ? '공유 여행 정보를 동기화하는 중…' : '모임 멤버의 지출·정산·사진과 연결됨')}</Text>
-                {tripSyncMessageTripKey === `${group.id}:${trip.id}` && tripSyncMessage ? <SecondaryButton title="다시 동기화" compact onPress={() => { void retryTripSync(); }} disabled={tripSyncLoadingTripKey === `${group.id}:${trip.id}` && tripSyncLoading} /> : null}
+                <SecondaryButton title="다시 동기화" compact onPress={() => { void retryTripSync(); }} disabled={tripSyncLoadingTripKey === `${group.id}:${trip.id}` && tripSyncLoading} />
               </View>
             ) : null}
             <SectionTitle title="지출 내역" trailing={`${trip.expenses.length}건`} />

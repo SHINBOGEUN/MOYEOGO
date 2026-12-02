@@ -48,6 +48,7 @@ Supabase Dashboard의 SQL Editor에서 아래 파일을 순서대로 열어 전�
 25. [`../supabase/migrations/202611260001_trip_settlement_requests.sql`](../supabase/migrations/202611260001_trip_settlement_requests.sql)
 26. [`../supabase/migrations/202612020001_group_invitation_links.sql`](../supabase/migrations/202612020001_group_invitation_links.sql)
 27. [`../supabase/migrations/202612020002_local_data_migration.sql`](../supabase/migrations/202612020002_local_data_migration.sql)
+28. [`../supabase/migrations/202612020003_trip_photo_operations.sql`](../supabase/migrations/202612020003_trip_photo_operations.sql)
 
 1~6번 마이그레이션은 계정·친구·친구 알림·푸시 토큰 기능을 준비한다. 7번은 계정별 원격 모임 스냅샷과 친구 초대·수락을 추가한다. 8번은 초대 상태 조회, 생성자 전용 원격 모임 삭제, 계정 멤버 탈퇴, 생성자용 앱 내 알림을 추가한다. 9번은 초대받은 계정에게 초대 알림을 저장하고, 수락하면 모임 생성자에게 수락 알림을 저장한다. 10번은 알림 읽음 상태를 저장한다. 11번은 여행 시작 시각을 서버가 보호하도록 하고 lifecycle RPC를 준비한다. 12번은 예정일의 자동 시작을 끄고 활성 계정 회원에게 시작 확인 알림을 만들며, 사용자가 확인한 경우에만 서버 RPC가 여행을 시작하게 한다. `pg_cron`의 15분 스케줄러는 앱 내 알림 행만 생성하며 OS 푸시를 보내지 않는다. 사진 파일은 기기별 경로를 서버에 보내지 않으며 사진 메타데이터만 스냅샷에 포함된다. 모임 초대·탈퇴·삭제 및 여행 시작의 실제 기기 흐름은 별도로 검증해야 한다.
 
@@ -172,7 +173,28 @@ Android 원격 푸시를 위해 Firebase 프로젝트 `moyeogo-push-2026`에 And
 - 서버 정산 요청 migration 적용 및 계정 간 송금 확인 흐름 검증 (`202611260001` 적용 대기)
 - 알림 설정 OFF·로그아웃 후 미수신 검증; iOS 자격 증명과 실기기 검증
 
-서버 동기화 구현 전에 사진 GPS 위치의 공유 범위, 로컬 데이터 충돌 해결, 프로젝트 리전/백업 정책을 확정한다.
+사진 GPS와 오프라인 충돌 처리 기준은 [결정 기록](DECISIONS.md#여행-사진-저장공유삭제)에 있습니다. 프로젝트 리전과 백업 운영은 배포 전 확인합니다.
+
+## 여행 사진 운영
+
+### 적용과 확인
+
+1. `myg`의 SQL Editor에서 17~21번 사진 동기화 마이그레이션의 기존 적용 이력과 27번 휴대폰 기록 이전의 적용 여부를 확인합니다. `to_regclass('public.local_data_migration_photos')`와 `to_regprocedure('storage.allow_only_operation(text)')`가 모두 존재하는지 확인하고, `storage.buckets`에서 `moyeogo-trip-photos`의 비공개 설정, 장당 20 MiB, 허용 MIME 5종을 조회합니다.
+2. 선행 조건을 확인한 뒤 28번을 한 번 실행합니다. 기존 적용 SQL은 이력에 따라 보존합니다. 현재 28번은 저장소에만 준비되어 있으며, 원격 사전·사후 확인과 적용은 대기 중입니다. SQL Editor에서 적용한 뒤 CLI 이력을 확인해 `supabase db push` 전에 정합성을 맞춥니다.
+3. `pg_policies`에서 업로드·다운로드·삭제가 각각의 Storage 작업으로 제한되는지 확인합니다. `has_function_privilege`로 정리 키 열람 RPC는 `authenticated`에만 열리고, 운영 정리 RPC는 앱 역할에 닫혀 있는지 조회합니다. 실제 API에서 활성 멤버는 등록 사진을 내려받고, 초대 대기·탈퇴·제외 계정은 거부되는지 확인합니다. 삭제 표식 뒤에는 다운로드와 서명 URL 발급이 거부되고, 업로더와 모임장만 파일을 정리할 수 있어야 합니다. 제출을 취소한 키는 다시 등록되지 않고, 운영 정리 RPC는 파일이 남아 있으면 `finish_trip_photo_cleanup`이 `false`를 반환해 예약을 유지하는지 확인합니다. 저장소의 `supabase/tests/trip_photo_operations.sql`은 이 권한과 정리 흐름을 고정 행으로 검사하며, 원격 적용 전 로컬 Supabase에서 실행할 수 있습니다. [Storage 정책 함수](https://supabase.com/docs/guides/storage/schema/helper-functions)
+
+### 잔여 파일 정리
+
+- 삭제가 확정된 파일은 업로더 또는 모임장이 여행에서 **다시 동기화**를 눌러 정리할 수 있습니다. 남은 파일은 권한 있는 운영자가 매일 점검합니다. 운영 대상은 삭제 표식이 있는 파일, 삭제된 여행·모임에 남은 파일, 제출을 취소한 파일, 마지막 업로드 후 24시간이 지난 미등록 파일입니다. 진행 중인 휴대폰 기록 이전에 예약된 파일은 해당 이전 절차에서 관리합니다.
+- SQL Editor에서 `moyeogo_photo_private.cleanup_candidates`와 `moyeogo_photo_private.cleanup_claims`를 조회합니다. 새 후보는 정확한 키마다 `select public.claim_trip_photo_cleanup('<storage_key>');`를 실행하고 커밋합니다. `true`인 키만 정리합니다. 기존 예약 키는 같은 절차로 재시도할 수 있습니다.
+- 운영용 Supabase Dashboard Storage 또는 신뢰된 서버의 Storage API `remove([key])`로 예약한 키의 파일을 삭제합니다. 그 뒤 `select public.finish_trip_photo_cleanup('<storage_key>');`가 `true`인지 확인합니다. 파일이 남으면 예약을 유지한 채 원인을 확인하고 재실행합니다. 파일과 DB 행을 함께 정리하려면 Storage API를 사용합니다. 개인 사진 경로나 운영 자격 증명은 공유 로그에 기록하지 않습니다. [Storage 파일 삭제](https://supabase.com/docs/guides/storage/management/delete-objects)
+
+### 두 계정·두 휴대폰 확인 순서
+
+1. 업로더가 위치 포함·제외 사진과 함께 여러 장을 추가합니다. 연결을 끊고 앱을 다시 열어 초안이 남는지 확인합니다. 연결을 복구한 후 공유하고 상대 계정이 실제 이미지와 선택한 위치 범위만 보는지 확인합니다.
+2. 공유된 사진을 대표로 선택한 뒤 다른 폰에서 같은 대표를 확인합니다. 업로더·모임장이 대표 사진을 삭제했을 때 두 폰에서 참조가 해제되고, 일반 멤버는 남의 사진을 삭제할 수 없는지 확인합니다.
+3. 다운로드·파일 삭제 중 연결을 끊었다가 복구한 후 **다시 동기화**를 누릅니다. 다운로드가 완료되고 삭제 사진은 다시 나타나지 않는지 확인합니다. 여행·모임 삭제 후 운영 조회에 남은 객체가 있으면 정리 절차를 확인합니다.
+4. 다른 계정으로 전환하고 멤버의 탈퇴 또는 제외를 확인합니다. 다시 연결한 뒤 사진 목록, 다운로드, 업로드가 권한에 따라 차단되는지 확인합니다.
 
 ## 공식 참고
 

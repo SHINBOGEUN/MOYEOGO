@@ -1,29 +1,41 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Alert, Image, Pressable, ScrollView, Text, View } from 'react-native';
 import { Directory, File, Paths } from 'expo-file-system';
 import * as ImagePicker from 'expo-image-picker';
 import type { TripPhoto } from '../domain/models';
 import { coordinatesFromExif } from '../domain/photoLocation';
-import { getTripCoverPhoto } from '../domain/tripCoverPhoto';
-import { appendTripPhotos, copyTripPhotoBatch, removeTripPhoto, TripPhotoBatchError } from '../data/localGroupPhotos';
+import { appendTripPhotos, copyTripPhotoBatch, isTripPhotoDraft, removeTripPhoto, TripPhotoBatchError } from '../data/localGroupPhotos';
+import { createIdempotencyKey } from '../data/remoteTripSync';
 import { styles } from './TripPhotos.styles';
 
-export function TripPhotos({ tripId, photos, coverPhotoId, onChange, onCoverPhotoChange, onAddPhotos, onRemovePhoto }: {
+export function TripPhotos({ accountId, groupId, tripId, photos, coverPhotoId, shared, onChange, onCoverPhotoChange, onSharePhotos, onRemovePhoto }: {
+  accountId: string;
+  groupId: string;
   tripId: string;
   photos: TripPhoto[];
   coverPhotoId?: string;
-  onChange: (update: (current: TripPhoto[]) => TripPhoto[]) => void;
+  shared: boolean;
+  onChange: (update: (current: TripPhoto[]) => TripPhoto[]) => boolean;
   onCoverPhotoChange: (photoId?: string) => void | Promise<void>;
-  onAddPhotos?: (photos: TripPhoto[]) => void | Promise<void>;
+  onSharePhotos: (photos: TripPhoto[]) => Promise<void>;
   /** Return false to keep the photo visible when a remote deletion fails. */
   onRemovePhoto?: (photo: TripPhoto) => void | boolean | Promise<void | boolean>;
 }) {
-  const [isAdding, setIsAdding] = useState(false);
-  const coverPhoto = getTripCoverPhoto(photos, coverPhotoId);
+  const [busy, setBusy] = useState(false);
+  const operation = useRef(false);
+  const drafts = photos.filter(isTripPhotoDraft);
 
-  const addPhotos = async () => {
-    if (isAdding) return;
-    setIsAdding(true);
+  const runPhotoAction = async (work: () => Promise<void>) => {
+    if (operation.current) return;
+    operation.current = true;
+    setBusy(true);
+    try { await work(); } finally {
+      operation.current = false;
+      setBusy(false);
+    }
+  };
+
+  const addPhotos = () => runPhotoAction(async () => {
     try {
       const result = await ImagePicker.launchImageLibraryAsync({
         mediaTypes: ['images'],
@@ -34,25 +46,42 @@ export function TripPhotos({ tripId, photos, coverPhotoId, onChange, onCoverPhot
       });
       if (result.canceled) return;
 
-      const directory = new Directory(Paths.document, 'moyeogo-trip-photos', tripId);
+      const shareLocation = shared ? await new Promise<boolean | undefined>((resolve) => {
+        Alert.alert('공유할 때 사진 위치를 포함할까요?', '위치 정보를 포함하면 모임 멤버가 지도와 사진 파일에서 확인할 수 있어요. 사진은 먼저 이 기기에 저장돼요. HEIC·HEIF는 위치를 포함할 때 공유할 수 있어요.', [
+          { text: '취소', style: 'cancel', onPress: () => resolve(undefined) },
+          { text: '위치 제외', onPress: () => resolve(false) },
+          { text: '위치 포함', onPress: () => resolve(true) },
+        ], { cancelable: false });
+      }) : false;
+      if (shareLocation === undefined) return;
+
+      const directory = new Directory(Paths.document, 'moyeogo-trip-photos', 'accounts', accountId, groupId, tripId);
       directory.create({ intermediates: true, idempotent: true });
       const nextPhotos = await copyTripPhotoBatch(result.assets, async (asset) => {
-        const id = Math.random().toString(36).slice(2, 10);
+        const id = createIdempotencyKey();
         const extension = (asset.fileName?.match(/\.([a-zA-Z0-9]+)$/)?.[1] ?? asset.uri.match(/\.([a-zA-Z0-9]+)(?:\?|$)/)?.[1] ?? 'jpg').toLowerCase();
         const destination = new File(directory, `${id}.${extension}`);
         const coordinates = coordinatesFromExif(asset.exif);
-        await new File(asset.uri).copy(destination);
+        try { new File(asset.uri).copy(destination); } catch (error) {
+          try {
+            if (destination.exists) destination.delete();
+          } catch {
+            throw new TripPhotoBatchError(1);
+          }
+          throw error;
+        }
         const photo: TripPhoto = {
           id,
           uri: destination.uri,
           addedAt: new Date().toISOString(),
+          ...(shareLocation ? { shareLocation } : {}),
           ...(coordinates ?? {}),
         };
         return { value: photo, uri: destination.uri };
       }, (uri) => new File(uri).delete());
-      if (nextPhotos.length) {
-        onChange((current) => appendTripPhotos(current, nextPhotos));
-        await onAddPhotos?.(nextPhotos);
+      if (nextPhotos.length && !onChange((current) => appendTripPhotos(current, nextPhotos))) {
+        for (const photo of nextPhotos) new File(photo.uri).delete();
+        return;
       }
       const located = nextPhotos.filter((photo) => photo.latitude !== undefined).length;
       if (nextPhotos.length && located < nextPhotos.length) {
@@ -66,35 +95,38 @@ export function TripPhotos({ tripId, photos, coverPhotoId, onChange, onCoverPhot
           ? `일부 파일을 정리하지 못했어요(${cleanupFailures}개). 기기의 사진 폴더를 확인한 뒤 다시 시도해 주세요.`
           : '사진을 다시 선택해 주세요.',
       );
-    } finally {
-      setIsAdding(false);
     }
-  };
+  });
 
-  const removePhoto = (photo: TripPhoto) => {
-    Alert.alert('사진을 삭제할까요?', '여행 기록에서 이 사진을 삭제합니다.', [
-      { text: '취소', style: 'cancel' },
-      {
-        text: '삭제',
-        style: 'destructive',
-        onPress: () => { void (async () => {
-          try {
-            const mayRemoveLocally = await onRemovePhoto?.(photo);
-            if (mayRemoveLocally === false) return;
-            onChange((current) => removeTripPhoto(current, photo.id));
-            if (coverPhoto?.id === photo.id) await onCoverPhotoChange(undefined);
-            if (photo.uri.startsWith(Paths.document.uri) || photo.uri.startsWith(Paths.cache.uri)) {
-              try { new File(photo.uri).delete(); } catch {
-                Alert.alert('기기 파일 정리 실패', '여행에서는 사진을 삭제했지만 기기에 남은 사진 파일은 정리하지 못했어요.');
-              }
-            }
-          } catch {
-            Alert.alert('사진을 삭제하지 못했어요', '삭제를 완료하지 못해 여행 목록에 그대로 두었어요. 다시 시도해 주세요.');
-          }
-        })(); },
-      },
-    ]);
-  };
+  const removePhoto = (photo: TripPhoto) => runPhotoAction(async () => {
+    const confirmed = await new Promise<boolean>((resolve) => {
+      const message = photo.storageKey ? '모임과 이 기기의 여행 기록에서 삭제합니다.'
+        : shared ? '이 기기에서 삭제합니다. 이전에 공유된 경우 모임에서도 삭제합니다.'
+        : '이 기기의 여행 기록에서 삭제합니다.';
+      Alert.alert('사진을 삭제할까요?', message, [
+        { text: '취소', style: 'cancel', onPress: () => resolve(false) },
+        { text: '삭제', style: 'destructive', onPress: () => resolve(true) },
+      ], { cancelable: false });
+    });
+    if (!confirmed) return;
+    try {
+      const mayRemoveLocally = await onRemovePhoto?.(photo);
+      if (mayRemoveLocally === false) return;
+      // onChange가 false이면 계정·세션이 바뀐 것입니다. 바뀐 계정 화면에 이전 계정의 안내를 띄우지 않고,
+      // 원격 삭제가 끝난 사진은 원래 계정의 다음 동기화에서 목록과 기기 사본이 정리됩니다.
+      if (!onChange((current) => removeTripPhoto(current, photo.id))) return;
+      if (photo.uri.startsWith(Paths.document.uri) || photo.uri.startsWith(Paths.cache.uri)) {
+        try {
+          const file = new File(photo.uri);
+          if (file.exists) file.delete();
+        } catch {
+          Alert.alert('기기 파일 정리 실패', '여행에서는 사진을 삭제했지만 기기에 남은 사진 파일은 정리하지 못했어요.');
+        }
+      }
+    } catch {
+      Alert.alert('사진을 삭제하지 못했어요', '삭제를 완료하지 못해 여행 목록에 그대로 두었어요. 다시 시도해 주세요.');
+    }
+  });
 
   return (
     <View style={styles.container}>
@@ -103,10 +135,15 @@ export function TripPhotos({ tripId, photos, coverPhotoId, onChange, onCoverPhot
           <Text style={styles.title}>여행 사진</Text>
           <Text style={styles.note}>위치 정보는 지도에 표시돼요. 대표를 설정하지 않으면 첫 사진을 보여줘요.</Text>
         </View>
-        <Pressable style={styles.addButton} onPress={addPhotos} disabled={isAdding} accessibilityRole="button">
-          <Text style={styles.addButtonText}>{isAdding ? '불러오는 중' : '사진 추가'}</Text>
+        <Pressable style={styles.addButton} onPress={addPhotos} disabled={busy} accessibilityRole="button">
+          <Text style={styles.addButtonText}>{busy ? '처리 중' : '사진 추가'}</Text>
         </Pressable>
       </View>
+      {shared && drafts.length > 0 ? (
+        <Pressable style={styles.setCoverButton} disabled={busy} onPress={() => runPhotoAction(() => onSharePhotos(drafts))} accessibilityRole="button">
+          <Text style={styles.setCoverButtonText}>미공유 사진 {drafts.length}장 모임에 공유</Text>
+        </Pressable>
+      ) : null}
       {photos.length === 0 ? (
         <View style={styles.empty}>
           <Text style={styles.emptyTitle}>아직 추가한 사진이 없어요</Text>
@@ -116,21 +153,23 @@ export function TripPhotos({ tripId, photos, coverPhotoId, onChange, onCoverPhot
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.photoList}>
           {photos.map((photo) => (
             <View key={photo.id} style={styles.photoCard}>
-              <Image source={{ uri: photo.uri }} style={styles.photo} />
-              {coverPhoto?.id === photo.id ? (
+              {photo.uri ? <Image source={{ uri: photo.uri }} style={styles.photo} />
+                : <View style={styles.photo}><Text style={styles.photoLocation}>사진 다운로드 대기 중</Text></View>}
+              {coverPhotoId === photo.id ? (
                 <View style={styles.coverBadge}><Text style={styles.coverBadgeText}>대표 사진</Text></View>
               ) : null}
-              <Pressable style={styles.removeButton} onPress={() => removePhoto(photo)} accessibilityRole="button" accessibilityLabel="사진 삭제">
+              <Pressable style={styles.removeButton} disabled={busy} onPress={() => removePhoto(photo)} accessibilityRole="button" accessibilityLabel="사진 삭제">
                 <Text style={styles.removeButtonText}>×</Text>
               </Pressable>
               <Text style={styles.photoLocation} numberOfLines={1}>
                 {photo.latitude !== undefined && photo.longitude !== undefined ? `${photo.latitude.toFixed(3)}, ${photo.longitude.toFixed(3)}` : '위치 정보 없음'}
               </Text>
               <Text style={styles.photoDate}>{new Date(photo.addedAt).toLocaleDateString('ko-KR')}</Text>
-              {coverPhoto?.id === photo.id ? (
+              {shared && isTripPhotoDraft(photo) ? <Text style={styles.photoLocation}>{photo.shareLocation ? '미공유 · 공유 시 위치 포함' : '미공유 · 공유 시 위치 제외'}</Text> : null}
+              {coverPhotoId === photo.id ? (
                 <Text style={styles.coverSelected}>대표로 표시 중</Text>
-              ) : (
-                <Pressable style={styles.setCoverButton} onPress={() => onCoverPhotoChange(photo.id)} accessibilityRole="button">
+              ) : (!shared || photo.storageKey) && (
+                <Pressable style={styles.setCoverButton} disabled={busy} onPress={() => runPhotoAction(async () => { await onCoverPhotoChange(photo.id); })} accessibilityRole="button">
                   <Text style={styles.setCoverButtonText}>대표로 설정</Text>
                 </Pressable>
               )}

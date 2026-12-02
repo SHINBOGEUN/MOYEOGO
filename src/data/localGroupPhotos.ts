@@ -1,6 +1,26 @@
-import type { Group, Trip } from '../domain/models';
+import type { Group, Trip, TripPhoto } from '../domain/models';
 
-export function appendTripPhotos(current: import('../domain/models').TripPhoto[], added: import('../domain/models').TripPhoto[]) {
+export function isTripPhotoDraft(photo: TripPhoto) {
+  return photo.version === undefined && !photo.storageKey && Boolean(photo.uri);
+}
+
+export function isSameSharedPhoto(local: TripPhoto, remote: Omit<TripPhoto, 'uri'>) {
+  return Boolean(remote.storageKey && local.storageKey === remote.storageKey && local.version === remote.version);
+}
+
+export async function submitTripPhotoBatch<T>(photos: readonly T[], submit: (photo: T) => Promise<void>) {
+  const failures: unknown[] = [];
+  for (const photo of photos) {
+    try {
+      await submit(photo);
+    } catch (error) {
+      failures.push(error);
+    }
+  }
+  return { shared: photos.length - failures.length, failures };
+}
+
+export function appendTripPhotos(current: TripPhoto[], added: TripPhoto[]) {
   return [...current, ...added];
 }
 
@@ -16,11 +36,11 @@ export class TripPhotoBatchError extends Error {
 
 export async function copyTripPhotoBatch<T>(
   items: readonly T[],
-  copyItem: (item: T) => Promise<{ value: import('../domain/models').TripPhoto; uri: string }>,
+  copyItem: (item: T) => Promise<{ value: TripPhoto; uri: string }>,
   deleteFile: (uri: string) => void | Promise<void>,
-): Promise<import('../domain/models').TripPhoto[]> {
+): Promise<TripPhoto[]> {
   const createdUris: string[] = [];
-  const copied: import('../domain/models').TripPhoto[] = [];
+  const copied: TripPhoto[] = [];
 
   try {
     for (const item of items) {
@@ -29,17 +49,18 @@ export async function copyTripPhotoBatch<T>(
       copied.push(result.value);
     }
     return copied;
-  } catch {
-    const cleanup = await Promise.allSettled(createdUris.map((uri) => deleteFile(uri)));
-    throw new TripPhotoBatchError(cleanup.filter((result) => result.status === 'rejected').length);
+  } catch (error) {
+    const cleanup = await Promise.allSettled(createdUris.map(async (uri) => deleteFile(uri)));
+    const partialFailure = error instanceof TripPhotoBatchError ? error.cleanupFailures : 0;
+    throw new TripPhotoBatchError(partialFailure + cleanup.filter((result) => result.status === 'rejected').length);
   }
 }
 
-export function removeTripPhoto(current: import('../domain/models').TripPhoto[], photoId: string) {
+export function removeTripPhoto(current: TripPhoto[], photoId: string) {
   return current.filter((photo) => photo.id !== photoId);
 }
 
-/** Keep this device's photo paths only for photos still present in the matching remote trip. */
+/** Preserve device paths for matching photos and append unsent drafts. */
 export function preserveLocalGroupPhotoUris(remoteGroups: Group[], localGroups: Group[]): Group[] {
   const localByGroupId = new Map(localGroups.map((group) => [group.id, group]));
   return remoteGroups.map((remoteGroup) => {
@@ -58,17 +79,14 @@ function preserveTripPhotoUris(remoteTrip: Trip, localTrip?: Trip): Trip {
   const localPhotos = new Map(localTrip.photos.map((photo) => [photo.id, photo]));
   const remotePhotos = remoteTrip.photos ?? [];
   const remotePhotoIds = new Set(remotePhotos.map((photo) => photo.id));
-  return {
-    ...remoteTrip,
-    photos: [
-      ...remotePhotos.map((remotePhoto) => {
-      const localPhoto = localPhotos.get(remotePhoto.id);
-      return remotePhoto.uri || !localPhoto?.uri ? remotePhoto : { ...remotePhoto, uri: localPhoto.uri };
-      }),
-      ...localTrip.photos.filter((photo) => !remotePhotoIds.has(photo.id)),
-    ],
-    ...(remoteTrip.coverPhotoId === undefined && localTrip.coverPhotoId !== undefined
-      ? { coverPhotoId: localTrip.coverPhotoId }
-      : {}),
-  };
+  const photos = [
+    ...remotePhotos.map((photo) => {
+      const localPhoto = localPhotos.get(photo.id);
+      return localPhoto?.uri && (isSameSharedPhoto(localPhoto, photo) ||
+        (!photo.storageKey && isTripPhotoDraft(localPhoto))) ? { ...photo, uri: localPhoto.uri } : photo;
+    }),
+    ...localTrip.photos.filter((photo) => isTripPhotoDraft(photo) && !remotePhotoIds.has(photo.id)),
+  ];
+  return { ...remoteTrip, photos, coverPhotoId: photos.some((photo) => photo.id === remoteTrip.coverPhotoId)
+    ? remoteTrip.coverPhotoId : undefined };
 }

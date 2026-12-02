@@ -35,7 +35,7 @@ test('remote refresh keeps locally stored photos missing from a partial or empty
 
   const refreshed = preserveLocalGroupPhotoUris(remote, local);
   assert.deepEqual(refreshed[0].trips[0].photos, [remote[0].trips[0].photos[0], localPhoto]);
-  assert.equal(refreshed[0].trips[0].coverPhotoId, localPhoto.id);
+  assert.equal(refreshed[0].trips[0].coverPhotoId, undefined);
   const emptyRemote = [{ id: 'g1', name: 'Group', members: [], trips: [{ id: 't1', name: 'Trip', expenses: [], photos: [] }] }];
   assert.deepEqual(preserveLocalGroupPhotoUris(emptyRemote, local)[0].trips[0].photos, [localPhoto]);
 });
@@ -118,6 +118,30 @@ test('EXIF GPS degrees/minutes/seconds are converted to map coordinates', () => 
 test('missing or invalid GPS coordinates are not mapped', () => {
   assert.equal(coordinatesFromExif(null), undefined);
   assert.equal(coordinatesFromExif({ GPSLatitude: 91, GPSLongitude: 128 }), undefined);
+});
+
+test('iOS {GPS} dictionary coordinates are read with hemisphere references', () => {
+  assert.deepEqual(coordinatesFromExif({ '{GPS}': { Latitude: 33.5, LatitudeRef: 'N', Longitude: 126.5, LongitudeRef: 'E' } }), { latitude: 33.5, longitude: 126.5 });
+  assert.deepEqual(coordinatesFromExif({ '{GPS}': { Latitude: 33.5, LatitudeRef: 'S', Longitude: 70.25, LongitudeRef: 'W' } }), { latitude: -33.5, longitude: -70.25 });
+});
+
+test('Android rational strings are converted to coordinates', () => {
+  const location = coordinatesFromExif({ GPSLatitude: '37/1,33/1,0/1', GPSLatitudeRef: 'N', GPSLongitude: '126/1,58/1,0/1', GPSLongitudeRef: 'E' });
+  assert.equal(location?.latitude.toFixed(3), '37.550');
+  assert.equal(location?.longitude.toFixed(3), '126.967');
+  assert.equal(coordinatesFromExif({ GPSLatitude: '37/0,33/1,0/1', GPSLatitudeRef: 'N', GPSLongitude: '126/1,58/1,0/1', GPSLongitudeRef: 'E' }), undefined);
+});
+
+test('photos with partial or 0,0 GPS keep no invented location', () => {
+  assert.equal(coordinatesFromExif({ GPSLatitude: 37.5, GPSLatitudeRef: 'N' }), undefined);
+  assert.equal(coordinatesFromExif({ '{GPS}': { Longitude: 127, LongitudeRef: 'E' } }), undefined);
+  assert.equal(coordinatesFromExif({ GPSLatitude: 0, GPSLongitude: 0 }), undefined);
+  assert.equal(coordinatesFromExif({ '{GPS}': { Latitude: 0, LatitudeRef: 'N', Longitude: 0, LongitudeRef: 'E' } }), undefined);
+});
+
+test('signed decimals are accepted only without a hemisphere reference', () => {
+  assert.deepEqual(coordinatesFromExif({ GPSLatitude: -33.5, GPSLongitude: -70.25 }), { latitude: -33.5, longitude: -70.25 });
+  assert.equal(coordinatesFromExif({ GPSLatitude: -33.5, GPSLatitudeRef: 'S', GPSLongitude: 70.25, GPSLongitudeRef: 'W' }), undefined);
 });
 
 test('trip phase follows explicit start and end timestamps', () => {

@@ -46,8 +46,10 @@ export function TripPhotos({ accountId, groupId, tripId, photos, coverPhotoId, s
       });
       if (result.canceled) return;
 
+      const assetCoordinates = new Map(result.assets.map((asset) => [asset, coordinatesFromExif(asset.exif)]));
+      const locatedSelected = [...assetCoordinates.values()].filter((coordinates) => coordinates !== undefined).length;
       const shareLocation = shared ? await new Promise<boolean | undefined>((resolve) => {
-        Alert.alert('공유할 때 사진 위치를 포함할까요?', '위치 정보를 포함하면 모임 멤버가 지도와 사진 파일에서 확인할 수 있어요. 사진은 먼저 이 기기에 저장돼요. HEIC·HEIF는 위치를 포함할 때 공유할 수 있어요.', [
+        Alert.alert('공유할 때 사진 위치를 포함할까요?', `선택한 ${result.assets.length}장 중 ${locatedSelected}장에 위치 정보가 있어요. 위치 정보를 포함하면 모임 멤버가 지도와 사진 파일에서 확인할 수 있어요. 사진은 먼저 이 기기에 저장돼요. HEIC·HEIF는 위치를 포함할 때 공유할 수 있어요.`, [
           { text: '취소', style: 'cancel', onPress: () => resolve(undefined) },
           { text: '위치 제외', onPress: () => resolve(false) },
           { text: '위치 포함', onPress: () => resolve(true) },
@@ -61,7 +63,7 @@ export function TripPhotos({ accountId, groupId, tripId, photos, coverPhotoId, s
         const id = createIdempotencyKey();
         const extension = (asset.fileName?.match(/\.([a-zA-Z0-9]+)$/)?.[1] ?? asset.uri.match(/\.([a-zA-Z0-9]+)(?:\?|$)/)?.[1] ?? 'jpg').toLowerCase();
         const destination = new File(directory, `${id}.${extension}`);
-        const coordinates = coordinatesFromExif(asset.exif);
+        const coordinates = assetCoordinates.get(asset);
         try { new File(asset.uri).copy(destination); } catch (error) {
           try {
             if (destination.exists) destination.delete();
@@ -84,9 +86,14 @@ export function TripPhotos({ accountId, groupId, tripId, photos, coverPhotoId, s
         return;
       }
       const located = nextPhotos.filter((photo) => photo.latitude !== undefined).length;
+      const notices: string[] = [];
       if (nextPhotos.length && located < nextPhotos.length) {
-        Alert.alert('사진을 추가했어요', `위치 정보가 없는 사진 ${nextPhotos.length - located}장은 여행 사진에 저장하고 지도에는 표시하지 않았어요.`);
+        notices.push(`위치 정보가 없는 사진 ${nextPhotos.length - located}장은 여행 사진에 저장하고 지도에는 표시하지 않았어요.`);
       }
+      if (shared && !shareLocation && located > 0) {
+        notices.push('위치를 제외했으니 공유하면 모임 멤버의 지도에는 표시되지 않아요.');
+      }
+      if (notices.length) Alert.alert('사진을 추가했어요', notices.join(' '));
     } catch (error) {
       const cleanupFailures = error instanceof TripPhotoBatchError ? error.cleanupFailures : 0;
       Alert.alert(
@@ -165,7 +172,7 @@ export function TripPhotos({ accountId, groupId, tripId, photos, coverPhotoId, s
                 {photo.latitude !== undefined && photo.longitude !== undefined ? `${photo.latitude.toFixed(3)}, ${photo.longitude.toFixed(3)}` : '위치 정보 없음'}
               </Text>
               <Text style={styles.photoDate}>{new Date(photo.addedAt).toLocaleDateString('ko-KR')}</Text>
-              {shared && isTripPhotoDraft(photo) ? <Text style={styles.photoLocation}>{photo.shareLocation ? '미공유 · 공유 시 위치 포함' : '미공유 · 공유 시 위치 제외'}</Text> : null}
+              {shared && isTripPhotoDraft(photo) ? <Text style={styles.photoLocation}>{photo.latitude === undefined || photo.longitude === undefined ? '미공유 · 위치 정보 없음' : photo.shareLocation ? '미공유 · 공유 시 위치 포함' : '미공유 · 공유 시 위치 제외'}</Text> : null}
               {coverPhotoId === photo.id ? (
                 <Text style={styles.coverSelected}>대표로 표시 중</Text>
               ) : (!shared || photo.storageKey) && (

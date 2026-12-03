@@ -1,6 +1,19 @@
 import type { Group, Trip, TripPhoto } from './models';
+import type { Expense } from './settlement';
 import type { RemoteTripSyncSnapshot } from '../data/remoteTripSync';
 import { isSameSharedPhoto, isTripPhotoDraft } from '../data/localGroupPhotos.ts';
+
+/** Keep each ID's first position and use its incoming value when available. */
+export function mergeTripExpenses(expenses: readonly Expense[], incomingExpenses: readonly Expense[]): Expense[] {
+  const byId = new Map<string, Expense>();
+  for (const expense of expenses) {
+    if (!byId.has(expense.id)) byId.set(expense.id, expense);
+  }
+  for (const expense of incomingExpenses) {
+    byId.set(expense.id, expense);
+  }
+  return [...byId.values()];
+}
 
 /** Merge normalized shared entities without replacing the trip's local snapshot fields. */
 export function mergeRemoteTripSyncSnapshot(trip: Trip, snapshot: RemoteTripSyncSnapshot): Trip {
@@ -11,13 +24,14 @@ export function mergeRemoteTripSyncSnapshot(trip: Trip, snapshot: RemoteTripSync
     return { ...photo, uri: local && isSameSharedPhoto(local, photo) ? local.uri : '' };
   });
   const localOnlyPhotos = (trip.photos ?? []).filter((photo) => isTripPhotoDraft(photo) && !remotePhotoIds.has(photo.id));
-  const localExpenses = trip.expenses.filter((expense) => expense.version === undefined);
   const remoteExpenses = snapshot.expenses.map((expense) => ({ ...expense }));
+  const remoteExpenseIds = new Set(remoteExpenses.map((expense) => expense.id));
+  const localOnlyExpenses = trip.expenses.filter((expense) => expense.version === undefined && !remoteExpenseIds.has(expense.id));
 
   return {
     ...trip,
     photos: [...remotePhotos, ...localOnlyPhotos],
-    expenses: [...remoteExpenses, ...localExpenses],
+    expenses: mergeTripExpenses(remoteExpenses, localOnlyExpenses),
     coverPhotoId: snapshot.coverPhotoId,
     settledAt: snapshot.settledAt,
     syncRevision: snapshot.groupRevision,

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { mergeRemoteTripSyncSnapshot, preserveTripSyncEntities } from '../src/domain/tripSyncMapping.ts';
+import { mergeRemoteTripSyncSnapshot, mergeTripExpenses, preserveTripSyncEntities } from '../src/domain/tripSyncMapping.ts';
 import { preserveLocalGroupPhotoUris, submitTripPhotoBatch } from '../src/data/localGroupPhotos.ts';
 
 const baseTrip = {
@@ -31,6 +31,31 @@ assert.equal(merged.photos[0].id, 'local-photo');
 assert.equal(merged.coverPhotoId, undefined);
 assert.equal(merged.settledAt, undefined);
 assert.equal(merged.syncRevision, 8);
+
+test('an expense saved locally, refreshed, and acknowledged is counted only once', () => {
+  const [serverExpense] = snapshot.expenses;
+  const locallySavedExpense = { ...baseTrip.expenses[0], version: undefined };
+  const pendingExpense = baseTrip.expenses[1];
+  const trip = { ...baseTrip, expenses: [locallySavedExpense, pendingExpense] };
+  const refreshed = mergeRemoteTripSyncSnapshot(trip, snapshot);
+
+  assert.deepEqual(refreshed.expenses, [serverExpense, pendingExpense]);
+  const acknowledgedExpenses = mergeTripExpenses(refreshed.expenses, [serverExpense]);
+  assert.deepEqual(acknowledgedExpenses, [serverExpense, pendingExpense]);
+  assert.equal(acknowledgedExpenses.reduce((sum, expense) => sum + expense.amount, 0), 250);
+  assert.deepEqual(mergeTripExpenses(acknowledgedExpenses, [serverExpense]), acknowledgedExpenses);
+  assert.deepEqual(mergeRemoteTripSyncSnapshot({ ...refreshed, expenses: acknowledgedExpenses }, snapshot).expenses, acknowledgedExpenses);
+});
+
+test('a save response replaces an already duplicated expense at its first position', () => {
+  const [serverExpense] = snapshot.expenses;
+  const [olderExpense, pendingExpense] = baseTrip.expenses;
+  const localCopy = { ...olderExpense, version: undefined };
+  const expenses = mergeTripExpenses([pendingExpense, olderExpense, localCopy], [serverExpense]);
+
+  assert.deepEqual(expenses, [pendingExpense, serverExpense]);
+  assert.equal(expenses.reduce((sum, expense) => sum + expense.amount, 0), 250);
+});
 
 const staleGroup = [{ id: 'g', name: 'G', members: [], trips: [{ ...baseTrip,
   expenses: [{ id: 'shared-expense', title: 'stale', amount: 1, payerId: 'm1', participantIds: ['m1'] }],

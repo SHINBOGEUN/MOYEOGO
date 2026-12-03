@@ -74,7 +74,7 @@ import {
   subscribeRemoteTripSync, uploadRemoteTripPhoto, updateRemoteExpense,
   type RemotePhotoInput, type RemoteSettlementRequest, type RemoteTripSyncSnapshot,
 } from './src/data/remoteTripSync';
-import { mergeRemoteTripSyncSnapshot, preserveTripSyncEntities } from './src/domain/tripSyncMapping';
+import { mergeRemoteTripSyncSnapshot, mergeTripExpenses, preserveTripSyncEntities } from './src/domain/tripSyncMapping';
 import { tripSyncFailureMessage } from './src/domain/tripSyncMessage';
 import {
   rollbackExpenseOperation, rollbackSettlementOperation,
@@ -3678,14 +3678,15 @@ export default function App() {
         })()
         : await createRemoteExpense(supabase, remoteGroupDbIds[group.id], trip.id, expense);
       const latestRevision = tripSyncRevisions.current.get(tripKey) ?? -1;
-      if (saved.entity && tripSyncOperations.current.get(operationKey) === operationId && saved.groupRevision >= latestRevision) {
+      const savedExpense = saved.entity;
+      if (savedExpense && tripSyncOperations.current.get(operationKey) === operationId && saved.groupRevision >= latestRevision) {
         tripSyncRevisions.current.set(tripKey, saved.groupRevision);
         setGroups((current) => current.map((item) => item.id !== group.id ? item : {
           ...item,
-          trips: item.trips.map((existingTrip) => existingTrip.id !== trip.id ? existingTrip : {
-            ...existingTrip,
-            expenses: existingTrip.expenses.map((itemExpense) => itemExpense.id === saved.entity!.id ? saved.entity! : itemExpense),
-          }),
+          trips: item.trips.map((existingTrip) => existingTrip.id !== trip.id
+            || !existingTrip.expenses.some((itemExpense) => itemExpense.id === savedExpense.id)
+            ? existingTrip
+            : { ...existingTrip, expenses: mergeTripExpenses(existingTrip.expenses, [savedExpense]) }),
         }));
       }
       const ownsSyncStatus = tripSyncOperations.current.get(operationKey) === operationId;

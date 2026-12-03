@@ -1,5 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { Group, Trip } from '../domain/models';
+import type { EditableTripDetails } from '../domain/tripEditing';
 import { supabase } from './supabase';
 
 /** Maps a newly selected accepted friend to a group roster entry. */
@@ -241,6 +242,26 @@ export async function deleteRemoteGroup(client: SupabaseClient, groupId: string)
     error.message.includes('group_not_found_or_not_owner') ? 'group_not_found_or_not_owner' : 'delete_failed',
     error.message,
   );
+}
+
+/** Edits one app trip's details. Reload the server group list after success. */
+export async function editRemoteGroupTripDetails(
+  client: SupabaseClient,
+  groupDbId: string,
+  tripId: string,
+  expected: EditableTripDetails,
+  details: EditableTripDetails,
+): Promise<void> {
+  const editableFields = ({ name, destination, detailAddress, dateRange, treasurerId }: EditableTripDetails) => ({
+    name, destination, detailAddress: detailAddress ?? '', dateRange, treasurerId,
+  });
+  const { error } = await client.rpc('edit_group_trip_details', {
+    requested_group_id: groupDbId,
+    requested_trip_id: tripId,
+    expected_details: editableFields(expected),
+    requested_details: editableFields(details),
+  });
+  if (error) throw new RemoteGroupApiError(error.message, error.message);
 }
 
 /**

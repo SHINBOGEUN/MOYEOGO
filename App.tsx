@@ -39,7 +39,7 @@ import { MapMemoryPoc } from './src/components/MapMemoryPoc';
 import { getMapPhotoRegion, getTripMapRepresentatives, hasMapCoordinates } from './src/domain/photoLocation';
 import { TripFallbackCover } from './src/components/TripFallbackCover';
 import { getTripCoverPhoto, getTripFallbackCoverOption } from './src/domain/tripCoverPhoto';
-import { parseTripDateRange, withUpdatedTripDetails, type EditableTripDetails } from './src/domain/tripEditing';
+import { parseTripDateRange, type EditableTripDetails } from './src/domain/tripEditing';
 import { getExpenseMemberChoices, removeTripExpense, replaceTripExpense } from './src/domain/expenseEditing';
 import { createExpense } from './src/domain/expenseCreation';
 import { getExpenseCreatorName } from './src/domain/expenseAttribution';
@@ -61,7 +61,7 @@ import { getNicknameError, normalizeFriendCode, normalizeNickname } from './src/
 import { cancelFriendRequest, isNicknameAvailable, loadSocialData, removeFriend, respondFriendRequest, saveProfile, searchFriend, sendFriendRequest, type FriendEntry, type SocialData, type SocialProfile } from './src/data/social';
 import { loadFriendNotifications, markFriendNotificationRead, type FriendNotification } from './src/data/friendNotifications';
 import { clearStalePushToken, registerPushToken, subscribePushTokenChanges, unregisterPushToken } from './src/data/pushNotifications';
-import { acceptRemoteGroupInvitation, createRemoteGroupTrip, deleteRemoteGroup, deleteRemoteGroupTrip, leaveRemoteGroup, loadGroupNotifications, loadMyGroupInvitations, loadRemoteGroups, markGroupNotificationRead, saveRemoteGroup, startRemoteGroupTrip, subscribeGroupNotifications, subscribeRemoteGroups, RemoteGroupApiError, type RemoteGroup, type RemoteGroupInvitation, type RemoteGroupNotification } from './src/data/remoteGroups';
+import { acceptRemoteGroupInvitation, createRemoteGroupTrip, deleteRemoteGroup, deleteRemoteGroupTrip, editRemoteGroupTripDetails, leaveRemoteGroup, loadGroupNotifications, loadMyGroupInvitations, loadRemoteGroups, markGroupNotificationRead, saveRemoteGroup, startRemoteGroupTrip, subscribeGroupNotifications, subscribeRemoteGroups, RemoteGroupApiError, type RemoteGroup, type RemoteGroupInvitation, type RemoteGroupNotification } from './src/data/remoteGroups';
 import { acceptGroupInvitationLink, issueGroupInvitationLink, previewGroupInvitationLink, type GroupInvitationLinkPreview } from './src/data/remoteGroups';
 import { isMemberActiveForDisplay, isRemoteMemberActive, mergeRemoteGroupSnapshot, RemoteGroupRefreshGeneration } from './src/domain/remoteGroupRefresh';
 import { isSameSharedPhoto, isTripPhotoDraft, preserveLocalGroupPhotoUris, submitTripPhotoBatch } from './src/data/localGroupPhotos';
@@ -294,6 +294,14 @@ export default function App() {
   const [groupEditSaving, setGroupEditSaving] = useState(false);
   const groupEditOperation = useRef(false);
   const editGroupBase = useRef<{ userId: string; groupDbId?: string; original: Group } | null>(null);
+  const editTripBase = useRef<{
+    userId: string;
+    groupDbId: string;
+    tripId: string;
+    original: EditableTripDetails;
+    savedDetails?: EditableTripDetails;
+    saving: boolean;
+  } | null>(null);
   const [tripName, setTripName] = useState('');
   const [destination, setDestination] = useState('');
   const [detailAddress, setDetailAddress] = useState('');
@@ -457,6 +465,7 @@ export default function App() {
         setInvitationPasteDraft(null);
         setInvitationIssueDraft(null);
         editGroupBase.current = null;
+        editTripBase.current = null;
         remoteGroupListUser.current = null;
       }
       activeNotificationUser.current = nextUserId;
@@ -1331,7 +1340,11 @@ export default function App() {
     if (screen === 'group' || screen === 'create-group') setScreen(activeTab);
     else if (screen === 'edit-group') setScreen('group');
     else if (screen === 'trip' || screen === 'create-trip') setScreen('group');
-    else if (screen === 'edit-trip') setScreen('trip');
+    else if (screen === 'edit-trip') {
+      if (editTripBase.current?.saving) return;
+      editTripBase.current = null;
+      setScreen(trip ? 'trip' : 'group');
+    }
     else if (screen === 'settlement') setScreen(settlementReturnScreen);
     else if (screen === 'settlements') setScreen('trips');
     else if (screen === 'add-expense' || screen === 'edit-expense') setScreen('trip');
@@ -1341,7 +1354,7 @@ export default function App() {
   };
 
   const openAccount = () => {
-    if (screen === 'account') return;
+    if (screen === 'account' || (screen === 'edit-trip' && editTripBase.current?.saving)) return;
     Keyboard.dismiss();
     if (screen !== 'local-migration') setAccountReturnScreen(screen);
     setScreen('account');
@@ -1854,6 +1867,7 @@ export default function App() {
   };
 
   const openNotifications = () => {
+    if (screen === 'edit-trip' && editTripBase.current?.saving) return;
     Keyboard.dismiss();
     if (screen !== 'notifications') setNotificationReturnScreen(screen);
     setScreen('notifications');
@@ -3432,7 +3446,7 @@ export default function App() {
 
   const startEditTrip = () => {
     if (!group || !trip) return;
-    if (!isGroupOwner) {
+    if (!isGroupOwner || !selectedGroupDbId || !creationUserId) {
       Alert.alert('모임 소유자만 여행을 수정할 수 있어요', '현재 서버 권한에서는 여행 기록 수정을 모임 소유자에게 요청해야 해요.');
       return;
     }
@@ -3441,9 +3455,12 @@ export default function App() {
       Alert.alert('여행 날짜를 불러오지 못했어요.', '날짜 형식을 확인한 뒤 다시 시도해 주세요.');
       return;
     }
+    editTripBase.current = {
+      userId: creationUserId, groupDbId: selectedGroupDbId, tripId: trip.id, original: trip, saving: false,
+    };
     setTripName(trip.name);
     setDestination(trip.destination);
-    setDetailAddress(trip.detailAddress);
+    setDetailAddress(trip.detailAddress ?? '');
     setTripStartDate(dates.startDate);
     setTripEndDate(dates.endDate);
     setTreasurerId(trip.treasurerId);
@@ -3452,13 +3469,18 @@ export default function App() {
 
   const alertTripSaveError = (error: unknown) => {
     const code = error instanceof RemoteGroupApiError ? error.code : '';
-    const message = code === 'authentication_required'
+    const editErrors: Record<string, string> = {
+      group_trip_details_conflict: '다른 기기에서 여행 정보가 바뀌었어요. 최신 정보를 확인한 뒤 여행 수정 화면을 다시 열어 주세요.',
+      group_trip_not_found_or_forbidden: '여행을 찾을 수 없거나 모임 소유자 권한을 확인할 수 없어요.',
+      invalid_group_trip_treasurer: '모임 명단에서 총무를 다시 선택해 주세요.',
+    };
+    const message = editErrors[code] ?? (code === 'authentication_required'
       ? '로그인 세션을 확인할 수 없어요. 다시 로그인해 주세요.'
       : code === 'group_trip_not_found_or_not_member'
         ? '이 모임의 활성 계정 회원만 여행을 만들 수 있어요. 초대를 수락했는지 확인해 주세요.'
         : code === 'group_trip_id_conflict'
           ? '여행 요청 ID가 이미 사용 중이에요. 화면을 새로고침한 뒤 다시 시도해 주세요.'
-          : error instanceof Error ? error.message : '네트워크 연결을 확인하고 다시 시도해 주세요.';
+          : error instanceof Error ? error.message : '네트워크 연결을 확인하고 다시 시도해 주세요.');
     Alert.alert('여행을 저장하지 못했어요', message);
   };
 
@@ -3522,29 +3544,44 @@ export default function App() {
     };
 
     if (screen === 'create-trip') return createTrip(group.id, details);
-    if (!isGroupOwner || !supabase) {
+    const base = editTripBase.current;
+    if (!isGroupOwner || !supabase || !base || base.groupDbId !== selectedGroupDbId
+      || activeNotificationUser.current !== base.userId || signingOut.current) {
       Alert.alert('여행을 수정할 수 없어요', '여행 수정은 모임 소유자 계정에서 할 수 있어요.');
       return;
     }
-    if (!trip) return Alert.alert('여행 정보를 찾을 수 없어요.');
-    const savedTrip = withUpdatedTripDetails(trip, details);
+    if (base.saving) return;
+    if (!trip || trip.id !== base.tripId) return Alert.alert('여행 정보를 찾을 수 없어요.');
+    const isCurrent = () => editTripBase.current === base
+      && activeNotificationUser.current === base.userId && !signingOut.current;
+    base.saving = true;
     setTripSaving(true);
+    let refreshing = false;
     try {
-      const updatedGroup: Group = {
-        ...group,
-        trips: group.trips.map((existingTrip) => existingTrip.id === trip.id ? savedTrip : existingTrip),
-      };
-      await saveRemoteGroup(supabase, updatedGroup);
-      setGroups((current) => current.map((item) => item.id !== group.id ? item : {
-        ...item,
-        trips: item.trips.map((existingTrip) => existingTrip.id === savedTrip.id
-          ? withUpdatedTripDetails(existingTrip, details) : existingTrip),
-      }));
-      setSelectedTripId(savedTrip.id);
-      setScreen('trip');
+      if (JSON.stringify(details) !== JSON.stringify(base.savedDetails)) {
+        await editRemoteGroupTripDetails(supabase, base.groupDbId, base.tripId, base.savedDetails ?? base.original, details);
+        base.savedDetails = details;
+      }
+      if (!isCurrent()) return;
+      refreshing = true;
+      const refreshed = await refreshRemoteGroupData(base.userId);
+      if (!isCurrent()) return;
+      if (!refreshed.remoteGroups) throw new Error('Remote group refresh failed');
+      const latestGroup = refreshed.remoteGroups.find((item) => item.groupDbId === base.groupDbId)?.group;
+      const latestTrip = latestGroup?.trips.find((item) => item.id === base.tripId);
+      editTripBase.current = null;
+      setSelectedGroupId(latestGroup?.id ?? null);
+      setSelectedTripId(latestTrip?.id ?? null);
+      setScreen(latestTrip ? 'trip' : latestGroup ? 'group' : 'groups');
     } catch (error) {
-      alertTripSaveError(error);
+      if (!isCurrent()) return;
+      if (refreshing) {
+        Alert.alert('최신 여행 정보를 불러오지 못했어요', '여행 정보는 저장했어요. 연결을 확인한 뒤 수정 완료를 다시 눌러 주세요.');
+      } else {
+        alertTripSaveError(error);
+      }
     } finally {
+      base.saving = false;
       setTripSaving(false);
     }
   };
@@ -3967,7 +4004,7 @@ export default function App() {
         {isPrimaryTab ? (
           <BrandLogo editorial />
         ) : (
-          <ScreenBackButton onPress={goBack} disabled={screen === 'edit-group' && groupEditSaving} />
+          <ScreenBackButton onPress={goBack} disabled={(screen === 'edit-group' && groupEditSaving) || (screen === 'edit-trip' && tripSaving)} />
         )}
         {screen === 'home' ? null : (
           <Text style={styles.headerContext} numberOfLines={1}>{headerContext}</Text>

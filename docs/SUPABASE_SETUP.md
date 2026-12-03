@@ -51,6 +51,7 @@ Supabase Dashboard의 SQL Editor에서 아래 파일을 순서대로 열어 전�
 28. [`../supabase/migrations/202612020003_trip_photo_operations.sql`](../supabase/migrations/202612020003_trip_photo_operations.sql)
 29. [`../supabase/migrations/202612020004_group_settlement_push_notifications.sql`](../supabase/migrations/202612020004_group_settlement_push_notifications.sql) — 선행 마이그레이션 적용을 확인한 뒤 [모임·정산 푸시](#모임정산-푸시)의 절차를 따릅니다.
 30. [`../supabase/migrations/202612030001_historical_expense_members.sql`](../supabase/migrations/202612030001_historical_expense_members.sql) — [탈퇴자가 포함된 지출과 정산 적용](#탈퇴자가-포함된-지출과-정산-적용)의 절차를 따릅니다.
+31. [`../supabase/migrations/202612030002_edit_group_trip_details.sql`](../supabase/migrations/202612030002_edit_group_trip_details.sql) — [공유 여행 기본 정보 수정 적용](#공유-여행-기본-정보-수정-적용)의 절차를 따릅니다.
 
 1~6번 마이그레이션은 계정·친구·친구 알림·푸시 토큰 기능을 준비한다. 7번은 계정별 원격 모임 스냅샷과 친구 초대·수락을 추가한다. 8번은 초대 상태 조회, 생성자 전용 원격 모임 삭제, 계정 멤버 탈퇴, 생성자용 앱 내 알림을 추가한다. 9번은 초대받은 계정에게 초대 알림을 저장하고, 수락하면 모임 생성자에게 수락 알림을 저장한다. 10번은 알림 읽음 상태를 저장한다. 11번은 여행 시작 시각을 서버가 보호하도록 하고 lifecycle RPC를 준비한다. 12번은 예정일의 자동 시작을 끄고 활성 계정 회원에게 시작 확인 알림을 만들며, 사용자가 확인한 경우에만 서버 RPC가 여행을 시작하게 한다. `pg_cron`의 15분 스케줄러는 앱 내 알림 행만 생성하며 OS 푸시를 보내지 않는다. 사진 파일은 기기별 경로를 서버에 보내지 않으며 사진 메타데이터만 스냅샷에 포함된다. 모임 초대·탈퇴·삭제 및 여행 시작의 실제 기기 흐름은 별도로 검증해야 한다.
 
@@ -71,6 +72,14 @@ Supabase Dashboard의 SQL Editor에서 아래 파일을 순서대로 열어 전�
 1. 인증된 Dashboard에서 `myg`와 프로젝트 ref를 확인한 뒤 SQL Editor에서 읽기 전용으로 확인합니다. 기존 대시보드 적용 기록을 확인하고, `to_regclass('supabase_migrations.schema_migrations')` 결과가 있으면 `select version from supabase_migrations.schema_migrations where version in ('202612020001', '202612020003') order by version;`으로 CLI 버전을 조회합니다. SQL Editor 수동 실행은 CLI 이력에 자동 등록되지 않습니다.
 2. 아래 항목에 따라 각 버전의 실제 객체 정의·권한·정책을 파일과 대조합니다. 모두 일치하면 적용 확인으로 기록합니다. 적용 기록이나 변경 흔적이 없고 기존 정의가 유지될 때 미적용 확인으로 기록합니다. 해당 버전의 변경이 일부만 반영됐거나 적용 이력과 객체가 충돌하면 차이를 남기고 원인을 확인할 때까지 전체 파일 실행을 보류합니다.
 3. 미적용이 확인되고 선행 조건이 충족된 파일만 SQL Editor에서 한 번 실행한 뒤 같은 항목을 다시 읽기 전용으로 확인합니다. 적용 확인된 파일은 재실행하지 않습니다. 확인 시각, 버전, 객체·권한 확인 결과와 수동 적용 이력을 이 문서에 남기고 `supabase db push` 전에 확인된 적용분의 CLI 이력을 맞춥니다.
+
+### 공유 여행 기본 정보 수정 적용
+
+**31번 `202612030002` 운영 적용 및 사후 확인 대기.** 새 앱의 공유 여행 수정은 이 마이그레이션을 적용한 뒤 사용할 수 있습니다. 일회용 PostgreSQL 17에 1~31번을 적용하고 [공유 여행 수정 SQL 테스트](../supabase/tests/edit_group_trip_details.sql)를 실행했습니다.
+
+1. 대상 프로젝트 `myg`와 30번까지의 적용 이력을 확인합니다. `to_regprocedure('public.edit_group_trip_details(uuid,text,jsonb,jsonb)')`로 새 함수의 존재 여부를 읽기 전용으로 조회합니다.
+2. 미적용이 확인되면 SQL Editor에서 [31번 SQL](../supabase/migrations/202612030002_edit_group_trip_details.sql)을 한 번 실행합니다. 적용 후 `pg_get_functiondef`로 정의와 빈 `search_path`를 확인하고, `authenticated` 실행 허용과 `anon`·`PUBLIC` 실행 거부를 확인합니다. 확인된 수동 적용분의 CLI 이력은 `supabase db push` 전에 맞춥니다.
+3. 실기기에서는 소유자가 여행 A의 수정 화면을 엽니다. 다른 활성 계정으로 같은 모임에 여행 B를 만든 뒤 소유자 계정에서 A를 수정 저장합니다. 양쪽 계정에서 모임을 다시 열어 A의 수정과 B의 유지 여부를 확인합니다.
 
 ### 탈퇴자가 포함된 지출과 정산 적용
 

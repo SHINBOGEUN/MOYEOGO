@@ -154,6 +154,11 @@ For the request and rationale behind these choices, see [`PRODUCT_HISTORY.md`](P
 - 모임 저장 응답이 유실되면 먼저 서버 목록에서 기존 ID를 찾습니다. 모임이 있으면 그 기록을 열고, 조회에 성공했지만 모임이 없으면 같은 본문을 보냅니다. 이렇게 이미 저장된 모임의 스냅샷을 덮어쓰는 일을 피합니다. 여행은 같은 ID와 본문을 `create_group_trip`에 다시 보내고 서버 목록에서 결과를 확인합니다.
 - 요청은 현재 생성 화면에서 메모리에 보관합니다. 결과를 확인하거나 폼을 떠난 뒤 다시 만들기 시작하면 새 요청을 사용합니다. 입력·계정·대상 모임이 바뀌어도 이전 요청을 폐기합니다. [요청 관리 코드](../src/domain/creationRequest.ts) · [회귀 테스트](../scripts/creation-request.test.mjs)
 
+## 공유 여행 기본 정보 수정
+
+- 모임 소유자는 `edit_group_trip_details`로 여행의 이름, 지역, 상세 주소, 기간, 총무를 수정합니다. 서버가 모임 행을 잠그고 해당 여행의 다섯 필드만 갱신하므로 다른 멤버가 추가한 여행과 기존 지출·사진·정산 기록이 유지됩니다. 총무 변경 후 새 정산 요청의 권한은 저장된 총무를 기준으로 확인하며, 기존 정산 요청에는 지출·멤버 변경에 따른 무효화 규칙을 계속 적용합니다.
+- 편집을 열었을 때의 값이 서버 값과 다르거나 대상 여행이 삭제됐으면 저장을 거부합니다. 앱은 저장을 확인한 뒤 서버 목록을 다시 읽습니다. 저장 응답을 받은 뒤 조회가 실패하면 입력을 유지하고, 같은 입력으로 다시 제출했을 때 목록만 조회합니다. [운영 적용과 검증](SUPABASE_SETUP.md#공유-여행-기본-정보-수정-적용)
+
 ## Trip sync retry safety
 
 - **Status: decided; domain contract implemented, UI integration pending.** Only expense and settlement command RPCs may expose `safeToResend`, and only with the original command ID. A retry must repeat the exact action, entity, payload, expected version, actor, and idempotency key. The RPC stores the request hash and result by `(actor_user_id, idempotency_key)` and returns the stored result for an identical successful request; a changed request with the same key is rejected. Photo flows include separate Storage operations and are not marked safe for whole-operation replay. A refreshed snapshot reconciles entity state but does not identify a specific command result. See [`remoteTripSync.ts`](../src/data/remoteTripSync.ts) and [`tripSyncRecovery.ts`](../src/domain/tripSyncRecovery.ts).

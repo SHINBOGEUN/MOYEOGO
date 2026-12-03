@@ -63,14 +63,21 @@ Supabase Dashboard의 SQL Editor에서 아래 파일을 순서대로 열어 전�
 
 프로필과 닉네임 기능에 필요한 첫 세 마이그레이션을 적용한 뒤 로그인하면 닉네임 등록 화면이 나타난다. 이미 로그인한 계정은 migration 적용 직후 앱에서 닉네임 중복 확인을 다시 시도하면 된다. DB 적용에 실패하면 중복 확인 RPC를 찾을 수 없다는 오류가 표시되므로 세 번째 migration 적용 여부와 PostgREST 스키마 캐시를 점검한다.
 
+### 26번·28번 운영 DB 확인 기록
+
+2026-12-03 11:49 KST에 이 작업 환경에서 운영 대상 `myg` (`lucgrjuewvvpgmdzjeys`)에 접속을 시도했습니다. Supabase Dashboard와 관리 API는 HTTPS 연결에 실패했고, 프로젝트 REST 및 DB 호스트 이름은 해석되지 않았습니다. 로컬에서도 인증에 사용할 Supabase CLI 연결 정보, DB 접속 설정이나 자격 증명을 확인하지 못했습니다. 운영 이력과 객체를 조회하지 못해 **26번과 28번 모두 적용 여부 확인 못 함**으로 기록합니다.
+
+1. 인증된 Dashboard에서 `myg`와 프로젝트 ref를 확인한 뒤 SQL Editor에서 읽기 전용으로 확인합니다. 기존 대시보드 적용 기록을 확인하고, `to_regclass('supabase_migrations.schema_migrations')` 결과가 있으면 `select version from supabase_migrations.schema_migrations where version in ('202612020001', '202612020003') order by version;`으로 CLI 버전을 조회합니다. SQL Editor 수동 실행은 CLI 이력에 자동 등록되지 않습니다.
+2. 아래 항목에 따라 각 버전의 실제 객체 정의·권한·정책을 파일과 대조합니다. 모두 일치하면 적용 확인으로 기록합니다. 적용 기록이나 변경 흔적이 없고 기존 정의가 유지될 때 미적용 확인으로 기록합니다. 해당 버전의 변경이 일부만 반영됐거나 적용 이력과 객체가 충돌하면 차이를 남기고 원인을 확인할 때까지 전체 파일 실행을 보류합니다.
+3. 미적용이 확인되고 선행 조건이 충족된 파일만 SQL Editor에서 한 번 실행한 뒤 같은 항목을 다시 읽기 전용으로 확인합니다. 적용 확인된 파일은 재실행하지 않습니다. 확인 시각, 버전, 객체·권한 확인 결과와 수동 적용 이력을 이 문서에 남기고 `supabase db push` 전에 확인된 적용분의 CLI 이력을 맞춥니다.
+
 ### 모임 수정과 일회용 초대 링크 적용
 
-26번 마이그레이션은 원격 모임의 이름·명단 수정과 일회용 링크의 발급·미리보기·수락을 연결합니다. 로컬 PostgreSQL 17에서 전체 마이그레이션, 초대 회귀 SQL, 두 세션 동시 수락을 확인했습니다. 원격 `myg`에 대한 사전·사후 조회와 적용은 확인 못 함입니다.
+**26번 `202612020001` 운영 DB 적용 여부 확인 못 함.** 원격 모임의 이름·명단 수정과 일회용 링크의 발급·미리보기·수락을 연결합니다. 로컬 PostgreSQL 17에서 전체 마이그레이션, 초대 회귀 SQL, 두 세션 동시 수락을 확인한 기록이 있습니다. [운영 DB 확인 기록과 공통 절차](#26번28번-운영-db-확인-기록)
 
-1. Supabase Dashboard에서 프로젝트 `myg` (`lucgrjuewvvpgmdzjeys`)를 확인합니다. 적용 전에 읽기 전용으로 `to_regclass`를 사용해 `public.group_invitations`, `public.group_member_invitations`, `public.group_trip_sync_expenses`가 있는지 확인합니다. `to_regprocedure`로 `public.save_group_snapshot(text,text,jsonb,jsonb)`, `public.create_group_invitation(uuid,timestamp with time zone)`, `public.accept_group_invitation(text)`가 있는지 확인합니다. 새 `public.preview_group_invitation(text,uuid)` 또는 `public.edit_group_roster(uuid,uuid,text,jsonb,text,jsonb,jsonb)`가 이미 있으면 적용 이력부터 확인합니다.
-2. 선행 객체와 이력이 일치하면 SQL Editor에서 26번 파일을 한 번 실행합니다. 이 마이그레이션은 25번 정산 요청을 선행 조건으로 사용하지 않습니다. 이미 대시보드에서 적용한 migration은 재실행하지 않습니다.
-3. 읽기 전용 사후 조회에서 새 발급·미리보기·수락 및 명단 수정 함수의 서명을 확인합니다. `has_function_privilege`로 `authenticated` 실행 허용, `anon` 실행 거부, 비공개 `get_usable_group_invitation(text)`에 대한 두 역할의 실행 거부를 확인합니다. `pg_class.relrowsecurity`와 `has_table_privilege`로 초대 테이블의 RLS와 앱 역할의 직접 조회 차단을 확인합니다.
-4. SQL Editor 적용 이력을 이 문서에 기록합니다. SQL Editor는 CLI 이력을 자동 갱신하지 않으므로 향후 `supabase db push` 전에 실제 적용 이력과 CLI 이력을 맞춥니다.
+1. 선행 객체로 `public.group_members`, `public.group_invitations`, `public.group_member_invitations`, `public.group_trip_sync_expenses`와 `public.save_group_snapshot(text,text,jsonb,jsonb)`, `public.create_group_invitation(uuid,timestamptz)`, `public.accept_group_invitation(text)`를 확인합니다. 26번의 적용에는 25번 정산 요청이 필요하지 않습니다.
+2. `to_regprocedure`와 `pg_get_functiondef`로 발급 `create_group_invitation(uuid,timestamptz)`·`create_group_invitation(uuid,text,uuid)`, 미리보기 `preview_group_invitation(text,uuid)`, 수락 `accept_group_invitation(text)`·`accept_group_invitation(text,uuid)`, 명단 수정 `edit_group_roster(uuid,uuid,text,jsonb,text,jsonb,jsonb)`의 서명과 정의를 확인합니다. 같은 서명으로 교체된 `save_group_snapshot(text,text,jsonb,jsonb)`도 정의를 대조합니다. `has_function_privilege`로 발급·미리보기·수락·명단 수정의 `authenticated` 실행 허용과 `anon` 실행 거부, 내부 `get_usable_group_invitation(text)`의 두 역할 실행 거부를 확인합니다. 함수 ACL에서 이 초대·명단 함수들에 대한 `PUBLIC` 실행 거부도 확인합니다.
+3. `pg_policies`에서 `public.group_members`의 `members_owner_update_unlinked`와 `members_owner_delete_unlinked`가 `client_member_id is null`로 제한되는지 확인합니다. `pg_class.relrowsecurity`와 `has_table_privilege`로 `public.group_invitations`의 RLS와 앱 역할 직접 접근 차단을, `pg_indexes`로 `group_invitations_member_idx`를 확인합니다. 미적용으로 확인해 [26번 SQL](../supabase/migrations/202612020001_group_invitation_links.sql)을 실행한 경우 같은 검사를 반복합니다.
 
 ### 휴대폰 기록 이전 적용
 
@@ -196,9 +203,12 @@ Android 원격 푸시를 위해 Firebase 프로젝트 `moyeogo-push-2026`에 And
 
 ### 적용과 확인
 
-1. `myg`의 SQL Editor에서 17~21번 사진 동기화 마이그레이션의 기존 적용 이력과 27번 휴대폰 기록 이전의 적용 여부를 확인합니다. `to_regclass('public.local_data_migration_photos')`와 `to_regprocedure('storage.allow_only_operation(text)')`가 모두 존재하는지 확인하고, `storage.buckets`에서 `moyeogo-trip-photos`의 비공개 설정, 장당 20 MiB, 허용 MIME 5종을 조회합니다.
-2. 선행 조건을 확인한 뒤 28번을 한 번 실행합니다. 기존 적용 SQL은 이력에 따라 보존합니다. 현재 28번은 저장소에만 준비되어 있으며, 원격 사전·사후 확인과 적용은 대기 중입니다. SQL Editor에서 적용한 뒤 CLI 이력을 확인해 `supabase db push` 전에 정합성을 맞춥니다.
-3. `pg_policies`에서 업로드·다운로드·삭제가 각각의 Storage 작업으로 제한되는지 확인합니다. `has_function_privilege`로 정리 키 열람 RPC는 `authenticated`에만 열리고, 운영 정리 RPC는 앱 역할에 닫혀 있는지 조회합니다. 실제 API에서 활성 멤버는 등록 사진을 내려받고, 초대 대기·탈퇴·제외 계정은 거부되는지 확인합니다. 삭제 표식 뒤에는 다운로드와 서명 URL 발급이 거부되고, 업로더와 모임장만 파일을 정리할 수 있어야 합니다. 제출을 취소한 키는 다시 등록되지 않고, 운영 정리 RPC는 파일이 남아 있으면 `finish_trip_photo_cleanup`이 `false`를 반환해 예약을 유지하는지 확인합니다. 저장소의 `supabase/tests/trip_photo_operations.sql`은 이 권한과 정리 흐름을 고정 행으로 검사하며, 원격 적용 전 로컬 Supabase에서 실행할 수 있습니다. [Storage 정책 함수](https://supabase.com/docs/guides/storage/schema/helper-functions)
+**28번 `202612020003` 운영 DB 적용 여부 확인 못 함.** 운영 이력과 실제 객체를 대조한 뒤 아래 순서로 진행합니다. [운영 DB 확인 기록과 공통 절차](#26번28번-운영-db-확인-기록)
+
+1. 17~21번 사진 동기화와 27번 휴대폰 기록 이전의 적용 이력을 확인합니다. `public.group_trip_sync_photos`와 RLS, `public.local_data_migrations`, `public.local_data_migration_groups`, `public.local_data_migration_photos`, `storage.allow_only_operation(text)`를 확인합니다. 28번이 미적용이라면 파일에서 교체하는 기존 Storage 정책이 있는지 확인합니다. `storage.buckets`에서 `moyeogo-trip-photos`의 비공개 설정, 장당 20 MiB, 허용 MIME 5종(JPEG·PNG·WebP·HEIC·HEIF)을 조회합니다. 고유 인덱스 생성의 선행 조건으로 `group_trip_sync_photos.storage_key`의 중복 여부를 확인합니다.
+2. `to_regprocedure`, `pg_get_functiondef`와 함수 ACL로 `list_group_trip_photo_cleanup_keys(uuid,text,text)`·`cancel_group_trip_photo_upload(uuid,text,text)`의 정의와 `authenticated` 실행 허용을 확인합니다. `claim_trip_photo_cleanup(text)`·`finish_trip_photo_cleanup(text)`는 `service_role`에 허용하고 `authenticated`에는 거부해야 합니다. 네 RPC 모두 `PUBLIC`·`anon` 실행을 거부해야 합니다. `moyeogo_photo_private`의 스키마 권한과 `cleanup_candidates` 뷰, `cleanup_claims`·`cancelled_uploads` 테이블의 앱 역할 직접 접근 차단도 확인합니다.
+3. `pg_policies`에서 일반 다운로드·업로드 재시도·삭제 정리가 각각 `object.get_authenticated`, `object.upload`, `object.delete_many`로 제한되는지, 업로드 제한 정책이 `RESTRICTIVE`인지 확인합니다. `pg_trigger`와 `pg_get_triggerdef`로 `check_trip_photo_object`, `groups_strip_snapshot_photos`, `local_data_migration_strip_snapshot_photos`의 활성 상태와 정의를 대조하고 `pg_indexes`에서 `group_trip_sync_photos_storage_key`가 고유 인덱스인지 확인합니다. 삭제 표식 사진의 좌표와 `groups.client_snapshot`의 여행별 `photos`·`coverPhotoId`를 정리한 결과는 잔존 건수로 확인합니다. 미적용으로 확인해 [28번 SQL](../supabase/migrations/202612020003_trip_photo_operations.sql)을 실행한 경우 같은 검사를 반복합니다. [Storage 정책 함수](https://supabase.com/docs/guides/storage/schema/helper-functions)
+4. 적용 확인 후 테스트 계정으로 등록 사진을 활성 멤버만 내려받을 수 있는지 확인합니다. 삭제 표식 뒤에는 다운로드와 서명 URL 발급이 거부되고 업로더와 모임장만 파일을 정리할 수 있어야 합니다. 취소된 키의 재등록 차단과 파일이 남아 있을 때 `finish_trip_photo_cleanup`이 `false`를 반환해 예약을 유지하는 흐름은 테스트 전용 DB에서 확인합니다. [사진 운영 회귀 SQL](../supabase/tests/trip_photo_operations.sql)
 
 ### 잔여 파일 정리
 

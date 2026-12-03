@@ -1,5 +1,5 @@
 import { StatusBar } from 'expo-status-bar';
-import { useEffect, useEffectEvent, useRef, useState } from 'react';
+import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from 'react';
 import MapView, { PROVIDER_GOOGLE } from 'react-native-maps';
 import {
   ActivityIndicator,
@@ -39,7 +39,7 @@ import { MapMemoryPoc } from './src/components/MapMemoryPoc';
 import { getMapPhotoRegion, getTripMapRepresentatives, hasMapCoordinates } from './src/domain/photoLocation';
 import { TripFallbackCover } from './src/components/TripFallbackCover';
 import { getTripCoverPhoto, getTripFallbackCoverOption } from './src/domain/tripCoverPhoto';
-import { parseTripDateRange, withUpdatedTripDetails } from './src/domain/tripEditing';
+import { parseTripDateRange, withUpdatedTripDetails, type EditableTripDetails } from './src/domain/tripEditing';
 import { removeTripExpense, replaceTripExpense } from './src/domain/expenseEditing';
 import { createExpense } from './src/domain/expenseCreation';
 import { getExpenseCreatorName } from './src/domain/expenseAttribution';
@@ -50,7 +50,8 @@ import { getSignupPasswordError, getSignupPasswordRequirements } from './src/dom
 import { hasVerifiedEmailForApp, isDuplicateSignupResponse } from './src/domain/authSignup';
 import { createAuthCallbackHandler } from './src/domain/authCallback';
 import { buildGroupMemberNames, buildRemoteFriendInvites, mergeSelectedFriendNames } from './src/domain/groupCreation';
-import { applyGroupEdits, buildGroupEditFriendAdditions, buildGroupEditFriendInvites, getMemberRemovalError } from './src/domain/groupEditing';
+import { CreationRequest } from './src/domain/creationRequest';
+import { applyGroupEdits, buildGroupEditFriendAdditions, buildGroupEditFriendInvites, getMemberRemovalError, shouldIgnoreGroupEditBack } from './src/domain/groupEditing';
 import { formatGroupInvitationLink, GroupInvitationLinkSession, parseGroupInvitationLink, type GroupInvitationLink } from './src/domain/groupInvitationLink';
 import * as WebBrowser from 'expo-web-browser';
 import * as ExpoLinking from 'expo-linking';
@@ -281,7 +282,10 @@ export default function App() {
   const [invitationIssuing, setInvitationIssuing] = useState(false);
   const invitationIssueOperation = useRef(false);
   const [groupCreating, setGroupCreating] = useState(false);
-  const groupCreateOperation = useRef(false);
+  const [groupCreation] = useState(() => new CreationRequest<{
+    group: Group; friendInvites: ReturnType<typeof buildRemoteFriendInvites>;
+  }>());
+  const [tripCreation] = useState(() => new CreationRequest<Trip>());
   const [editGroupName, setEditGroupName] = useState('');
   const [editMembers, setEditMembers] = useState<Member[]>([]);
   const [editMemberDraft, setEditMemberDraft] = useState('');
@@ -440,6 +444,8 @@ export default function App() {
       const verifiedUser = hasVerifiedEmailForApp(sessionUser) ? sessionUser : null;
       const nextUserId = verifiedUser?.id ?? null;
       if (activeNotificationUser.current !== nextUserId) {
+        groupCreation.reset();
+        tripCreation.reset();
         photoAccountEpoch.current += 1;
         photoGroupAccess.current.clear();
         observedTripPhotos.current.clear();
@@ -1090,6 +1096,21 @@ export default function App() {
   const editableMembers = editMembers.filter(({ id }) => id !== ownerMemberId);
   const isAccountMember = Boolean(currentMemberId && remoteMemberStatuses[group?.id ?? '']?.[currentMemberId] === 'active');
   const selectedGroupDbId = group ? remoteGroupDbIds[group.id] : undefined;
+  const creationUserId = authStatus === 'signed-in' ? authUser?.id : undefined;
+  const groupCreationScope = screen === 'create-group' && creationUserId
+    ? JSON.stringify([creationUserId, groupName, ownerNickname, memberNames, memberNames.map((name) =>
+      Object.hasOwn(groupMemberAccounts, name) ? groupMemberAccounts[name] : null)]) : null;
+  const tripCreationScope = screen === 'create-trip' && creationUserId && selectedGroupDbId
+    ? JSON.stringify([creationUserId, selectedGroupId, selectedGroupDbId, tripName, destination, detailAddress,
+      tripStartDate, tripEndDate, treasurerId]) : null;
+  useLayoutEffect(() => {
+    groupCreation.setScope(groupCreationScope);
+    return () => groupCreation.setScope(null);
+  }, [groupCreation, groupCreationScope]);
+  useLayoutEffect(() => {
+    tripCreation.setScope(tripCreationScope);
+    return () => tripCreation.setScope(null);
+  }, [tripCreation, tripCreationScope]);
   const canEditGroup = selectedGroupDbId === undefined
     ? Boolean(authUser && remoteGroupListUser.current === authUser.id) : Boolean(selectedGroupDbId && isGroupOwner);
   const availableGroupMembers = group?.members.filter((member) => remoteMemberStatuses[group.id]?.[member.id] !== 'pending') ?? [];
@@ -1308,10 +1329,7 @@ export default function App() {
   const shouldShowBottomNavigation = !['create-group', 'edit-group', 'create-trip', 'edit-trip', 'add-expense', 'edit-expense'].includes(screen);
 
   const goBack = () => {
-    if (screen === 'edit-group' && groupEditOperation.current) {
-      Alert.alert('모임을 저장 중이에요', '저장이 끝날 때까지 잠시 기다려 주세요.');
-      return;
-    }
+    if (shouldIgnoreGroupEditBack(screen, groupEditOperation.current)) return;
     if (screen === 'group' || screen === 'create-group') setScreen(activeTab);
     else if (screen === 'edit-group') setScreen('group');
     else if (screen === 'trip' || screen === 'create-trip') setScreen('group');
@@ -2657,6 +2675,7 @@ export default function App() {
   };
 
   const startCreateGroup = () => {
+    groupCreation.reset();
     setGroupName('');
     setMemberNames([]);
     setMemberNameDraft('');
@@ -2704,7 +2723,6 @@ export default function App() {
   };
 
   const createGroup = async () => {
-    if (groupCreateOperation.current) return;
     Keyboard.dismiss();
     if (!groupName.trim()) return Alert.alert('모임 이름을 입력해 주세요.');
     let groupMemberNames: string[];
@@ -2714,30 +2732,47 @@ export default function App() {
       return Alert.alert(error instanceof Error ? error.message : '멤버 이름을 확인해 주세요.');
     }
 
-    const newGroup: Group = {
-      id: makeId(),
-      name: groupName.trim(),
-      members: groupMemberNames.map((name) => ({ id: makeId(), name })),
-      trips: [],
-    };
-    const friendInvites = buildRemoteFriendInvites(newGroup.members, groupMemberAccounts);
-    if (!supabase || !authUser?.id) {
-      Alert.alert('모임을 저장하지 못했어요', '로그인 연결을 확인한 뒤 다시 시도해 주세요. 모임은 아직 생성되지 않았습니다.');
+    const client = supabase;
+    const userId = creationUserId;
+    if (!client || !userId || !groupCreationScope || activeNotificationUser.current !== userId || signingOut.current) {
+      Alert.alert('모임을 저장하지 못했어요', '로그인 연결을 확인한 뒤 다시 시도해 주세요.');
       return;
     }
-    groupCreateOperation.current = true;
+    const attempt = groupCreation.begin(groupCreationScope, () => {
+      const group: Group = {
+        id: makeId(),
+        name: groupName.trim(),
+        members: groupMemberNames.map((name) => ({ id: makeId(), name })),
+        trips: [],
+      };
+      return { group, friendInvites: buildRemoteFriendInvites(group.members, groupMemberAccounts) };
+    });
+    if (!attempt) return;
     setGroupCreating(true);
     try {
-      await saveRemoteGroup(supabase, newGroup, friendInvites);
-      if (activeNotificationUser.current !== authUser.id) return;
-      setGroups((current) => current.some((item) => item.id === newGroup.id) ? current : [newGroup, ...current]);
-      setSelectedGroupId(newGroup.id);
+      const savedGroup = await attempt.saveAndConfirm(
+        ({ group, friendInvites }) => saveRemoteGroup(client, group, friendInvites),
+        async ({ group }) => {
+          const refreshed = await refreshRemoteGroupData(userId);
+          if (!refreshed.remoteGroups) return undefined;
+          return refreshed.remoteGroups.find((item) => item.group.id === group.id)?.group ?? null;
+        },
+        // save_group_snapshot also updates existing data. Check for the saved ID before replaying it.
+        { checkBeforeResend: true },
+      );
+      if (!attempt.isCurrent()) return;
+      if (!savedGroup) {
+        Alert.alert('모임 저장 결과를 확인하지 못했어요', '연결을 확인한 뒤 이 화면에서 모임 만들기를 다시 눌러 주세요.');
+        return;
+      }
+      setSelectedGroupId(savedGroup.id);
       setScreen('group');
-      await refreshRemoteGroupData(authUser.id);
     } catch (error) {
-      Alert.alert('모임을 저장하지 못했어요', error instanceof Error ? error.message : '네트워크 연결을 확인한 뒤 다시 시도해 주세요.');
+      if (attempt.isCurrent() && !signingOut.current) {
+        Alert.alert('모임을 저장하지 못했어요', error instanceof Error ? error.message : '네트워크 연결을 확인한 뒤 다시 시도해 주세요.');
+      }
     } finally {
-      groupCreateOperation.current = false;
+      attempt.finish();
       setGroupCreating(false);
     }
   };
@@ -3387,6 +3422,7 @@ export default function App() {
       Alert.alert('모임 정보를 새로 확인해 주세요', '여행 공유에 필요한 서버 모임 정보를 아직 받지 못했어요. 최신 앱과 서버 연결을 확인한 뒤 다시 시도해 주세요.');
       return;
     }
+    tripCreation.reset();
     setTripName('');
     setDestination('');
     setDetailAddress('');
@@ -3416,6 +3452,62 @@ export default function App() {
     setScreen('edit-trip');
   };
 
+  const alertTripSaveError = (error: unknown) => {
+    const code = error instanceof RemoteGroupApiError ? error.code : '';
+    const message = code === 'authentication_required'
+      ? '로그인 세션을 확인할 수 없어요. 다시 로그인해 주세요.'
+      : code === 'group_trip_not_found_or_not_member'
+        ? '이 모임의 활성 계정 회원만 여행을 만들 수 있어요. 초대를 수락했는지 확인해 주세요.'
+        : code === 'group_trip_id_conflict'
+          ? '여행 요청 ID가 이미 사용 중이에요. 화면을 새로고침한 뒤 다시 시도해 주세요.'
+          : error instanceof Error ? error.message : '네트워크 연결을 확인하고 다시 시도해 주세요.';
+    Alert.alert('여행을 저장하지 못했어요', message);
+  };
+
+  const createTrip = async (groupId: string, details: EditableTripDetails) => {
+    const client = supabase;
+    const userId = creationUserId;
+    if (!client || !userId || activeNotificationUser.current !== userId || signingOut.current) {
+      Alert.alert('계정 연결이 필요해요', '다른 계정의 모임에 여행을 공유하고 앱 알림을 보내려면 먼저 로그인해 주세요. 로그인하지 않은 상태에서는 이 모임과 계정 간 동기화를 할 수 없어요.');
+      return;
+    }
+    const groupDbId = selectedGroupDbId;
+    if (!groupDbId || !tripCreationScope) {
+      Alert.alert('모임 정보를 새로 확인해 주세요', '여행 공유에 필요한 서버 모임 정보를 아직 받지 못했어요. 최신 앱과 서버 연결을 확인한 뒤 다시 시도해 주세요.');
+      return;
+    }
+    if (!isAccountMember || (remoteGroupSnapshotState !== 'ready' && !tripCreation.hasDraft(tripCreationScope))) {
+      Alert.alert('활성 모임 계정이 필요해요', '모임의 활성 회원 정보가 확인되지 않았어요. 초대를 수락한 계정으로 로그인한 뒤 다시 시도해 주세요. 이름만 등록된 게스트는 계정 간 동기화 대상이 아니에요.');
+      return;
+    }
+    const attempt = tripCreation.begin(tripCreationScope, () => ({ id: makeId(), ...details, expenses: [] }));
+    if (!attempt) return;
+    setTripSaving(true);
+    try {
+      const savedTrip = await attempt.saveAndConfirm(
+        (trip) => createRemoteGroupTrip(client, groupDbId, trip),
+        async (trip) => {
+          const refreshed = await refreshRemoteGroupData(userId);
+          if (!refreshed.remoteGroups) return undefined;
+          const canonicalGroup = refreshed.remoteGroups.find((item) => item.group.id === groupId)?.group;
+          return canonicalGroup?.trips.find((item) => item.id === trip.id) ?? null;
+        },
+      );
+      if (!attempt.isCurrent()) return;
+      if (!savedTrip) {
+        Alert.alert('여행 저장 결과를 확인하지 못했어요', '연결을 확인한 뒤 이 화면에서 여행 만들기를 다시 눌러 주세요.');
+        return;
+      }
+      setSelectedTripId(savedTrip.id);
+      setScreen('trip');
+    } catch (error) {
+      if (attempt.isCurrent() && !signingOut.current) alertTripSaveError(error);
+    } finally {
+      attempt.finish();
+      setTripSaving(false);
+    }
+  };
+
   const saveTrip = async () => {
     Keyboard.dismiss();
     if (!group) return;
@@ -3431,66 +3523,29 @@ export default function App() {
       treasurerId,
     };
 
-    let savedTrip: Trip;
-    if (screen === 'edit-trip') {
-      if (!isGroupOwner || !supabase) {
-        Alert.alert('여행을 수정할 수 없어요', '여행 수정은 모임 소유자 계정에서 할 수 있어요.');
-        return;
-      }
-      if (!trip) return Alert.alert('여행 정보를 찾을 수 없어요.');
-      savedTrip = withUpdatedTripDetails(trip, details);
-    } else {
-      if (authStatus !== 'signed-in' || !authUser?.id || !supabase) {
-        Alert.alert('계정 연결이 필요해요', '다른 계정의 모임에 여행을 공유하고 앱 알림을 보내려면 먼저 로그인해 주세요. 로그인하지 않은 상태에서는 이 모임과 계정 간 동기화를 할 수 없어요.');
-        return;
-      }
-      if (remoteGroupSnapshotState !== 'ready' || !isAccountMember) {
-        Alert.alert('활성 모임 계정이 필요해요', '모임의 활성 회원 정보가 확인되지 않았어요. 초대를 수락한 계정으로 로그인한 뒤 다시 시도해 주세요. 이름만 등록된 게스트는 계정 간 동기화 대상이 아니에요.');
-        return;
-      }
-      if (!remoteGroupDbIds[group.id]) {
-        Alert.alert('모임 정보를 새로 확인해 주세요', '여행 공유에 필요한 서버 모임 정보를 아직 받지 못했어요. 최신 앱과 서버 연결을 확인한 뒤 다시 시도해 주세요.');
-        return;
-      }
-      savedTrip = { id: makeId(), ...details, expenses: [] };
+    if (screen === 'create-trip') return createTrip(group.id, details);
+    if (!isGroupOwner || !supabase) {
+      Alert.alert('여행을 수정할 수 없어요', '여행 수정은 모임 소유자 계정에서 할 수 있어요.');
+      return;
     }
+    if (!trip) return Alert.alert('여행 정보를 찾을 수 없어요.');
+    const savedTrip = withUpdatedTripDetails(trip, details);
     setTripSaving(true);
     try {
-      if (screen === 'edit-trip') {
-        const updatedGroup: Group = {
-          ...group,
-          trips: group.trips.map((existingTrip) => existingTrip.id === trip!.id ? savedTrip : existingTrip),
-        };
-        await saveRemoteGroup(supabase!, updatedGroup);
-        setGroups((current) => current.map((item) => item.id !== group.id ? item : {
-          ...item,
-          trips: item.trips.map((existingTrip) => existingTrip.id === savedTrip.id
-            ? withUpdatedTripDetails(existingTrip, details) : existingTrip),
-        }));
-        setSelectedTripId(savedTrip.id);
-        setScreen('trip');
-      } else {
-        await createRemoteGroupTrip(supabase!, remoteGroupDbIds[group.id], savedTrip);
-        const refreshed = await refreshRemoteGroupData(authUser!.id);
-        const canonicalGroup = refreshed.remoteGroups?.find((item) => item.group.id === group.id)?.group;
-        const canonicalTrip = canonicalGroup?.trips.find((item) => item.id === savedTrip.id);
-        if (!refreshed.groupsLoaded || !canonicalGroup || !canonicalTrip) {
-          Alert.alert('여행 요청을 보냈어요', '서버 저장 결과를 화면에 다시 불러오지 못했어요. 새 여행을 다시 만들지 말고 모임 화면의 다시 시도를 눌러 최신 목록을 확인해 주세요.');
-          return;
-        }
-        setSelectedTripId(canonicalTrip.id);
-        setScreen('trip');
-      }
+      const updatedGroup: Group = {
+        ...group,
+        trips: group.trips.map((existingTrip) => existingTrip.id === trip.id ? savedTrip : existingTrip),
+      };
+      await saveRemoteGroup(supabase, updatedGroup);
+      setGroups((current) => current.map((item) => item.id !== group.id ? item : {
+        ...item,
+        trips: item.trips.map((existingTrip) => existingTrip.id === savedTrip.id
+          ? withUpdatedTripDetails(existingTrip, details) : existingTrip),
+      }));
+      setSelectedTripId(savedTrip.id);
+      setScreen('trip');
     } catch (error) {
-      const code = error instanceof RemoteGroupApiError ? error.code : '';
-      const message = code === 'authentication_required'
-        ? '로그인 세션을 확인할 수 없어요. 다시 로그인해 주세요.'
-        : code === 'group_trip_not_found_or_not_member'
-          ? '이 모임의 활성 계정 회원만 여행을 만들 수 있어요. 초대를 수락했는지 확인해 주세요.'
-          : code === 'group_trip_id_conflict'
-            ? '여행 요청 ID가 이미 사용 중이에요. 화면을 새로고침한 뒤 다시 시도해 주세요.'
-            : error instanceof Error ? error.message : '네트워크 연결을 확인하고 다시 시도해 주세요.';
-      Alert.alert('여행을 저장하지 못했어요', message);
+      alertTripSaveError(error);
     } finally {
       setTripSaving(false);
     }
@@ -3914,7 +3969,7 @@ export default function App() {
         {isPrimaryTab ? (
           <BrandLogo editorial />
         ) : (
-          <ScreenBackButton onPress={goBack} />
+          <ScreenBackButton onPress={goBack} disabled={screen === 'edit-group' && groupEditSaving} />
         )}
         {screen === 'home' ? null : (
           <Text style={styles.headerContext} numberOfLines={1}>{headerContext}</Text>
@@ -4961,7 +5016,7 @@ export default function App() {
   );
 }
 
-function ScreenBackButton({ onPress }: { onPress: () => void }) {
+function ScreenBackButton({ onPress, disabled = false }: { onPress: () => void; disabled?: boolean }) {
   const goBack = useEffectEvent(onPress);
   useEffect(() => {
     if (Platform.OS !== 'android') return;
@@ -4973,7 +5028,15 @@ function ScreenBackButton({ onPress }: { onPress: () => void }) {
   }, []);
 
   return (
-    <Pressable onPress={onPress} style={styles.backButton} hitSlop={8} accessibilityRole="button" accessibilityLabel="뒤로">
+    <Pressable
+      onPress={onPress}
+      disabled={disabled}
+      style={[styles.backButton, disabled && styles.backButtonDisabled]}
+      hitSlop={8}
+      accessibilityRole="button"
+      accessibilityLabel="뒤로"
+      accessibilityState={{ disabled }}
+    >
       <Text style={styles.backText}>‹</Text>
     </Pressable>
   );
@@ -5345,6 +5408,7 @@ const styles = StyleSheet.create({
   brandTagline: { color: colors.muted, fontSize: 8, lineHeight: 12, fontWeight: '700', letterSpacing: 1.05 },
   headerContext: { color: colors.ink, fontSize: 14, fontWeight: '700', marginLeft: 10, maxWidth: '55%' },
   backButton: { width: 34, height: 34, alignItems: 'center', justifyContent: 'center', borderRadius: 17, backgroundColor: colors.surface },
+  backButtonDisabled: { opacity: 0.45 },
   backText: { color: colors.ink, fontSize: 28, lineHeight: 30, marginTop: -3 },
   content: { paddingHorizontal: 22, paddingTop: 14, paddingBottom: 32 },
   screenTitle: { color: colors.ink, fontFamily: 'serif', fontSize: 25, lineHeight: 33, marginBottom: 9 },

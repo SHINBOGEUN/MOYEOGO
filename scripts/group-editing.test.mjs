@@ -1,6 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { applyGroupEdits, getMemberRemovalError } from '../src/domain/groupEditing.ts';
+import { applyGroupEdits, getMemberRemovalError, shouldIgnoreGroupEditBack } from '../src/domain/groupEditing.ts';
+
+test('모임 수정 화면에서 저장 작업이 진행 중일 때만 뒤로 가기를 무시합니다', () => {
+  assert.equal(shouldIgnoreGroupEditBack('edit-group', true), true);
+  assert.equal(shouldIgnoreGroupEditBack('edit-group', false), false);
+  assert.equal(shouldIgnoreGroupEditBack('group', true), false);
+  assert.equal(shouldIgnoreGroupEditBack('group', false), false);
+});
 
 const group = {
   id: 'group-1',

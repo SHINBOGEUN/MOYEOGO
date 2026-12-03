@@ -1,6 +1,10 @@
 import type { Group } from './models';
 import type { Member } from './settlement';
 
+export function shouldIgnoreGroupEditBack(screen: string, isSaveInProgress: boolean): boolean {
+  return screen === 'edit-group' && isSaveInProgress;
+}
+
 export function buildGroupEditFriendAdditions(
   members: Member[],
   selectedFriends: { user_id: string; nickname: string }[],

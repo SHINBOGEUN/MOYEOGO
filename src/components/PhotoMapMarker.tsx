@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Animated, Easing, Image, Platform, StyleSheet, Text, View, type LayoutChangeEvent } from 'react-native';
 import { Marker } from 'react-native-maps';
 import { colors } from '../theme/colors';
+import { calculateInitialMarkerHeights, photoMarkerDimensions } from './photoMarkerGeometry';
 
 /** 지도 사진 마커 표현 방식입니다. drop: 낙하 썸네일 카드, stack: 대표 사진 스택 카드, diorama: 기울인 사진 바닥판 위 카드. */
 export type PhotoMarkerVariant = 'drop' | 'stack' | 'diorama';
@@ -69,7 +70,20 @@ export function PhotoMapMarker({
   const usesAppleMaps = Platform.OS === 'ios';
   const markerHeight = measuredHeight ?? initialMarkerHeights[variant];
   const measureMarker = ({ nativeEvent: { layout: { height } } }: LayoutChangeEvent) => {
-    if (Number.isFinite(height) && height > 0) setMeasuredHeight(height);
+    if (!Number.isFinite(height) || height <= 0) return;
+    setMeasuredHeight(height);
+
+    if (__DEV__ && usesAppleMaps && lastLoggedMarkerHeights.get(variant) !== height) {
+      lastLoggedMarkerHeights.set(variant, height);
+      const expectedHeight = initialMarkerHeights[variant];
+      const difference = height - expectedHeight;
+      const measurement = { variant, expectedHeight, measuredHeight: height, difference };
+      if (Math.abs(difference) > markerHeightRoundingTolerance) {
+        console.warn('[PhotoMapMarker] 높이 차이가 반올림 허용 범위를 벗어났습니다.', measurement);
+      } else {
+        console.info('[PhotoMapMarker] 예상 높이와 측정 높이를 비교했습니다.', measurement);
+      }
+    }
   };
 
   useEffect(() => {
@@ -142,29 +156,27 @@ const cardShadow = {
 } as const;
 
 const styles = StyleSheet.create({
-  wrapper: { alignItems: 'center', paddingHorizontal: 6, paddingTop: 30, paddingBottom: 2 },
+  wrapper: { alignItems: 'center', paddingHorizontal: 6, ...photoMarkerDimensions.wrapper },
   card: {
-    padding: 3,
+    ...photoMarkerDimensions.card,
     borderRadius: 9,
     backgroundColor: colors.surface,
     transform: [{ rotate: '-6deg' }],
     ...cardShadow,
   },
-  thumb: { width: 44, height: 44, borderRadius: 6, backgroundColor: colors.line },
+  thumb: { ...photoMarkerDimensions.thumb, borderRadius: 6, backgroundColor: colors.line },
   tail: {
     width: 0,
-    height: 0,
-    marginTop: -1,
+    ...photoMarkerDimensions.tail,
     borderLeftWidth: 7,
     borderRightWidth: 7,
-    borderTopWidth: 9,
     borderLeftColor: 'transparent',
     borderRightColor: 'transparent',
     borderTopColor: colors.surface,
   },
-  stackWrapper: { alignItems: 'center', paddingHorizontal: 10, paddingTop: 32, paddingBottom: 4 },
+  stackWrapper: { alignItems: 'center', paddingHorizontal: 10, ...photoMarkerDimensions.stackWrapper },
   stackBody: { alignItems: 'center' },
-  stackFrame: { width: 58, height: 58, alignItems: 'center', justifyContent: 'center' },
+  stackFrame: { ...photoMarkerDimensions.stackFrame, alignItems: 'center', justifyContent: 'center' },
   stackBackCard: {
     position: 'absolute',
     width: 50,
@@ -206,7 +218,7 @@ const styles = StyleSheet.create({
     borderRadius: 15,
     backgroundColor: 'rgba(0,0,0,0.22)',
   },
-  dioramaWrapper: { width: 92, height: 92, alignItems: 'center', justifyContent: 'flex-end' },
+  dioramaWrapper: { ...photoMarkerDimensions.dioramaWrapper, alignItems: 'center', justifyContent: 'flex-end' },
   dioramaBase: {
     width: 76,
     height: 46,
@@ -229,11 +241,6 @@ const styles = StyleSheet.create({
   dioramaThumb: { width: 40, height: 40, borderRadius: 5, backgroundColor: colors.line },
 });
 
-// 꼬리의 실제 높이에는 삼각형을 그리는 위쪽 테두리와 겹침 여백이 반영됩니다.
-const tailHeight = Math.max(styles.tail.height, styles.tail.borderTopWidth) + styles.tail.marginTop;
-const initialMarkerHeights = {
-  drop: styles.wrapper.paddingTop + styles.thumb.height + 2 * styles.card.padding
-    + tailHeight + styles.wrapper.paddingBottom,
-  stack: styles.stackWrapper.paddingTop + styles.stackFrame.height + tailHeight + styles.stackWrapper.paddingBottom,
-  diorama: styles.dioramaWrapper.height,
-};
+const initialMarkerHeights = calculateInitialMarkerHeights(photoMarkerDimensions);
+const markerHeightRoundingTolerance = 0.5; // iOS 레이아웃 포인트
+const lastLoggedMarkerHeights = new Map<PhotoMarkerVariant, number>();

@@ -1,15 +1,16 @@
 import type { Group, Trip, TripPhoto } from './models';
 import type { RemoteTripSyncSnapshot } from '../data/remoteTripSync';
+import { isSameSharedPhoto, isTripPhotoDraft } from '../data/localGroupPhotos.ts';
 
 /** Merge normalized shared entities without replacing the trip's local snapshot fields. */
 export function mergeRemoteTripSyncSnapshot(trip: Trip, snapshot: RemoteTripSyncSnapshot): Trip {
   const localPhotos = new Map((trip.photos ?? []).map((photo) => [photo.id, photo]));
   const remotePhotoIds = new Set(snapshot.photos.map((photo) => photo.id));
-  const remotePhotos: TripPhoto[] = snapshot.photos.map((photo) => ({
-    ...photo,
-    uri: localPhotos.get(photo.id)?.uri ?? '',
-  }));
-  const localOnlyPhotos = (trip.photos ?? []).filter((photo) => photo.version === undefined && !remotePhotoIds.has(photo.id));
+  const remotePhotos: TripPhoto[] = snapshot.photos.map((photo) => {
+    const local = localPhotos.get(photo.id);
+    return { ...photo, uri: local && isSameSharedPhoto(local, photo) ? local.uri : '' };
+  });
+  const localOnlyPhotos = (trip.photos ?? []).filter((photo) => isTripPhotoDraft(photo) && !remotePhotoIds.has(photo.id));
   const localExpenses = trip.expenses.filter((expense) => expense.version === undefined);
   const remoteExpenses = snapshot.expenses.map((expense) => ({ ...expense }));
 
@@ -40,7 +41,8 @@ export function preserveTripSyncEntities(remoteGroups: Group[], localGroups: Gro
         return {
           ...remoteTrip,
           expenses: [
-            ...remoteTrip.expenses.map((expense) => localExpensesById.get(expense.id)?.version !== undefined
+            ...remoteTrip.expenses.filter((expense) => expense.version === undefined || localExpensesById.has(expense.id))
+              .map((expense) => localExpensesById.get(expense.id)?.version !== undefined
               ? localExpensesById.get(expense.id)!
               : expense),
             ...localTrip.expenses.filter((expense) => !remoteExpenseIds.has(expense.id)),

@@ -1308,7 +1308,10 @@ export default function App() {
   const shouldShowBottomNavigation = !['create-group', 'edit-group', 'create-trip', 'edit-trip', 'add-expense', 'edit-expense'].includes(screen);
 
   const goBack = () => {
-    if (screen === 'edit-group' && groupEditOperation.current) return;
+    if (screen === 'edit-group' && groupEditOperation.current) {
+      Alert.alert('모임을 저장 중이에요', '저장이 끝날 때까지 잠시 기다려 주세요.');
+      return;
+    }
     if (screen === 'group' || screen === 'create-group') setScreen(activeTab);
     else if (screen === 'edit-group') setScreen('group');
     else if (screen === 'trip' || screen === 'create-trip') setScreen('group');

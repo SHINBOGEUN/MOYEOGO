@@ -84,18 +84,23 @@ begin
     other_id, migration_id, payload), 'migration_conflict');
 
   perform set_config('request.jwt.claim.sub', owner_id::text, true);
+  perform set_config('storage.operation', 'storage.object.upload', true);
   perform pg_temp.expect_error(format('insert into storage.objects(bucket_id, name) values (%L, %L)',
     'moyeogo-trip-photos', group_db_id::text || '/trip/extra'), '42501');
-  insert into storage.objects(bucket_id, name, metadata) values
-    ('moyeogo-trip-photos', first_path, '{"size":120,"mimetype":"image/jpeg"}');
+  insert into storage.objects(bucket_id, name, owner_id, metadata) values
+    ('moyeogo-trip-photos', first_path, owner_id::text, '{"size":120,"mimetype":"image/jpeg"}');
   assert public.get_local_data_migration(owner_id, migration_id) -> 'storedPaths' = jsonb_build_array(first_path);
   perform pg_temp.expect_error(format('select public.finish_local_data_migration(%L,%L)', owner_id, migration_id), 'migration_photos_incomplete');
   assert public.list_my_group_snapshots() = '[]'::jsonb;
-  insert into storage.objects(bucket_id, name, metadata) values
-    ('moyeogo-trip-photos', second_path, '{"size":240,"mimetype":"image/png"}');
+  insert into storage.objects(bucket_id, name, owner_id, metadata) values
+    ('moyeogo-trip-photos', second_path, owner_id::text, '{"size":240,"mimetype":"image/png"}');
 
   receipt := public.finish_local_data_migration(owner_id, migration_id);
   assert receipt -> 'verified' = 'true'::jsonb;
+  if to_regprocedure('public.cancel_group_trip_photo_upload(uuid,text,text)') is not null then
+    assert not ((public.list_my_group_snapshots() #> '{0,group,trips,0}') ? 'photos'),
+      'the verified migration must keep photo metadata only in the normalized tables';
+  end if;
   assert receipt = public.get_local_data_migration(owner_id, migration_id);
   assert receipt = public.finish_local_data_migration(owner_id, migration_id);
   assert receipt = public.prepare_local_data_migration(owner_id, migration_id, payload, true, true);

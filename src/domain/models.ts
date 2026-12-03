@@ -23,6 +23,8 @@ export type TripPhoto = {
   addedAt: string;
   latitude?: number;
   longitude?: number;
+  /** Fixed consent for this device's unsubmitted photo. */
+  shareLocation?: boolean;
   /** Present only for photos registered in the shared trip sync store. */
   storageKey?: string;
   mimeType?: string;
@@ -35,6 +37,8 @@ export type TripPhoto = {
 export type Group = {
   id: string;
   name: string;
+  /** Imported records can retain an owner at any position in the saved roster. */
+  ownerMemberId?: string;
   members: Member[];
   trips: Trip[];
 };

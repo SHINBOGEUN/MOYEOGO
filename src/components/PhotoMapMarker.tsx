@@ -62,12 +62,15 @@ export function PhotoMapMarker({
 }: PhotoMapMarkerProps) {
   const { translateY, animationMs, startedAt } = useMarkerAnimation(variant);
   const [imageSettled, setImageSettled] = useState(false);
-  const [markerHeight, setMarkerHeight] = useState(0);
+  const [measuredHeight, setMeasuredHeight] = useState<number | null>(null);
   const settled = animationMs !== null && imageSettled;
   const reported = useRef(false);
   // Apple Maps는 마커 뷰의 중심을 좌표에 맞춥니다.
   const usesAppleMaps = Platform.OS === 'ios';
-  const measureMarker = (event: LayoutChangeEvent) => setMarkerHeight(event.nativeEvent.layout.height);
+  const markerHeight = measuredHeight ?? initialMarkerHeights[variant];
+  const measureMarker = ({ nativeEvent: { layout: { height } } }: LayoutChangeEvent) => {
+    if (Number.isFinite(height) && height > 0) setMeasuredHeight(height);
+  };
 
   useEffect(() => {
     if (!settled || reported.current) return;
@@ -225,3 +228,12 @@ const styles = StyleSheet.create({
   },
   dioramaThumb: { width: 40, height: 40, borderRadius: 5, backgroundColor: colors.line },
 });
+
+// 꼬리의 실제 높이에는 삼각형을 그리는 위쪽 테두리와 겹침 여백이 반영됩니다.
+const tailHeight = Math.max(styles.tail.height, styles.tail.borderTopWidth) + styles.tail.marginTop;
+const initialMarkerHeights = {
+  drop: styles.wrapper.paddingTop + styles.thumb.height + 2 * styles.card.padding
+    + tailHeight + styles.wrapper.paddingBottom,
+  stack: styles.stackWrapper.paddingTop + styles.stackFrame.height + tailHeight + styles.stackWrapper.paddingBottom,
+  diorama: styles.dioramaWrapper.height,
+};

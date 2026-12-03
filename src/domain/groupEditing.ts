@@ -33,7 +33,7 @@ export function buildGroupEditFriendInvites(members: Member[], friendAccountsByM
 
 /** A saved member referenced by a trip cannot be removed without breaking its records. */
 export function getMemberRemovalError(group: Group, memberId: string): string | null {
-  if (group.members[0]?.id === memberId) return '모임을 만든 사람은 삭제할 수 없어요.';
+  if ((group.ownerMemberId ?? group.members[0]?.id) === memberId) return '모임을 만든 사람은 삭제할 수 없어요.';
   for (const trip of group.trips) {
     if (trip.treasurerId === memberId) return `‘${trip.name}’ 여행의 총무라서 삭제할 수 없어요.`;
     for (const expense of trip.expenses) {
@@ -48,16 +48,16 @@ export function getMemberRemovalError(group: Group, memberId: string): string | 
 export function applyGroupEdits(group: Group, draftName: string, draftMembers: Member[]): Group {
   const name = draftName.trim();
   if (!name) throw new Error('모임 이름을 입력해 주세요.');
-  if (draftMembers.length < 2) throw new Error('친구를 한 명 이상 추가해 주세요.');
+  if (!group.ownerMemberId && draftMembers.length < 2) throw new Error('친구를 한 명 이상 추가해 주세요.');
 
-  const owner = group.members[0];
-  if (!owner || draftMembers[0]?.id !== owner.id || draftMembers[0]?.name !== owner.name) {
+  const owner = group.ownerMemberId ? group.members.find(({ id }) => id === group.ownerMemberId) : group.members[0];
+  if (!owner || draftMembers.find(({ id }) => id === owner.id)?.name !== owner.name) {
     throw new Error('모임을 만든 사람은 변경할 수 없어요.');
   }
 
   const originalIds = new Set(group.members.map((member) => member.id));
   const nextIds = new Set<string>();
-  const normalizedNames = new Set<string>();
+  const normalizedNames = new Map<string, boolean>();
   const retainedIds: string[] = [];
   let hasNewMember = false;
   const members = draftMembers.map((member) => {
@@ -65,16 +65,20 @@ export function applyGroupEdits(group: Group, draftName: string, draftMembers: M
     if (!member.id.trim() || nextIds.has(member.id)) throw new Error('멤버 정보가 중복되었어요. 다시 시도해 주세요.');
     if (!memberName) throw new Error('멤버 이름을 입력해 주세요.');
     const normalizedName = memberName.toLocaleLowerCase();
-    if (normalizedNames.has(normalizedName)) throw new Error('같은 닉네임은 모임에 두 번 추가할 수 없어요.');
+    const preservedName = Boolean(group.ownerMemberId && group.members.some(({ id, name }) =>
+      id === member.id && name.trim() === memberName));
+    if (normalizedNames.has(normalizedName) && (!preservedName || !normalizedNames.get(normalizedName))) {
+      throw new Error('같은 닉네임은 모임에 두 번 추가할 수 없어요.');
+    }
     nextIds.add(member.id);
-    normalizedNames.add(normalizedName);
+    normalizedNames.set(normalizedName, preservedName);
     if (originalIds.has(member.id)) {
       if (hasNewMember) throw new Error('기존 멤버의 순서는 변경할 수 없어요.');
       retainedIds.push(member.id);
     } else {
       hasNewMember = true;
     }
-    return { ...member, name: memberName };
+    return { ...member, name: preservedName ? member.name : memberName };
   });
 
   const expectedOrder = group.members.filter((member) => nextIds.has(member.id)).map((member) => member.id);

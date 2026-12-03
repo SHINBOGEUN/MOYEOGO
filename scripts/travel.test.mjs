@@ -144,6 +144,13 @@ test('signed decimals are accepted only without a hemisphere reference', () => {
   assert.equal(coordinatesFromExif({ GPSLatitude: -33.5, GPSLatitudeRef: 'S', GPSLongitude: 70.25, GPSLongitudeRef: 'W' }), undefined);
 });
 
+test('nested GPS rejects signed coordinates paired with hemisphere references', () => {
+  const exif = { '{GPS}': { Latitude: -33.5, LatitudeRef: 'S', Longitude: -70.25, LongitudeRef: 'W' } };
+  assert.equal(coordinatesFromExif(exif), undefined);
+  assert.equal(coordinatesFromExif(exif, 'ios'), undefined);
+  assert.equal(coordinatesFromExif(exif, 'android'), undefined);
+});
+
 test('Android picker keeps signed numeric GPS values when their hemisphere references agree', () => {
   const exif = { GPSLatitude: -33.5, GPSLatitudeRef: 'S', GPSLongitude: -70.25, GPSLongitudeRef: 'W' };
   assert.deepEqual(coordinatesFromExif(exif, 'android'), { latitude: -33.5, longitude: -70.25 });

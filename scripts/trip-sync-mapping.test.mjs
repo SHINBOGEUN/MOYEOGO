@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
+import test from 'node:test';
 import { mergeRemoteTripSyncSnapshot, preserveTripSyncEntities } from '../src/domain/tripSyncMapping.ts';
-import { preserveLocalGroupPhotoUris } from '../src/data/localGroupPhotos.ts';
+import { preserveLocalGroupPhotoUris, submitTripPhotoBatch } from '../src/data/localGroupPhotos.ts';
 
 const baseTrip = {
   id: 'trip-1', name: 'Trip', destination: '', detailAddress: '', dateRange: '', treasurerId: 'm1',
@@ -43,3 +44,35 @@ const restored = preserveTripSyncEntities(withUris, localGroup)[0].trips[0];
 assert.equal(restored.expenses[0].title, 'new');
 assert.equal(restored.photos[0].uri, 'file:///document/local.jpg');
 assert.equal(restored.coverPhotoId, undefined);
+
+test('group and trip refreshes never revive a removed shared photo or its cover', () => {
+  const local = [{ id: 'g', name: 'G', members: [], trips: [baseTrip] }];
+  const empty = [{ id: 'g', name: 'G', members: [], trips: [{ ...baseTrip, photos: [], coverPhotoId: undefined }] }];
+  const partial = preserveLocalGroupPhotoUris(empty, local)[0].trips[0];
+  assert.deepEqual(partial.photos.map((photo) => photo.id), ['local-photo']);
+  assert.equal(partial.coverPhotoId, undefined);
+
+  const stale = [{ ...empty[0], trips: [baseTrip] }];
+  const afterDeletion = [{ ...local[0], trips: [mergeRemoteTripSyncSnapshot(baseTrip, snapshot)] }];
+  const canonical = preserveTripSyncEntities(preserveLocalGroupPhotoUris(stale, afterDeletion), afterDeletion)[0].trips[0];
+  assert.deepEqual(canonical.photos.map((photo) => photo.id), ['local-photo']);
+  assert.equal(canonical.coverPhotoId, undefined);
+});
+
+test('an older download cannot supply the URI for a different shared version', () => {
+  const shared = baseTrip.photos[0];
+  const refreshed = mergeRemoteTripSyncSnapshot(baseTrip, { ...snapshot, photos: [{ ...shared, version: 2 }] });
+  assert.equal(refreshed.photos[0].uri, '');
+  assert.equal(refreshed.photos[1].uri, baseTrip.photos[1].uri);
+});
+
+test('sharing a batch continues after a failed file and reports the exact partial result', async () => {
+  const attempted = [];
+  const denied = new Error('upload denied');
+  const result = await submitTripPhotoBatch(['one', 'two', 'three'], async (id) => {
+    attempted.push(id);
+    if (id === 'two') throw denied;
+  });
+  assert.deepEqual(attempted, ['one', 'two', 'three']);
+  assert.deepEqual(result, { shared: 2, failures: [denied] });
+});

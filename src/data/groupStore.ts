@@ -1,8 +1,11 @@
 import Storage from 'expo-sqlite/kv-store';
 import type { Expense, Member } from '../domain/settlement';
 import type { Group, Trip, TripPhoto } from '../domain/models';
+import type { LocalMigrationJob } from '../domain/localDataMigration';
 
 const LEGACY_STORAGE_KEY = 'moyeogo:groups:snapshot:v1';
+const LEGACY_BACKUP_KEY = `${LEGACY_STORAGE_KEY}:migration-backup`;
+const LEGACY_MIGRATION_KEY = 'moyeogo:groups:local-migration:v1';
 const ACCOUNT_STORAGE_KEY_PREFIX = 'moyeogo:groups:user:';
 const SCHEMA_VERSION = 1;
 
@@ -67,6 +70,7 @@ function isGroup(value: unknown): value is Group {
   return isObject(value)
     && typeof value.id === 'string'
     && typeof value.name === 'string'
+    && (value.ownerMemberId === undefined || typeof value.ownerMemberId === 'string')
     && Array.isArray(value.members)
     && value.members.every(isMember)
     && Array.isArray(value.trips)
@@ -118,6 +122,57 @@ function createGroupStore(storageKey: string): GroupStore {
 
 /** Pre-account data is kept intact and is never implicitly assigned to a newly signed-in user. */
 export const localGroupStore: GroupStore = createGroupStore(LEGACY_STORAGE_KEY);
+
+/** Serialize backup creation with legacy saves and keep the original bytes, even if parsing fails. */
+export async function loadLegacyMigrationSnapshot(): Promise<Group[]> {
+  const read = pendingWrite.catch(() => undefined).then(async () => {
+    const backup = await Storage.getItem(LEGACY_BACKUP_KEY);
+    if (backup !== null) return parseSnapshot(backup);
+    const raw = await Storage.getItem(LEGACY_STORAGE_KEY);
+    if (raw === null) return [];
+    await Storage.setItem(LEGACY_BACKUP_KEY, raw);
+    return parseSnapshot(raw);
+  });
+  pendingWrite = read.then(() => undefined, () => undefined);
+  return read;
+}
+
+export async function loadLocalMigrationJob(): Promise<LocalMigrationJob | null> {
+  const raw = await Storage.getItem(LEGACY_MIGRATION_KEY);
+  if (raw === null) return null;
+  const job: unknown = JSON.parse(raw);
+  if (!isObject(job) || typeof job.userId !== 'string' || typeof job.requestId !== 'string'
+    || !Array.isArray(job.groups) || !isObject(job.photoProgress)
+    || !job.groups.every((group) => isObject(group) && typeof group.id === 'string'
+      && typeof group.name === 'string' && typeof group.ownerMemberId === 'string'
+      && Array.isArray(group.members) && group.members.every(isMember)
+      && Array.isArray(group.trips) && group.trips.every((trip: unknown) => isObject(trip)
+        && Array.isArray(trip.photos) && trip.photos.every((photo: unknown) => isObject(photo) && typeof photo.id === 'string')))
+    || !Object.values(job.photoProgress).every((photo) => isObject(photo)
+      && (photo.status === 'failed' || (photo.status === 'uploaded' && typeof photo.storageKey === 'string')))
+    || typeof job.includePhotos !== 'boolean' || typeof job.includeLocation !== 'boolean'
+    || typeof job.complete !== 'boolean') {
+    throw new Error('기기에 저장된 이전 상태를 읽을 수 없습니다.');
+  }
+  return job as LocalMigrationJob;
+}
+
+/** One explicit owner account claims this device's preserved snapshot. */
+export function saveLocalMigrationJob(job: LocalMigrationJob): Promise<void> {
+  const write = pendingWrite.catch(() => undefined).then(async () => {
+    const previous = await loadLocalMigrationJob();
+    if (previous && (previous.userId !== job.userId || previous.requestId !== job.requestId)) {
+      throw new Error('이 기기 기록에는 이미 시작한 이전 작업이 있습니다.');
+    }
+    if (previous && (previous.includePhotos !== job.includePhotos || previous.includeLocation !== job.includeLocation
+      || JSON.stringify(previous.groups) !== JSON.stringify(job.groups) || (previous.complete && !job.complete))) {
+      throw new Error('이미 시작한 이전의 범위나 완료 상태를 변경할 수 없습니다.');
+    }
+    await Storage.setItem(LEGACY_MIGRATION_KEY, JSON.stringify(job));
+  });
+  pendingWrite = write;
+  return write;
+}
 
 /** Each Supabase user gets a separate local dataset on this device. */
 export function createAccountGroupStore(userId: string): GroupStore {

@@ -3,7 +3,7 @@ import type { Expense } from '../domain/settlement';
 import type { TripPhoto } from '../domain/models';
 
 const PHOTO_BUCKET = 'moyeogo-trip-photos';
-const MAX_PHOTO_BYTES = 20 * 1024 * 1024;
+export const MAX_PHOTO_BYTES = 20 * 1024 * 1024;
 
 export type SyncAction =
   | 'photo.upsert' | 'photo.set_cover' | 'photo.delete'
@@ -103,7 +103,7 @@ function normalizeError(error: unknown, stage: RemoteTripSyncStage = 'sync'): Re
     'photo_change_forbidden', 'photo_delete_forbidden', 'cover_photo_not_registered',
     'cover_photo_must_change_first',
   ];
-  const serverCode = known.find((candidate) => rawMessage.includes(candidate));
+  const serverCode = error instanceof RemoteTripSyncError ? error.code : known.find((candidate) => rawMessage.includes(candidate));
   const code = serverCode ?? ({
     photo_storage_upload: 'photo_storage_upload_failed', photo_upsert: 'photo_upsert_failed',
     photo_set_cover: 'photo_set_cover_failed', photo_download: 'photo_download_failed',
@@ -178,7 +178,7 @@ async function command<T>(
   return { ...(data as Omit<SyncCommandResult<T>, 'commandId'>), commandId };
 }
 
-function createIdempotencyKey(): string {
+export function createIdempotencyKey(): string {
   // UUID v4; crypto.randomUUID is not available in every supported React Native runtime.
   const bytes = Array.from({ length: 16 }, () => Math.floor(Math.random() * 256));
   bytes[6] = (bytes[6] & 0x0f) | 0x40;
@@ -222,7 +222,7 @@ export async function loadRemoteTripSync(
     expenses: snapshot.expenses.map((row: Record<string, any>) => ({
       id: row.id, title: row.title, amount: Number(row.amount),
       payerId: row.payerId, participantIds: row.participantIds,
-      createdByUserId: row.createdByUserId, version: Number(row.version),
+      createdByUserId: row.createdByUserId ?? undefined, version: Number(row.version),
     })),
   };
 }
@@ -328,15 +328,53 @@ export async function completeRemoteSettlementTransfer(
   return data as RemoteSettlementRequest;
 }
 
-/** Upload private object first, register metadata second, then set the cover with coverVersion. */
+/** Publish a new photo. A matching live record resolves an ambiguous retry without rewriting it. */
 export async function uploadRemoteTripPhoto(
   client: SupabaseClient,
   groupDbId: string,
   tripId: string,
   photo: RemotePhotoInput & { bytes: Uint8Array },
-  expectedPhotoVersion: number | null = null,
-  idempotencyKey?: string,
-): Promise<SyncCommandResult<RemotePhoto>> {
+  isCurrent = () => true,
+  beforeRegister?: () => Promise<void>,
+): Promise<{ entity: RemotePhoto; groupRevision: number }> {
+  const storageKey = `${groupDbId}/${tripId}/${photo.id}`;
+  try {
+    await uploadRemoteTripPhotoObject(client, groupDbId, tripId, photo, true);
+    if (!isCurrent()) throw new Error('photo_session_changed');
+    await beforeRegister?.();
+    if (!isCurrent()) throw new Error('photo_session_changed');
+    const result = await command<RemotePhoto>(client, {
+      groupDbId, tripId, action: 'photo.upsert', entityId: photo.id, expectedVersion: null,
+      payload: {
+        storageKey, mimeType: photo.mimeType, sizeBytes: photo.sizeBytes, width: photo.width, height: photo.height,
+        latitude: photo.latitude, longitude: photo.longitude, addedAt: photo.addedAt,
+      },
+    });
+    if (!result.entity) throw normalizeError(null, 'photo_upsert');
+    const { width, height, latitude, longitude } = result.entity;
+    return { entity: { ...result.entity, width: width ?? undefined, height: height ?? undefined,
+      latitude: latitude ?? undefined, longitude: longitude ?? undefined }, groupRevision: result.groupRevision };
+  } catch (error) {
+    if (!isCurrent()) throw error;
+    const snapshot = await loadRemoteTripSync(client, groupDbId, tripId).catch(() => undefined);
+    const registered = snapshot?.photos.find((item) => item.id === photo.id && item.storageKey === storageKey &&
+      item.mimeType === photo.mimeType && item.sizeBytes === photo.sizeBytes && item.width === photo.width &&
+      item.height === photo.height && item.latitude === photo.latitude && item.longitude === photo.longitude &&
+      Date.parse(item.addedAt) === Date.parse(photo.addedAt));
+    if (snapshot && registered) return { entity: registered, groupRevision: snapshot.groupRevision };
+    // Keep the private object for retry. A missing snapshot or record cannot prove that a pending command failed.
+    throw error;
+  }
+}
+
+/** Uploads the private object. Migration uses insert-only uploads before publishing the group. */
+export async function uploadRemoteTripPhotoObject(
+  client: SupabaseClient,
+  groupDbId: string,
+  tripId: string,
+  photo: { id: string; mimeType: string; sizeBytes: number; bytes: Uint8Array },
+  upsert: boolean,
+): Promise<string> {
   assertId(tripId, 'trip ID');
   assertId(photo.id, 'photo ID');
   if (photo.sizeBytes !== photo.bytes.byteLength || photo.sizeBytes > MAX_PHOTO_BYTES || photo.sizeBytes < 1) {
@@ -346,20 +384,13 @@ export async function uploadRemoteTripPhoto(
   let uploadError: unknown;
   try {
     ({ error: uploadError } = await client.storage.from(PHOTO_BUCKET).upload(storageKey, photo.bytes, {
-      contentType: photo.mimeType, upsert: true,
+      contentType: photo.mimeType, upsert,
     }));
   } catch (error) {
     throw normalizeError(error, 'photo_storage_upload');
   }
   if (uploadError) throw normalizeError(uploadError, 'photo_storage_upload');
-  return command<RemotePhoto>(client, {
-    groupDbId, tripId, action: 'photo.upsert', entityId: photo.id, expectedVersion: expectedPhotoVersion,
-    idempotencyKey,
-    payload: {
-      storageKey, mimeType: photo.mimeType, sizeBytes: photo.sizeBytes, width: photo.width, height: photo.height,
-      latitude: photo.latitude, longitude: photo.longitude, addedAt: photo.addedAt,
-    },
-  });
+  return storageKey;
 }
 
 export async function setRemoteTripCover(
@@ -376,36 +407,74 @@ export async function setRemoteTripCover(
 
 export async function deleteRemoteTripPhoto(
   client: SupabaseClient, groupDbId: string, tripId: string, photoId: string, expectedVersion: number, idempotencyKey?: string,
-): Promise<SyncCommandResult<{ coverPhotoId: string | null }> & {
+): Promise<{
+  groupRevision: number; entity: { coverPhotoId: string | null } | null; coverVersion?: number;
   storageObjectDeleted: boolean; storageCleanupError?: RemoteTripSyncError;
 }> {
-  const snapshot = await loadRemoteTripSync(client, groupDbId, tripId);
-  const photo = snapshot.photos.find((item) => item.id === photoId);
-  if (!photo || photo.version !== expectedVersion) {
-    throw new RemoteTripSyncError('sync_version_conflict', 'Photo is missing or has changed.');
-  }
-  let result: SyncCommandResult<{ coverPhotoId: string | null }>;
+  let result: { groupRevision: number; entity: { coverPhotoId: string | null } | null; coverVersion?: number };
+  const storageKey = `${groupDbId}/${tripId}/${photoId}`;
   try {
     result = await command<{ coverPhotoId: string | null }>(client, {
       groupDbId, tripId, action: 'photo.delete', entityId: photoId, expectedVersion, idempotencyKey,
     });
   } catch (error) {
-    if (error instanceof RemoteTripSyncError) throw new RemoteTripSyncError(error.code, error.message, 'photo_remote_delete');
-    throw error;
+    const rejected = error instanceof RemoteTripSyncError && error.remoteState === 'rejected';
+    // A missing live row can mean an earlier delete committed. Require an authorized tombstone.
+    const tombstone = !rejected || error.code === 'sync_version_conflict'
+      ? await loadTripPhotoCleanupKeys(client, groupDbId, tripId, photoId).catch(() => []) : [];
+    const snapshot = tombstone.includes(storageKey)
+      ? await loadRemoteTripSync(client, groupDbId, tripId).catch(() => undefined) : undefined;
+    if (!snapshot) {
+      const normalized = normalizeError(error, 'photo_remote_delete');
+      throw new RemoteTripSyncError(normalized.code, normalized.message, 'photo_remote_delete');
+    }
+    result = { groupRevision: snapshot.groupRevision, entity: { coverPhotoId: snapshot.coverPhotoId ?? null },
+      coverVersion: snapshot.coverVersion };
   }
-  // The row is tombstoned first, so Storage RLS no longer exposes it. A cleanup failure must not
-  // make callers roll back the already-committed metadata deletion.
-  let cleanupError: unknown;
   try {
-    ({ error: cleanupError } = await client.storage.from(PHOTO_BUCKET).remove([photo.storageKey]));
+    await removeTripPhotoObjects(client, groupDbId, tripId, [storageKey]);
+    return { ...result, storageObjectDeleted: true };
   } catch (error) {
-    cleanupError = error;
+    return { ...result, storageObjectDeleted: false, storageCleanupError: normalizeError(error, 'photo_storage_cleanup') };
   }
-  return {
-    ...result,
-    storageObjectDeleted: !cleanupError,
-    ...(cleanupError ? { storageCleanupError: normalizeError(cleanupError, 'photo_storage_cleanup') } : {}),
-  };
+}
+
+export async function cancelRemoteTripPhotoUpload(client: SupabaseClient, groupDbId: string, tripId: string, photoId: string) {
+  const { data, error } = await client.rpc('cancel_group_trip_photo_upload', {
+    requested_group_id: groupDbId, requested_trip_id: tripId, requested_photo_id: photoId,
+  });
+  if (error || (data !== null && (!Number.isSafeInteger(data) || data < 1))) {
+    throw normalizeError(error, 'photo_remote_delete');
+  }
+  return data as number | null;
+}
+
+async function loadTripPhotoCleanupKeys(client: SupabaseClient, groupDbId: string, tripId: string, photoId?: string): Promise<string[]> {
+  const { data, error } = await client.rpc('list_group_trip_photo_cleanup_keys', {
+    requested_group_id: groupDbId, requested_trip_id: tripId, requested_photo_id: photoId ?? null,
+  });
+  if (error || !Array.isArray(data)) throw normalizeError(error, 'photo_storage_cleanup');
+  return data;
+}
+
+async function removeTripPhotoObjects(client: SupabaseClient, groupDbId: string, tripId: string, keys: string[]) {
+  if (keys.length === 0) return;
+  try {
+    const { error } = await client.storage.from(PHOTO_BUCKET).remove(keys);
+    if (error) throw error;
+    // Storage can return an empty successful response when RLS filters out the requested key.
+    const remaining = await loadTripPhotoCleanupKeys(client, groupDbId, tripId);
+    if (keys.some((key) => remaining.includes(key))) throw normalizeError(null, 'photo_storage_cleanup');
+  } catch (error) {
+    throw normalizeError(error, 'photo_storage_cleanup');
+  }
+}
+
+export async function retryTripPhotoCleanup(client: SupabaseClient, groupDbId: string, tripId: string) {
+  const keys = await loadTripPhotoCleanupKeys(client, groupDbId, tripId);
+  for (let index = 0; index < keys.length; index += 100) {
+    await removeTripPhotoObjects(client, groupDbId, tripId, keys.slice(index, index + 100));
+  }
 }
 
 /** Download bytes through authenticated Storage RLS; callers may cache them only in app-private storage. */
@@ -413,7 +482,7 @@ export async function downloadRemoteTripPhoto(client: SupabaseClient, storageKey
   let data: Blob | null;
   let error: unknown;
   try {
-    ({ data, error } = await client.storage.from(PHOTO_BUCKET).download(storageKey));
+    ({ data, error } = await client.storage.from(PHOTO_BUCKET).download(storageKey, {}, { cache: 'no-store' }));
   } catch (caught) {
     throw normalizeError(caught, 'photo_download');
   }
@@ -439,11 +508,12 @@ export function subscribeRemoteTripSync(
 ): () => void {
   let closed = false;
   let loading = false;
+  let refreshQueued = false;
   let queuedEvent: RemoteSyncEvent | undefined;
   let lastRevision = -1;
   const refresh = async (event?: RemoteSyncEvent) => {
     if (closed) return;
-    if (loading) { queuedEvent = event; return; }
+    if (loading) { refreshQueued = true; queuedEvent = event ?? queuedEvent; return; }
     loading = true;
     try {
       const snapshot = await loadRemoteTripSync(client, groupDbId, tripId);
@@ -455,8 +525,9 @@ export function subscribeRemoteTripSync(
       if (!closed) onError?.(error instanceof Error ? error : new Error(String(error)));
     } finally {
       loading = false;
-      if (queuedEvent && !closed) {
+      if (refreshQueued && !closed) {
         const nextEvent = queuedEvent;
+        refreshQueued = false;
         queuedEvent = undefined;
         void refresh(nextEvent);
       }

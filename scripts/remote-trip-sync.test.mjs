@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   deleteRemoteTripPhoto, downloadRemoteTripPhoto, loadRemoteTripSync,
-  RemoteTripSyncError, uploadRemoteTripPhoto,
+  RemoteTripSyncError, retryTripPhotoCleanup, uploadRemoteTripPhoto,
 } from '../src/data/remoteTripSync.ts';
 
 const serverSnapshot = {
@@ -46,7 +46,7 @@ test('deleting the current cover returns the server cover revision for the next 
   const client = {
     rpc: async (name, args) => {
       calls.push([name, args]);
-      if (name === 'load_group_trip_sync_snapshot') return { data: serverSnapshot, error: null };
+      if (name === 'list_group_trip_photo_cleanup_keys') return { data: [], error: null };
       return { data: {
         eventId: 'event', groupId: 'group-uuid', tripId: 'trip', groupRevision: 8,
         entity: { coverPhotoId: null }, entityVersion: 5, coverVersion: 4, deleted: true,
@@ -57,9 +57,10 @@ test('deleting the current cover returns the server cover revision for the next 
 
   const result = await deleteRemoteTripPhoto(client, 'group-uuid', 'trip', 'cover-photo', 4, 'retry-key');
 
-  assert.equal(calls[0][0], 'load_group_trip_sync_snapshot');
-  assert.equal(calls[1][0], 'apply_group_trip_sync_change');
-  assert.equal(calls[1][1].requested_action, 'photo.delete');
+  assert.equal(calls[0][0], 'apply_group_trip_sync_change');
+  assert.equal(calls[0][1].requested_action, 'photo.delete');
+  assert.equal(calls[0][1].idempotency_key, 'retry-key');
+  assert.equal(calls[1][0], 'list_group_trip_photo_cleanup_keys');
   assert.equal(result.entity.coverPhotoId, null);
   assert.equal(result.coverVersion, 4);
   assert.equal(result.storageObjectDeleted, true);
@@ -119,14 +120,16 @@ test('cover and download failures expose distinct safe stages', async () => {
 });
 
 test('photo tombstone and Storage cleanup failures remain separately observable', async () => {
+  let storageCalls = 0;
   const client = {
     rpc: async (name) => name === 'load_group_trip_sync_snapshot'
       ? { data: serverSnapshot, error: null }
       : { data: null, error: { message: 'photo_delete_forbidden /private/path' } },
-    storage: { from: () => ({ remove: async () => ({ error: null }) }) },
+    storage: { from: () => ({ remove: async () => { storageCalls++; return { error: null }; } }) },
   };
   await assert.rejects(deleteRemoteTripPhoto(client, 'group', 'trip', 'cover-photo', 4), (error) =>
     error.stage === 'photo_remote_delete' && error.code === 'photo_delete_forbidden' && !error.message.includes('/private/path'));
+  assert.equal(storageCalls, 0);
 
   const cleanupClient = {
     rpc: async (name) => name === 'load_group_trip_sync_snapshot'
@@ -140,4 +143,65 @@ test('photo tombstone and Storage cleanup failures remain separately observable'
   assert.equal(result.storageCleanupError.code, 'photo_storage_cleanup_failed');
   assert.equal(result.storageCleanupError.message.includes('/private/path'), false);
   assert.equal(result.storageCleanupError.message.includes('access-token'), false);
+});
+
+test('lost metadata response recovers the published record without removing bytes', async () => {
+  const calls = [];
+  const { id, storageKey, mimeType, sizeBytes, height, longitude, addedAt } = serverSnapshot.photos[0];
+  const client = {
+    rpc: async (name) => {
+      calls.push(name);
+      if (name === 'apply_group_trip_sync_change') throw new Error('connection lost');
+      return { data: serverSnapshot, error: null };
+    },
+    storage: { from: () => ({ upload: async () => ({ error: null }), remove: async () => assert.fail('removed live bytes') }) },
+  };
+  const result = await uploadRemoteTripPhoto(client, 'group', 'trip', {
+    id, storageKey, mimeType, sizeBytes, height, longitude, addedAt, bytes: new Uint8Array(sizeBytes),
+  });
+  assert.equal(result.entity.version, 4);
+  assert.deepEqual(calls, ['apply_group_trip_sync_change', 'load_group_trip_sync_snapshot']);
+});
+
+test('an account switch before the Storage response skips metadata registration', async () => {
+  let active = true;
+  const client = {
+    rpc: async () => assert.fail('RPC sent after session change'),
+    storage: { from: () => ({ upload: async () => { active = false; return { error: null }; } }) },
+  };
+  await assert.rejects(uploadRemoteTripPhoto(client, 'group', 'trip', {
+    id: 'photo', storageKey: 'group/trip/photo', mimeType: 'image/jpeg',
+    sizeBytes: 1, addedAt: '2026-12-02', bytes: new Uint8Array(1),
+  }, () => active), /photo_session_changed/);
+});
+
+test('a confirmed tombstone survives a lost delete response and file cleanup can retry independently', async () => {
+  const key = 'group/trip/cover-photo';
+  let objectExists = true;
+  let removes = 0;
+  let commands = 0;
+  const client = {
+    rpc: async (name, args) => {
+      if (name === 'apply_group_trip_sync_change') {
+        commands++;
+        throw new Error('response lost');
+      }
+      if (name === 'list_group_trip_photo_cleanup_keys') {
+        return { data: args.requested_photo_id || objectExists ? [key] : [], error: null };
+      }
+      return { data: { ...serverSnapshot, photos: [], coverPhotoId: null, coverVersion: 4 }, error: null };
+    },
+    storage: { from: () => ({ remove: async (keys) => {
+      assert.deepEqual(keys, [key]);
+      if (++removes > 1) objectExists = false;
+      return { data: [], error: null };
+    } }) },
+  };
+  const result = await deleteRemoteTripPhoto(client, 'group', 'trip', 'cover-photo', 4);
+  assert.equal(result.coverVersion, 4);
+  assert.equal(result.storageObjectDeleted, false);
+  await retryTripPhotoCleanup(client, 'group', 'trip');
+  assert.equal(objectExists, false);
+  assert.equal(commands, 1);
+  assert.equal(removes, 2);
 });

@@ -14,6 +14,7 @@ test('photo.delete locks only live rows and authorizes only live rows before mut
 });
 
 const operations = readFileSync(new URL('../supabase/migrations/202612020003_trip_photo_operations.sql', import.meta.url), 'utf8');
+const historicalExpenses = readFileSync(new URL('../supabase/migrations/202612030001_historical_expense_members.sql', import.meta.url), 'utf8');
 
 test('tombstone reads are limited to the remove API and the active uploader or owner', () => {
   const read = operations.split('create policy moyeogo_trip_photo_objects_read_active')[1].split('create policy')[0];
@@ -34,4 +35,24 @@ test('operator cleanup claims exclude live and reserved files and block competin
   assert.match(operations, /claim_trip_photo_cleanup\(object_key text\)[\s\S]*?pg_advisory_xact_lock[\s\S]*?cleanup_candidates[\s\S]*?insert into moyeogo_photo_private\.cleanup_claims/);
   assert.match(operations, /t\.value - 'photos' - 'coverPhotoId'/);
   assert.doesNotMatch(operations, /delete from storage\.objects/i);
+});
+
+test('지출 저장은 기존 지출에 같은 역할로 저장된 비활성 멤버를 유지합니다', () => {
+  const expenseBranch = historicalExpenses.split("elsif requested_action like 'expense.%' then")[1];
+  assert.match(expenseBranch, /select e\.\* into prior_expense[\s\S]*?e\.expense_client_id=requested_entity_id for update;/);
+  assert.match(expenseBranch, /gm\.client_member_id=payer_value and \(gm\.status='active'\s+or \(requested_action='expense.update' and prior_expense\.deleted_at is null\s+and prior_expense\.payer_member_client_id=payer_value/);
+  assert.match(expenseBranch, /gm\.client_member_id=p\.value and \(gm\.status='active'\s+or \(requested_action='expense.update' and prior_expense\.deleted_at is null\s+and prior_expense\.participant_member_client_ids \? p\.value/);
+  assert.match(expenseBranch, /prior_expense\.participant_member_client_ids @> participants then\s+participants := prior_expense\.participant_member_client_ids/);
+});
+
+test('정산 요청은 저장된 명단 순서로 잔액을 검증하고 활성 멤버 송금 조건을 유지합니다', () => {
+  const request = historicalExpenses.split('create or replace function public.request_group_trip_settlement')[1];
+  const [balances, transferWrites] = request.split('insert into public.group_trip_settlement_requests');
+  assert.match(balances, /m\.user_id=uid and m\.client_member_id=trip->>'treasurerId' and m\.status='active'/);
+  assert.match(balances, /jsonb_array_elements\(g\.client_snapshot #> '\{group,members\}'\) with ordinality/);
+  assert.match(balances, /row_number\(\) over\(partition by e\.expense_client_id order by m\.ordinality\)/);
+  assert.match(balances, /left join saved_members m on m\.client_member_id=p\.member_id/);
+  assert.match(balances, /from saved_members m\s+\), sent as \([\s\S]*?from saved_members m cross join jsonb_array_elements\(requested_transfers\)/);
+  assert.match(transferWrites, /m\.client_member_id=item->>'fromMemberId' and m\.status='active' and m\.user_id is not null/);
+  assert.match(transferWrites, /m\.client_member_id=item->>'toMemberId' and m\.status='active'/);
 });

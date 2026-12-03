@@ -40,7 +40,7 @@ import { getMapPhotoRegion, getTripMapRepresentatives, hasMapCoordinates } from 
 import { TripFallbackCover } from './src/components/TripFallbackCover';
 import { getTripCoverPhoto, getTripFallbackCoverOption } from './src/domain/tripCoverPhoto';
 import { parseTripDateRange, withUpdatedTripDetails, type EditableTripDetails } from './src/domain/tripEditing';
-import { removeTripExpense, replaceTripExpense } from './src/domain/expenseEditing';
+import { getExpenseMemberChoices, removeTripExpense, replaceTripExpense } from './src/domain/expenseEditing';
 import { createExpense } from './src/domain/expenseCreation';
 import { getExpenseCreatorName } from './src/domain/expenseAttribution';
 import { colors } from './src/theme/colors';
@@ -1113,10 +1113,8 @@ export default function App() {
   }, [tripCreation, tripCreationScope]);
   const canEditGroup = selectedGroupDbId === undefined
     ? Boolean(authUser && remoteGroupListUser.current === authUser.id) : Boolean(selectedGroupDbId && isGroupOwner);
-  const availableGroupMembers = group?.members.filter((member) => remoteMemberStatuses[group.id]?.[member.id] !== 'pending') ?? [];
   const editingExpense = screen === 'edit-expense' ? trip?.expenses.find((expense) => expense.id === editingExpenseId) : undefined;
-  const expenseMemberChoices = group?.members.filter((member) => remoteMemberStatuses[group.id]?.[member.id] !== 'pending'
-    || editingExpense?.payerId === member.id || editingExpense?.participantIds.includes(member.id)) ?? [];
+  const expenseMemberChoices = getExpenseMemberChoices(group?.members ?? [], remoteMemberStatuses[group?.id ?? ''], editingExpense);
   const groupActivityKey = group && trip && selectedGroupDbId && authUser?.id
     ? `${group.id}:${selectedGroupDbId}:${trip.id}:${authUser.id}`
     : null;
@@ -3557,11 +3555,11 @@ export default function App() {
       Alert.alert('정산이 완료된 여행이에요.', '지출을 추가하려면 정산 결과에서 다시 열어 주세요.');
       return;
     }
-    const firstMember = group.members[0]?.id ?? '';
+    const choices = getExpenseMemberChoices(group.members, remoteMemberStatuses[group.id]);
     setExpenseTitle('');
     setExpenseAmount('');
-    setPayerId(firstMember);
-    setParticipantIds(availableGroupMembers.map((member) => member.id));
+    setPayerId(choices.payers[0]?.id ?? '');
+    setParticipantIds(choices.participants.map(({ id }) => id));
     setEditingExpenseId(null);
     setScreen('add-expense');
   };
@@ -4853,14 +4851,14 @@ export default function App() {
             </View>
             <Text style={styles.fieldLabel}>결제한 사람</Text>
             <View style={styles.chipWrap}>
-                {expenseMemberChoices.map((member) => (
-                  <ChoiceChip key={member.id} label={member.name} selected={payerId === member.id} onPress={() => { Keyboard.dismiss(); setPayerId(member.id); }} />
+              {expenseMemberChoices.payers.map((member) => (
+                <ChoiceChip key={member.id} label={member.name} selected={payerId === member.id} onPress={() => { Keyboard.dismiss(); setPayerId(member.id); }} />
               ))}
             </View>
             <Text style={styles.fieldLabel}>비용을 나눌 사람</Text>
             <Text style={styles.fieldHint}>선택한 사람끼리 균등 분할해요. 남는 1원은 모임 멤버 순서로 배분합니다.</Text>
             <View style={styles.chipWrap}>
-              {expenseMemberChoices.map((member) => (
+              {expenseMemberChoices.participants.map((member) => (
                 <ChoiceChip
                   key={member.id}
                   label={member.name}
@@ -4904,6 +4902,7 @@ export default function App() {
               </Pressable> : null}
             </View>
             {(() => {
+              // Historical expense references and rounding both use the full saved roster.
               const balances = calculateBalances(group.members, trip.expenses);
               const localTransfers = calculateMinimumTransfers(group.members, balances);
               const serverTransfers = settlementRequest?.transfers ?? null;

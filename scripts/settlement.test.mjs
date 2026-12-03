@@ -5,7 +5,7 @@ import {
   calculateExpenseShares,
   calculateMinimumTransfers,
 } from '../src/domain/settlement.ts';
-import { removeTripExpense, replaceTripExpense } from '../src/domain/expenseEditing.ts';
+import { getExpenseMemberChoices, removeTripExpense, replaceTripExpense } from '../src/domain/expenseEditing.ts';
 import { createExpense } from '../src/domain/expenseCreation.ts';
 import { getExpenseCreatorName } from '../src/domain/expenseAttribution.ts';
 
@@ -65,6 +65,40 @@ test('결제자는 해당 지출의 참여자가 아니어도 된다', () => {
   ]);
 
   assert.deepEqual(balances, { a: -4500, b: -4500, c: 0, d: 9000 });
+});
+
+test('기존 지출은 탈퇴한 결제자와 분담자를 포함하고 저장된 모임 순서에 따라 1원을 배분합니다', () => {
+  const savedMembers = [members[0], members[2], members[1]];
+  const expenses = [
+    { id: 'meal', title: '점심', amount: 1001, payerId: 'a', participantIds: ['b', 'c'] },
+    { id: 'taxi', title: '택시', amount: 501, payerId: 'c', participantIds: ['a'] },
+  ];
+
+  assert.deepEqual(calculateExpenseShares(1001, expenses[0].participantIds, savedMembers), { c: 501, b: 500 });
+  const balances = calculateBalances(savedMembers, expenses);
+  assert.deepEqual(balances, { a: 500, c: 0, b: -500 });
+  assert.deepEqual(calculateMinimumTransfers(savedMembers, balances), [
+    { fromMemberId: 'b', toMemberId: 'a', amount: 500 },
+  ]);
+});
+
+test('지출 수정에서 해당 지출에 저장된 탈퇴 멤버를 원래 역할의 선택지에 남깁니다', () => {
+  const statuses = { a: 'active', b: 'removed', c: 'removed', d: 'removed' };
+  const expense = { id: 'meal', title: '점심', amount: 1001, payerId: 'b', participantIds: ['c', 'a'] };
+  const choices = getExpenseMemberChoices(members, statuses, expense);
+  assert.deepEqual(choices.payers.map(({ id }) => id), ['a', 'b']);
+  assert.deepEqual(choices.participants.map(({ id }) => id), ['a', 'c']);
+
+  const updated = replaceTripExpense({ expenses: [expense] }, { ...expense, title: '저녁' });
+  assert.equal(updated.expenses[0].payerId, 'b');
+  assert.deepEqual(updated.expenses[0].participantIds, ['c', 'a']);
+});
+
+test('새 지출의 기본 분담자는 활성 멤버이고 기기 전용 명단은 저장 순서를 유지합니다', () => {
+  const choices = getExpenseMemberChoices(members, { a: 'removed', b: 'active', c: 'pending', d: 'active' });
+  assert.equal(choices.payers[0].id, 'b');
+  assert.deepEqual(choices.participants.map(({ id }) => id), ['b', 'd']);
+  assert.deepEqual(getExpenseMemberChoices(members).participants, members);
 });
 
 test('같은 최소 송금 횟수에서는 멤버 순서를 따르는 하나의 결과를 고른다', () => {

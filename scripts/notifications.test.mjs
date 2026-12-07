@@ -102,6 +102,7 @@ function pushClientFixture() {
             if (state.loseResponse) return { error: new Error('response lost') };
           } else {
             assert.equal(name, 'unregister_my_push_token');
+            if (state.unregisterError) return { error: state.unregisterError };
             server.delete(args.push_token);
           }
           return { error: null };
@@ -178,6 +179,38 @@ test('등록 RPC 실행 중에 로그아웃하면 서버에 반영된 토큰까�
   await logout;
   assert.equal(server.size, 0);
   assert.equal(storage.size, 0);
+});
+
+test('해제 RPC가 실패하면 오류를 전달하고 저장된 토큰을 재시도에 사용합니다', async () => {
+  const { api, client, storage, server, state, calls } = pushClientFixture();
+  storage.set(pendingKey, JSON.stringify({ userId: 'alice', token: newToken }));
+  server.set(newToken, 'alice');
+  const storedBefore = new Map(storage);
+  const serverBefore = new Map(server);
+  state.unregisterError = new Error('network unavailable');
+
+  await assert.rejects(api.unregisterPushToken(client, 'alice'), state.unregisterError);
+  assert.deepEqual(storage, storedBefore);
+  assert.deepEqual(server, serverBefore);
+
+  state.unregisterError = null;
+  await api.unregisterPushToken(client, 'alice');
+  assert.deepEqual(calls, [
+    ['unregister_my_push_token', oldToken, 'alice'],
+    ['unregister_my_push_token', oldToken, 'alice'],
+    ['unregister_my_push_token', newToken, 'alice'],
+  ]);
+  assert.equal(storage.size, 0);
+  assert.equal(server.size, 0);
+});
+
+test('저장된 토큰이 없으면 인증 세션 조회나 해제 RPC 없이 로그아웃을 계속할 수 있습니다', async () => {
+  const { api, client, storage, calls } = pushClientFixture();
+  storage.clear();
+  client.auth.getSession = async () => assert.fail('저장된 토큰이 없을 때 세션을 조회했습니다');
+
+  await api.unregisterPushToken(client, 'alice');
+  assert.deepEqual(calls, []);
 });
 
 test('기존 기기 토큰 이벤트는 무시하고 바뀐 토큰을 다시 조회하지 않고 사용합니다', async () => {

@@ -81,6 +81,7 @@ async function removeTokens(
     if (!accessToken || !isCurrent()) return;
     const { error } = await client.rpc('unregister_my_push_token', { push_token: token })
       .setHeader('Authorization', `Bearer ${accessToken}`);
+    // Propagate the failure and keep this token until the server confirms removal on retry.
     if (error) throw error;
     if (stored?.token === token) await Storage.removeItem(tokenStorageKey);
     if (pending?.token === token) await Storage.removeItem(pendingTokenStorageKey);

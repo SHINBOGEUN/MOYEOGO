@@ -1622,22 +1622,26 @@ export default function App() {
   };
 
   const signOut = async () => {
-    if (!supabase) return;
-    setAuthBusy(true);
+    if (!supabase || signingOut.current) return;
     signingOut.current = true;
+    setAuthBusy(true);
     try {
-      if (authUser?.id) await unregisterPushToken(supabase, authUser.id);
-    } catch {
+      try {
+        if (authUser?.id) await unregisterPushToken(supabase, authUser.id);
+      } catch {
+        Alert.alert(
+          '로그아웃하지 못했어요',
+          '기기 알림 연결을 해제하지 못해 로그인 상태가 유지됐어요. 인터넷 연결을 확인한 뒤 이 화면에서 로그아웃 버튼을 다시 눌러 주세요.',
+        );
+        return;
+      }
+      const { error } = await supabase.auth.signOut();
+      if (error) setPushRefreshIndex((current) => current + 1);
+      setAuthMessage(error ? error.message : '로그아웃되었습니다.');
+    } finally {
       setAuthBusy(false);
       signingOut.current = false;
-      setAuthMessage('기기 알림 연결을 해제하지 못했어요. 네트워크를 확인한 뒤 다시 로그아웃해 주세요.');
-      return;
     }
-    const { error } = await supabase.auth.signOut();
-    setAuthBusy(false);
-    signingOut.current = false;
-    if (error) setPushRefreshIndex((current) => current + 1);
-    setAuthMessage(error ? error.message : '로그아웃되었습니다.');
   };
 
   const submitProfile = async (nicknameValue = nicknameDraft, notificationValue = notificationsEnabled) => {
@@ -2118,8 +2122,8 @@ export default function App() {
         <Field label="사용할 닉네임" value={nicknameDraft} onChangeText={updateNicknameDraft} placeholder="예: 여행하는모여" autoCapitalize="none" />
         {nicknameMessage ? <Text style={nicknameCheckState === 'available' ? styles.formSuccess : nicknameCheckState === 'checking' ? styles.nicknameCheckPending : styles.nicknameCheckError}>{nicknameMessage}</Text> : null}
         <PrimaryButton title={profileBusy ? '저장 중…' : '닉네임 저장하고 시작하기'} onPress={() => { void submitProfile(); }} />
-        <Pressable style={styles.authModeSwitch} onPress={() => { void signOut(); }} accessibilityRole="button">
-          <Text style={styles.authModeSwitchAction}>로그아웃</Text>
+        <Pressable style={styles.authModeSwitch} onPress={() => { void signOut(); }} disabled={authBusy} accessibilityRole="button">
+          <Text style={styles.authModeSwitchAction}>{authBusy ? '로그아웃 중…' : '로그아웃'}</Text>
         </Pressable>
       </ScrollView>
     </SafeAreaView>
@@ -2499,7 +2503,7 @@ export default function App() {
         <View style={styles.accountCard}>
           <Text style={styles.fieldLabel}>로그인된 계정</Text>
           <Text style={styles.accountEmail}>{authUser.email ?? '이메일 정보 없음'}</Text>
-          <PrimaryButton title={authBusy ? '처리 중…' : '로그아웃'} onPress={() => { void signOut(); }} />
+          <PrimaryButton title={authBusy ? '로그아웃 중…' : '로그아웃'} onPress={() => { void signOut(); }} disabled={authBusy} />
         </View>
       ) : (
         authVerificationPending ? (
@@ -4135,7 +4139,9 @@ export default function App() {
           setNotificationsEnabled(data.profile.notifications_enabled); setSocialState('ready');
         }).catch((error) => { setSocialError(error instanceof Error ? error.message : '프로필을 불러오지 못했어요.'); setSocialState('error'); });
       }} style={styles.primaryButton} accessibilityRole="button"><Text style={styles.primaryButtonText}>다시 시도</Text></Pressable>
-      <Pressable onPress={() => { void signOut(); }} style={styles.authModeSwitch}><Text style={styles.authModeSwitchAction}>로그아웃</Text></Pressable>
+      <Pressable onPress={() => { void signOut(); }} style={styles.authModeSwitch} disabled={authBusy} accessibilityRole="button">
+        <Text style={styles.authModeSwitchAction}>{authBusy ? '로그아웃 중…' : '로그아웃'}</Text>
+      </Pressable>
     </View></SafeAreaView>;
   }
 

@@ -71,7 +71,7 @@ import {
   cancelRemoteTripPhotoUpload, completeRemoteSettlement, createIdempotencyKey, createRemoteExpense, deleteRemoteExpense, deleteRemoteTripPhoto,
   completeRemoteSettlementTransfer, downloadRemoteTripPhoto, loadRemoteSettlementRequest, loadRemoteTripSync,
   MAX_PHOTO_BYTES, RemoteTripSyncError, reopenRemoteSettlement, requestRemoteSettlement, retryTripPhotoCleanup, setRemoteTripCover,
-  subscribeRemoteTripSync, uploadRemoteTripPhoto, updateRemoteExpense,
+  subscribeRemoteSettlementRequest, subscribeRemoteTripSync, uploadRemoteTripPhoto, updateRemoteExpense,
   type RemotePhotoInput, type RemoteSettlementRequest, type RemoteTripSyncSnapshot,
 } from './src/data/remoteTripSync';
 import {
@@ -384,6 +384,10 @@ export default function App() {
   const [settlementRequestBusy, setSettlementRequestBusy] = useState(false);
   const [settlementRequestLoading, setSettlementRequestLoading] = useState(false);
   const [settlementRequestLoadFailed, setSettlementRequestLoadFailed] = useState(false);
+  const settlementRequestSync = useRef<{
+    isCurrent: () => boolean;
+    beginMutation: ReturnType<typeof subscribeRemoteSettlementRequest>['beginMutation'];
+  } | null>(null);
   const tripSyncRevisions = useRef(new Map<string, number>());
   const photoAccountEpoch = useRef(0);
   const photoAccountEpochAtRender = photoAccountEpoch.current;
@@ -988,87 +992,90 @@ export default function App() {
 
   const group = groups.find((item) => item.id === selectedGroupId);
   const trip = group?.trips.find((item) => item.id === selectedTripId);
-  useEffect(() => {
-    const userId = authStatus === 'signed-in' ? authUser?.id : undefined;
-    let active = true;
-    const isCurrent = () => active && activeNotificationUser.current === userId;
-    if (screen !== 'settlement' || !userId || !group || !trip || !supabase || !remoteGroupDbIds[group.id]) {
-      setSettlementRequest(null);
-      setSettlementRequestLoading(false);
-      setSettlementRequestLoadFailed(false);
-      return;
-    }
-    setSettlementRequest(null);
-    setSettlementRequestLoading(true);
-    setSettlementRequestLoadFailed(false);
-    void loadRemoteSettlementRequest(supabase, remoteGroupDbIds[group.id], trip.id)
-      .then((request) => { if (isCurrent()) setSettlementRequest(request); })
-      .catch(() => { if (isCurrent()) setSettlementRequestLoadFailed(true); })
-      .finally(() => { if (isCurrent()) setSettlementRequestLoading(false); });
-    return () => { active = false; };
-  }, [screen, authStatus, authUser?.id, group?.id, group?.members, trip?.id, trip?.settledAt, trip?.expenses, remoteGroupDbIds[group?.id ?? '']]);
 
   const sendSettlementRequest = async (transfers: Array<{ fromMemberId: string; toMemberId: string; amount: number }>) => {
     if (!group || !trip || !supabase || !remoteGroupDbIds[group.id]) return;
+    const sync = settlementRequestSync.current;
+    const finish = sync?.isCurrent() ? sync.beginMutation() : null;
+    if (!sync || !finish) return;
     setSettlementRequestBusy(true);
     try {
       const inputVersion = tripSyncVersions.current.get(`${group.id}:${trip.id}`)?.inputVersion;
       if (inputVersion === undefined) throw new Error('최신 정산 입력 버전을 확인하지 못했습니다. 여행 정보를 새로고침해 주세요.');
       const request = await requestRemoteSettlement(supabase, remoteGroupDbIds[group.id], trip.id, inputVersion, transfers);
+      if (!sync.isCurrent()) return;
       setSettlementRequest(request);
+      setSettlementRequestLoadFailed(false);
       Alert.alert('정산 요청을 보냈어요', '송금해야 하는 멤버가 각 송금을 완료로 확인하면 정산이 완료됩니다.');
     } catch (error) {
+      if (!sync.isCurrent()) return;
       try {
         const [existingRequest, snapshot] = await Promise.all([
           loadRemoteSettlementRequest(supabase, remoteGroupDbIds[group.id], trip.id),
           loadRemoteTripSync(supabase, remoteGroupDbIds[group.id], trip.id),
         ]);
+        if (!sync.isCurrent()) return;
         await applyTripSyncSnapshot(snapshot, group.id, trip.id, remoteGroupDbIds[group.id]);
-        if (authUser?.id) await refreshRemoteGroupData(authUser.id);
+        if (!sync.isCurrent()) return;
+        if (authUser?.id) void refreshRemoteGroupData(authUser.id);
         if (existingRequest) {
           setSettlementRequest(existingRequest);
+          setSettlementRequestLoadFailed(false);
           Alert.alert('기존 정산 요청을 불러왔어요', '이미 진행 중인 정산 요청과 확인 상태를 이어서 표시합니다.');
           return;
         }
       } catch {
         // Preserve the original request error when the authoritative read also fails.
       }
-      Alert.alert('정산 요청 실패', tripSyncFailureMessage(error, '서버에 정산 요청을 저장하지 못했습니다.'));
+      if (sync.isCurrent()) Alert.alert('정산 요청 실패', tripSyncFailureMessage(error, '서버에 정산 요청을 저장하지 못했습니다.'));
     } finally {
-      setSettlementRequestBusy(false);
+      if (sync.isCurrent()) setSettlementRequestBusy(false);
+      finish();
     }
   };
 
   const confirmSettlementTransfer = async (index: number) => {
     if (!group || !trip || !supabase || !remoteGroupDbIds[group.id]) return;
+    const sync = settlementRequestSync.current;
+    const finish = sync?.isCurrent() ? sync.beginMutation() : null;
+    if (!sync || !finish) return;
     setSettlementRequestBusy(true);
     try {
       if (!settlementRequest) throw new Error('진행 중인 정산 요청이 없습니다.');
       const request = await completeRemoteSettlementTransfer(supabase, remoteGroupDbIds[group.id], trip.id, index, settlementRequest.inputVersion);
-      setSettlementRequest(request);
+      if (sync.isCurrent()) {
+        setSettlementRequest(request);
+        setSettlementRequestLoadFailed(false);
+      }
     } catch (error) {
+      if (!sync.isCurrent()) return;
       try {
         const [request, snapshot] = await Promise.all([
           loadRemoteSettlementRequest(supabase, remoteGroupDbIds[group.id], trip.id),
           loadRemoteTripSync(supabase, remoteGroupDbIds[group.id], trip.id),
         ]);
+        if (!sync.isCurrent()) return;
         setSettlementRequest(request);
         setSettlementRequestLoadFailed(false);
         await applyTripSyncSnapshot(snapshot, group.id, trip.id, remoteGroupDbIds[group.id]);
       } catch {
-        setSettlementRequest(null);
-        setSettlementRequestLoadFailed(true);
+        if (sync.isCurrent()) {
+          setSettlementRequest(null);
+          setSettlementRequestLoadFailed(true);
+        }
       }
-      Alert.alert('송금 확인 실패', tripSyncFailureMessage(error, '송금 완료 상태를 저장하지 못했습니다.'));
+      if (sync.isCurrent()) Alert.alert('송금 확인 실패', tripSyncFailureMessage(error, '송금 완료 상태를 저장하지 못했습니다.'));
       return;
     } finally {
-      setSettlementRequestBusy(false);
+      if (sync.isCurrent()) setSettlementRequestBusy(false);
+      finish();
     }
+    if (!sync.isCurrent()) return;
     try {
       const snapshot = await loadRemoteTripSync(supabase, remoteGroupDbIds[group.id], trip.id);
-      await applyTripSyncSnapshot(snapshot, group.id, trip.id, remoteGroupDbIds[group.id]);
+      if (sync.isCurrent()) await applyTripSyncSnapshot(snapshot, group.id, trip.id, remoteGroupDbIds[group.id]);
     } catch {
-      Alert.alert('정산 상태 새로고침 실패', '송금 확인은 서버에 저장됐지만 여행 완료 상태를 새로고침하지 못했습니다. 화면을 다시 열어 최신 상태를 확인해 주세요.');
+      if (sync.isCurrent()) Alert.alert('정산 상태 새로고침 실패', '송금 확인은 서버에 저장됐지만 여행 완료 상태를 새로고침하지 못했습니다. 잠시 후 자동으로 다시 확인합니다.');
     }
   };
   const setTripSyncOutcomeFor = (groupId: string, tripId: string, outcome: typeof tripSyncOutcome, commandId?: string) => {
@@ -1296,6 +1303,69 @@ export default function App() {
       setTripSyncMessage('공유 사진을 이 기기에 내려받지 못했어요. 다시 동기화를 눌러 주세요.');
     }
   };
+
+  useLayoutEffect(() => {
+    const client = supabase;
+    const userId = authStatus === 'signed-in' ? authUser?.id : undefined;
+    const groupId = group?.id;
+    const tripId = trip?.id;
+    const dbId = selectedGroupDbId;
+    const shouldSubscribe = screen === 'settlement' && Boolean(client && userId && groupId && tripId && dbId && isAccountMember);
+    setSettlementRequest(null);
+    setSettlementRequestBusy(false);
+    setSettlementRequestLoading(shouldSubscribe);
+    setSettlementRequestLoadFailed(false);
+    if (!shouldSubscribe || !client || !userId || !groupId || !tripId || !dbId) return;
+
+    let active = true;
+    let foreground = AppState.currentState == null || AppState.currentState === 'active';
+    let checkingTrip = false;
+    const isCurrent = () => active && activeNotificationUser.current === userId && photoAccountEpoch.current === photoAccountEpochAtRender;
+    const canRefresh = () => isCurrent() && foreground;
+    const sync = subscribeRemoteSettlementRequest(client, dbId, tripId, userId, (request) => {
+      setSettlementRequest(request);
+      setSettlementRequestLoading(false);
+      setSettlementRequestLoadFailed(false);
+
+      // The pending-request RPC returns null after the final confirmation. Check
+      // the trip as well so the completed badge can recover from a missed event.
+      const currentTrip = latestPhotoGroups.current.find((item) => item.id === groupId)?.trips.find((item) => item.id === tripId);
+      if (checkingTrip || !currentTrip) return;
+      const tripKey = `${groupId}:${tripId}`;
+      const knownInputVersion = tripSyncVersions.current.get(tripKey)?.inputVersion;
+      const shouldCheckTrip = request
+        ? Boolean(currentTrip.settledAt) || request.inputVersion !== knownInputVersion
+        : !currentTrip.settledAt;
+      if (!shouldCheckTrip) return;
+      checkingTrip = true;
+      void loadRemoteTripSync(client, dbId, tripId)
+        .then((snapshot) => {
+          const revision = tripSyncRevisions.current.get(tripKey) ?? -1;
+          const inputVersion = tripSyncVersions.current.get(tripKey)?.inputVersion ?? -1;
+          if (canRefresh() && (snapshot.groupRevision > revision ||
+            (snapshot.groupRevision === revision && snapshot.inputVersion > inputVersion))) {
+            return applyTripSyncSnapshot(snapshot, groupId, tripId, dbId);
+          }
+        })
+        .catch(() => { /* The next refresh can retry the trip snapshot. */ })
+        .finally(() => { checkingTrip = false; });
+    }, (error) => {
+      if (error instanceof RemoteTripSyncError && error.code === 'trip_not_found_or_forbidden') setSettlementRequest(null);
+      setSettlementRequestLoading(false);
+      setSettlementRequestLoadFailed(true);
+    }, canRefresh);
+    settlementRequestSync.current = { isCurrent, beginMutation: sync.beginMutation };
+    const appState = AppState.addEventListener('change', (state) => {
+      foreground = state === 'active';
+      if (foreground) void sync.refresh();
+    });
+    return () => {
+      active = false;
+      settlementRequestSync.current = null;
+      appState.remove();
+      sync.unsubscribe();
+    };
+  }, [screen, authStatus, authUser?.id, group?.id, trip?.id, selectedGroupDbId, isAccountMember, photoAccountEpochAtRender]);
 
   useEffect(() => {
     const client = supabase;
@@ -3939,7 +4009,6 @@ export default function App() {
                 ? await completeRemoteSettlement(supabase, remoteGroupDbIds[group.id], trip.id,
                     inputVersion!, expectedVersion)
                 : await reopenRemoteSettlement(supabase, remoteGroupDbIds[group.id], trip.id, expectedVersion);
-              if (!completed) setSettlementRequest(null);
               const latestRevision = tripSyncRevisions.current.get(key) ?? -1;
               if (tripSyncOperations.current.get(operationKey) === operationId && result.groupRevision >= latestRevision) {
                 tripSyncRevisions.current.set(key, result.groupRevision);
@@ -5079,7 +5148,8 @@ export default function App() {
                     : '송금을 모두 마친 뒤 정산 완료로 표시해 주세요.'}
                 </Text>
               </View>
-              {!settlementRequestLoading && !settlementRequestLoadFailed && (!settlementRequest || trip.settledAt) ? <Pressable
+              {!settlementRequestLoading && !settlementRequestLoadFailed && !settlementRequestBusy
+                && (!isSharedExpenseGroup || canSyncSelectedTrip()) && (!settlementRequest || trip.settledAt) ? <Pressable
                 onPress={() => updateSettlementStatus(!trip.settledAt)}
                 style={[styles.settlementStatusAction, trip.settledAt && styles.reopenSettlementAction]}
                 accessibilityRole="button"
@@ -5139,7 +5209,7 @@ export default function App() {
                             <Pressable
                               accessibilityRole="button"
                               accessibilityLabel={`${index + 1}번 송금 ${transferState?.completedAt ? '완료' : '미완료'}`}
-                              disabled={!canConfirmTransfer || Boolean(transferState?.completedAt) || settlementRequestBusy}
+                              disabled={!canConfirmTransfer || Boolean(transferState?.completedAt) || settlementRequestBusy || settlementRequestLoadFailed || Boolean(trip.settledAt)}
                               onPress={() => { void confirmSettlementTransfer(index); }}
                               style={[styles.transferConfirm, transferState?.completedAt && styles.transferConfirmed]}
                             >
@@ -5157,7 +5227,7 @@ export default function App() {
                     {settlementRequest.transfers.filter((item) => item.completedAt).length}/{settlementRequest.transfers.length}건의 송금이 확인됐습니다.
                   </Text> : null}
                   {settlementRequestLoading ? <Text style={styles.settlementNote}>서버 정산 요청을 불러오는 중입니다.</Text> : null}
-                  {settlementRequestLoadFailed ? <Text style={styles.settlementNote}>서버 정산 요청을 확인하지 못했습니다. 화면을 다시 열어 재시도해 주세요.</Text> : null}
+                  {settlementRequestLoadFailed ? <Text style={styles.settlementNote}>서버 정산 요청을 확인하지 못했습니다. 잠시 후 자동으로 다시 확인합니다.</Text> : null}
                   {!settlementRequestLoading && !settlementRequestLoadFailed && !settlementRequest && transfers.length > 0 && !trip.settledAt && authUser && currentMemberIdForTrip(group.id, remoteMemberAccounts, authUser.id) === trip.treasurerId ? (
                     <PrimaryButton
                       title={settlementRequestBusy ? '요청 중…' : '송금 요청 보내기'}

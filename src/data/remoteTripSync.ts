@@ -298,6 +298,81 @@ export async function loadRemoteSettlementRequest(
   return { requestId: (data as any).requestId, requestedAt: (data as any).requestedAt, inputVersion: Number((data as any).inputVersion), status: 'pending', transfers };
 }
 
+const SETTLEMENT_REQUEST_POLL_MS = 15000;
+
+export function subscribeRemoteSettlementRequest(
+  client: SupabaseClient, groupDbId: string, tripId: string, userId: string,
+  onRequest: (request: RemoteSettlementRequest | null) => void,
+  onError: (error: unknown) => void,
+  canRefresh: () => boolean,
+) {
+  let closed = false;
+  let reading = false;
+  let queued = false;
+  let mutating = false;
+  let generation = 0;
+
+  const refresh = async () => {
+    if (closed || !canRefresh()) return;
+    if (reading || mutating) { queued = true; return; }
+    reading = true;
+    queued = false;
+    const readGeneration = generation;
+    const isCurrent = () => !closed && canRefresh() && readGeneration === generation;
+    try {
+      const request = await loadRemoteSettlementRequest(client, groupDbId, tripId);
+      if (isCurrent()) onRequest(request);
+    } catch (error) {
+      if (isCurrent()) onError(error);
+    } finally {
+      reading = false;
+      if (queued) void refresh();
+    }
+  };
+
+  const beginMutation = () => {
+    if (closed || mutating || !canRefresh()) return null;
+    mutating = true;
+    generation += 1;
+    return () => {
+      mutating = false;
+      void refresh();
+    };
+  };
+
+  // These published streams are hints. Partial confirmations have no sync event,
+  // and request notifications only reach members who owe a transfer.
+  void refresh();
+  const channel = client.channel(`settlement-request-${groupDbId}-${tripId}-${createIdempotencyKey()}`)
+    .on('postgres_changes', {
+      event: 'INSERT', schema: 'public', table: 'group_sync_events', filter: `group_id=eq.${groupDbId}`,
+    }, ({ new: row }) => {
+      if (row.trip_client_id === tripId && row.entity_type !== 'photo') void refresh();
+    })
+    .on('postgres_changes', {
+      event: 'INSERT', schema: 'public', table: 'group_notifications', filter: `recipient_user_id=eq.${userId}`,
+    }, ({ new: row }) => {
+      if (row.notification_type === 'settlement_requested' && row.group_id === groupDbId && row.trip_client_id === tripId) {
+        void refresh();
+      }
+    })
+    .subscribe((status) => {
+      if (status === 'SUBSCRIBED') void refresh();
+    });
+  const timer = setInterval(() => { void refresh(); }, SETTLEMENT_REQUEST_POLL_MS);
+
+  return {
+    refresh,
+    beginMutation,
+    unsubscribe: () => {
+      if (closed) return;
+      closed = true;
+      clearInterval(timer);
+      void client.removeChannel(channel);
+    },
+  };
+}
+
 export async function requestRemoteSettlement(
   client: SupabaseClient, groupDbId: string, tripId: string,
   inputVersion: number,

@@ -103,8 +103,10 @@ function unwrap<T>(result: { data: T | null; error: { message: string } | null }
 function snapshotWithoutTripPhotos(group: Group): Group {
   return {
     ...group,
+    sharedDbId: undefined,
     trips: group.trips.map((trip) => ({
       ...trip,
+      expenseDrafts: undefined,
       photos: undefined,
       coverPhotoId: undefined,
     })),
@@ -174,7 +176,10 @@ export async function acceptGroupInvitationLink(
 /** Loads groups for which the current account is the owner or an accepted active member. */
 export async function loadRemoteGroups(client: SupabaseClient): Promise<RemoteGroup[]> {
   const result = unwrap(await client.rpc('list_my_group_snapshots')) as RemoteGroup[];
-  return result.map((item) => ({ ...item, group: snapshotWithoutTripPhotos(item.group) }));
+  return result.map((item) => ({
+    ...item,
+    group: { ...snapshotWithoutTripPhotos(item.group), sharedDbId: item.groupDbId },
+  }));
 }
 
 /**

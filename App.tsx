@@ -26,7 +26,7 @@ import {
   type Expense,
   type Member,
 } from './src/domain/settlement';
-import type { Group, Trip, TripPhoto } from './src/domain/models';
+import type { Group, Trip, TripExpenseDraft, TripPhoto } from './src/domain/models';
 import { createAccountGroupStore, loadLegacyMigrationSnapshot, loadLocalMigrationJob } from './src/data/groupStore';
 import { createLocalMigrationJob, runLocalMigration } from './src/data/localDataMigration';
 import { localMigrationPhotos, migrationPhotoMimeType, prepareMigrationPhotoBytes, previewLocalMigration, type LocalMigrationJob, type OwnerChoice } from './src/domain/localDataMigration';
@@ -68,13 +68,16 @@ import { isSameSharedPhoto, isTripPhotoDraft, preserveLocalGroupPhotoUris, submi
 import { getGroupActivityRpcDiagnostic, listGroupActivity, type GroupActivityEvent } from './src/data/remoteGroupActivity';
 import { appendGroupActivityPage } from './src/domain/groupActivityPagination';
 import {
-  cancelRemoteTripPhotoUpload, completeRemoteSettlement, createRemoteExpense, deleteRemoteExpense, deleteRemoteTripPhoto,
+  cancelRemoteTripPhotoUpload, completeRemoteSettlement, createIdempotencyKey, createRemoteExpense, deleteRemoteExpense, deleteRemoteTripPhoto,
   completeRemoteSettlementTransfer, downloadRemoteTripPhoto, loadRemoteSettlementRequest, loadRemoteTripSync,
   MAX_PHOTO_BYTES, RemoteTripSyncError, reopenRemoteSettlement, requestRemoteSettlement, retryTripPhotoCleanup, setRemoteTripCover,
   subscribeRemoteTripSync, uploadRemoteTripPhoto, updateRemoteExpense,
   type RemotePhotoInput, type RemoteSettlementRequest, type RemoteTripSyncSnapshot,
 } from './src/data/remoteTripSync';
-import { mergeRemoteTripSyncSnapshot, mergeTripExpenses, preserveTripSyncEntities } from './src/domain/tripSyncMapping';
+import {
+  isKnownSharedGroup, mergeRemoteTripSyncSnapshot, mergeTripExpenses, preserveTripSyncEntities,
+  separateCachedSharedGroupExpenses, setTripExpenseDraft,
+} from './src/domain/tripSyncMapping';
 import { tripSyncFailureMessage } from './src/domain/tripSyncMessage';
 import {
   rollbackExpenseOperation, rollbackSettlementOperation,
@@ -314,6 +317,9 @@ export default function App() {
   const [payerId, setPayerId] = useState('');
   const [participantIds, setParticipantIds] = useState<string[]>([]);
   const [editingExpenseId, setEditingExpenseId] = useState<string | null>(null);
+  const [editingExpenseDraftId, setEditingExpenseDraftId] = useState<string | null>(null);
+  const [expenseDraftBusy, setExpenseDraftBusy] = useState(false);
+  const expenseDraftAction = useRef<symbol | null>(null);
   const [authUser, setAuthUser] = useState<User | null>(null);
   const [authStatus, setAuthStatus] = useState<'checking' | 'unconfigured' | 'signed-out' | 'signed-in'>('checking');
   const [authMode, setAuthMode] = useState<'sign-in' | 'sign-up'>('sign-in');
@@ -566,9 +572,7 @@ export default function App() {
         return mergeRemoteGroupSnapshot(
           withSyncedTripEntities.filter((item) => !deletedIds.has(item.id)),
           current,
-          new Set([...Object.keys(remoteGroupDbIds), ...current.filter((item) =>
-            item.trips.some((candidate) => candidate.syncRevision !== undefined || candidate.photos?.some((photo) => photo.storageKey)))
-            .map((item) => item.id)]),
+          new Set([...Object.keys(remoteGroupDbIds), ...current.filter(isKnownSharedGroup).map((item) => item.id)]),
         ).filter((item) => !deletedIds.has(item.id));
       });
     } else {
@@ -846,6 +850,9 @@ export default function App() {
     let active = true;
 
     setGroups([]);
+    expenseDraftAction.current = null;
+    setExpenseDraftBusy(false);
+    setEditingExpenseDraftId(null);
     setRemoteMemberStatuses({});
     setRemoteMemberAccounts({});
     setRemoteGroupDbIds({});
@@ -867,7 +874,7 @@ export default function App() {
         const deletedIds = new Set(savedDeletedGroupIds);
         const legacyCache = new Directory(Paths.cache, 'moyeogo-trip-photos').uri;
         const accountCache = new Directory(Paths.cache, 'moyeogo-trip-photos', 'accounts', userId).uri;
-        setGroups(savedGroups.filter((item) => !deletedIds.has(item.id)).map((item) => ({
+        setGroups(savedGroups.filter((item) => !deletedIds.has(item.id)).map(separateCachedSharedGroupExpenses).map((item) => ({
           ...item,
           trips: item.trips.map((candidate) => ({
             ...candidate,
@@ -1077,13 +1084,16 @@ export default function App() {
     setTripSyncLoadingTripKey(`${groupId}:${tripId}`);
     setTripSyncLoading(loading);
   };
-  const persistTripCommandSnapshot = async (nextGroups: Group[]) => {
+  const persistTripCommandSnapshot = async (update: (current: Group[]) => Group[]) => {
     const userId = authStatus === 'signed-in' ? authUser?.id : undefined;
     if (!userId || storageState !== 'ready' || storageUserId !== userId) {
       throw new Error('Local trip data is not ready to save.');
     }
-    await createAccountGroupStore(userId).saveAll(nextGroups);
-    setGroups(nextGroups);
+    await createAccountGroupStore(userId).saveAll(update(latestPhotoGroups.current));
+    if (activeNotificationUser.current !== userId || photoAccountEpoch.current !== photoAccountEpochAtRender) {
+      throw new Error('The signed-in account changed while saving trip data.');
+    }
+    setGroups(update);
   };
   useEffect(() => {
     setTripSyncMessage('');
@@ -1105,6 +1115,7 @@ export default function App() {
   const editableMembers = editMembers.filter(({ id }) => id !== ownerMemberId);
   const isAccountMember = Boolean(currentMemberId && remoteMemberStatuses[group?.id ?? '']?.[currentMemberId] === 'active');
   const selectedGroupDbId = group ? remoteGroupDbIds[group.id] : undefined;
+  const isSharedExpenseGroup = Boolean(group && (selectedGroupDbId !== undefined || isKnownSharedGroup(group)));
   const creationUserId = authStatus === 'signed-in' ? authUser?.id : undefined;
   const groupCreationScope = screen === 'create-group' && creationUserId
     ? JSON.stringify([creationUserId, groupName, ownerNickname, memberNames, memberNames.map((name) =>
@@ -2987,7 +2998,8 @@ export default function App() {
       const remoteIds = new Set(latestGroups.map((item) => item.id));
       const deletedIds = new Set(deletedGroupIds);
       setGroups((current) => [
-        ...latestGroups.filter((item) => !deletedIds.has(item.id)),
+        ...preserveTripSyncEntities(preserveLocalGroupPhotoUris(latestGroups, current), current)
+          .filter((item) => !deletedIds.has(item.id)),
         ...current.filter((item) => !remoteIds.has(item.id) && !deletedIds.has(item.id) && item.id !== groupId),
       ]);
 
@@ -3586,18 +3598,19 @@ export default function App() {
     }
   };
 
-  const startAddExpense = () => {
+  const startAddExpense = (draft?: TripExpenseDraft) => {
     if (!group) return;
     if (trip?.settledAt) {
       Alert.alert('정산이 완료된 여행이에요.', '지출을 추가하려면 정산 결과에서 다시 열어 주세요.');
       return;
     }
     const choices = getExpenseMemberChoices(group.members, remoteMemberStatuses[group.id]);
-    setExpenseTitle('');
-    setExpenseAmount('');
-    setPayerId(choices.payers[0]?.id ?? '');
-    setParticipantIds(choices.participants.map(({ id }) => id));
+    setExpenseTitle(draft?.expense.title ?? '');
+    setExpenseAmount(draft ? String(draft.expense.amount) : '');
+    setPayerId(draft?.expense.payerId ?? choices.payers[0]?.id ?? '');
+    setParticipantIds(draft?.expense.participantIds ?? choices.participants.map(({ id }) => id));
     setEditingExpenseId(null);
+    setEditingExpenseDraftId(draft?.expense.id ?? null);
     setScreen('add-expense');
   };
 
@@ -3607,11 +3620,121 @@ export default function App() {
       return;
     }
     setEditingExpenseId(expense.id);
+    setEditingExpenseDraftId(null);
     setExpenseTitle(expense.title);
     setExpenseAmount(String(expense.amount));
     setPayerId(expense.payerId);
     setParticipantIds([...expense.participantIds]);
     setScreen('edit-expense');
+  };
+
+  const runExpenseDraftAction = async (draft: TripExpenseDraft, actionType: 'save' | 'submit' | 'resend') => {
+    const userId = authUser?.id;
+    if (!group || !trip || !userId || storageUserId !== userId || storageState !== 'ready' || expenseDraftAction.current) return;
+    const { id: groupId } = group;
+    const { id: tripId } = trip;
+    const expenseId = draft.expense.id;
+    const action = Symbol();
+    const isCurrent = () => activeNotificationUser.current === userId && !signingOut.current
+      && photoAccountEpoch.current === photoAccountEpochAtRender && expenseDraftAction.current === action;
+    const updateDraft = async (next?: TripExpenseDraft) => {
+      const currentGroups = latestPhotoGroups.current;
+      const currentTrip = currentGroups.find(({ id }) => id === groupId)?.trips.find(({ id }) => id === tripId);
+      if (!isCurrent() || !currentTrip) throw new Error('이 계정의 여행 정보를 다시 확인해 주세요.');
+      const previous = currentTrip.expenseDrafts?.find(({ expense }) => expense.id === expenseId);
+      const updateTrip = (current: Group[], update: (target: Trip) => Trip) => current.map((item) => item.id !== groupId
+        ? item : { ...item, trips: item.trips.map((target) => target.id !== tripId ? target : update(target)) });
+      const update = (target: Trip) => setTripExpenseDraft(target, expenseId, next);
+      const write = createAccountGroupStore(userId).saveAll(updateTrip(currentGroups, update));
+      setGroups((current) => updateTrip(current, update));
+      try {
+        await write;
+      } catch {
+        if (isCurrent()) setGroups((current) => updateTrip(current, (target) =>
+          target.expenseDrafts?.find(({ expense }) => expense.id === expenseId) === next
+            ? setTripExpenseDraft(target, expenseId, previous) : target));
+        throw new Error('초안을 기기에 저장하지 못했어요. 다시 시도해 주세요.');
+      }
+    };
+
+    expenseDraftAction.current = action;
+    setExpenseDraftBusy(true);
+    try {
+      if (actionType !== 'resend') {
+        await updateDraft(draft);
+        if (!isCurrent()) return;
+        setScreen((current) => current === 'add-expense' ? 'trip' : current);
+      }
+      if (actionType === 'save') return;
+      if (draft.submission && !draft.submission.safeToResend) return;
+      const client = supabase;
+      if (!client) throw new Error('연결을 확인한 뒤 여행에서 초안을 제출해 주세요.');
+      const { data: { user }, error: authError } = await client.auth.getUser();
+      if (!isCurrent()) return;
+      if (authError || user?.id !== userId) throw new Error('로그인과 연결을 확인한 뒤 여행에서 초안을 제출해 주세요.');
+      const refreshed = await refreshRemoteGroupData(userId);
+      if (!isCurrent()) return;
+      const remoteGroup = refreshed.remoteGroups?.find((item) => item.group.id === groupId);
+      const remoteTrip = remoteGroup?.group.trips.find(({ id }) => id === tripId);
+      const dbId = remoteGroup?.groupDbId;
+      if (!remoteGroup || !remoteTrip || !dbId || !photoGroupAccess.current.has(dbId)
+        || ((selectedGroupDbId || group.sharedDbId) && dbId !== (selectedGroupDbId || group.sharedDbId))) {
+        throw new Error('활성 모임 멤버십과 최신 여행 정보를 확인한 뒤 초안을 제출해 주세요.');
+      }
+      const snapshot = await loadRemoteTripSync(client, dbId, tripId);
+      if (!isCurrent() || !photoGroupAccess.current.has(dbId)) return;
+      if (snapshot.groupRevision < (tripSyncRevisions.current.get(`${groupId}:${tripId}`) ?? -1)) {
+        throw new Error('여행 정보가 갱신됐어요. 최신 내용을 확인한 뒤 초안을 제출해 주세요.');
+      }
+      void applyTripSyncSnapshot(snapshot, groupId, tripId, dbId);
+      if (snapshot.expenses.some(({ id }) => id === expenseId) ||
+        (draft.legacy && remoteTrip.expenses.some(({ id }) => id === expenseId))) return;
+      if (!draft.submission) {
+        if (snapshot.settledAt) throw new Error('정산이 완료된 여행이에요. 정산을 다시 연 뒤 초안을 제출해 주세요.');
+        const { payerId, participantIds } = draft.expense;
+        if ([payerId, ...participantIds].some((id) => remoteGroup.memberStatuses[id] !== 'active')) {
+          throw new Error('현재 활성 멤버 중 결제자와 분담자를 다시 선택해 주세요.');
+        }
+      }
+      const submission = draft.submission ?? { commandId: createIdempotencyKey(), safeToResend: true };
+      const submittedDraft = { expense: draft.expense, submission };
+      if (!draft.submission) await updateDraft(submittedDraft);
+      if (!isCurrent() || !photoGroupAccess.current.has(dbId)) return;
+
+      try {
+        await createRemoteExpense(client, dbId, tripId, draft.expense, submission.commandId);
+      } catch (error) {
+        if (!isCurrent()) return;
+        const status = tripSyncCommandStatusFromError(error, true);
+        if (status.remoteState === 'rejected' && !draft.submission) {
+          await updateDraft(draft);
+        } else if (status.remoteState === 'unknown' && !status.safeToResend) {
+          await updateDraft({ ...submittedDraft, submission: { ...submission, safeToResend: false } });
+        }
+        const latest = await loadRemoteTripSync(client, dbId, tripId).catch(() => undefined);
+        if (!isCurrent()) return;
+        if (latest) void applyTripSyncSnapshot(latest, groupId, tripId, dbId);
+        if (!latest?.expenses.some(({ id }) => id === expenseId)) {
+          Alert.alert('지출 반영을 확인하지 못했어요', tripSyncFailureMessage(error, '연결 후 다시 동기화해 주세요.'));
+        }
+        return;
+      }
+      // Read the current record even after a successful replay. The original
+      // command result may describe an expense that was edited or deleted later.
+      const latest = await loadRemoteTripSync(client, dbId, tripId);
+      if (!isCurrent()) return;
+      if (!latest.expenses.some(({ id }) => id === expenseId)) await updateDraft();
+      if (isCurrent()) void applyTripSyncSnapshot(latest, groupId, tripId, dbId);
+    } catch (error) {
+      if (isCurrent()) Alert.alert(actionType === 'save' ? '초안을 저장하지 못했어요' : '지출을 제출하지 못했어요',
+        error instanceof RemoteTripSyncError ? tripSyncFailureMessage(error, '연결 후 다시 동기화해 주세요.')
+          : error instanceof Error ? error.message : '다시 시도해 주세요.');
+    } finally {
+      if (expenseDraftAction.current === action) {
+        expenseDraftAction.current = null;
+        setExpenseDraftBusy(false);
+      }
+    }
   };
 
   const saveExpense = async () => {
@@ -3634,7 +3757,7 @@ export default function App() {
       return;
     }
     const expenseDetails = {
-      id: screen === 'edit-expense' ? editingExpenseId! : makeId(),
+      id: screen === 'edit-expense' ? editingExpenseId! : editingExpenseDraftId ?? (isSharedExpenseGroup ? createIdempotencyKey() : makeId()),
       title: expenseTitle.trim(),
       amount,
       payerId,
@@ -3647,6 +3770,14 @@ export default function App() {
         version: trip.expenses.find((item) => item.id === editingExpenseId)?.version,
       }
       : createExpense(expenseDetails, authUser?.id);
+    if (screen === 'add-expense' && (isSharedExpenseGroup || editingExpenseDraftId)) {
+      const existingDraft = trip.expenseDrafts?.find((item) => item.expense.id === editingExpenseDraftId);
+      if (editingExpenseDraftId && (!existingDraft || existingDraft.submission)) {
+        return Alert.alert('초안 상태가 바뀌었어요', '여행 화면에서 지출을 다시 확인해 주세요.');
+      }
+      await runExpenseDraftAction({ ...existingDraft, expense }, existingDraft ? 'submit' : 'save');
+      return;
+    }
     const nextGroups = groups.map((item) => item.id !== group.id ? item : {
       ...item,
       trips: item.trips.map((existingTrip) => existingTrip.id !== trip.id ? existingTrip : {
@@ -3655,28 +3786,23 @@ export default function App() {
           : { ...existingTrip, expenses: [expense, ...existingTrip.expenses] }),
       }),
     });
-    setScreen('trip');
-    if (!canSyncSelectedTrip() || !supabase) {
+    if (!isSharedExpenseGroup) {
       setGroups(nextGroups);
+      setScreen('trip');
       return;
+    }
+    if (!canSyncSelectedTrip() || !supabase || expense.version === undefined) {
+      return Alert.alert('지출을 수정하지 못했어요', '연결과 최신 여행 정보를 확인한 뒤 다시 시도해 주세요.');
     }
     const tripKey = `${group.id}:${trip.id}`;
     const operationKey = `${tripKey}:expense:${expense.id}`;
     const operationId = startTripSyncOperation(operationKey);
     const statusGeneration = tripSyncStatusGenerations.current.begin(tripKey);
-    const revisionAtStart = tripSyncRevisions.current.get(tripKey) ?? -1;
-    const previousExpense = trip.expenses.find((item) => item.id === expense.id);
-    let localSaved = false;
+    const dbId = remoteGroupDbIds[group.id];
+    const userId = authUser?.id;
     try {
-      await persistTripCommandSnapshot(nextGroups);
-      localSaved = true;
-      const saved = screen === 'edit-expense'
-        ? await (async () => {
-          const version = trip.expenses.find((item) => item.id === expense.id)?.version;
-          if (version === undefined) throw new Error('이 지출은 공유 서버에 등록된 기록이 아니에요.');
-          return updateRemoteExpense(supabase!, remoteGroupDbIds[group.id], trip.id, expense, version);
-        })()
-        : await createRemoteExpense(supabase, remoteGroupDbIds[group.id], trip.id, expense);
+      const saved = await updateRemoteExpense(supabase, dbId, trip.id, expense, expense.version);
+      if (activeNotificationUser.current !== userId || photoAccountEpoch.current !== photoAccountEpochAtRender) return;
       const latestRevision = tripSyncRevisions.current.get(tripKey) ?? -1;
       const savedExpense = saved.entity;
       if (savedExpense && tripSyncOperations.current.get(operationKey) === operationId && saved.groupRevision >= latestRevision) {
@@ -3695,14 +3821,16 @@ export default function App() {
         setTripSyncMessage('');
         setTripSyncOutcomeFor(group.id, trip.id, 'applied', saved.commandId);
       }
+      setScreen((current) => current === 'edit-expense' ? 'trip' : current);
     } catch (error) {
-      if (localSaved) await recoverFailedTripSyncEntity({ kind: 'expense', groupId: group.id, tripId: trip.id, dbId: remoteGroupDbIds[group.id], expenseId: expense.id, previous: previousExpense, optimistic: expense, operationKey, operationId, revisionAtStart });
-      const ownsSyncStatus = tripSyncOperations.current.get(operationKey) === operationId;
+      if (activeNotificationUser.current !== userId || photoAccountEpoch.current !== photoAccountEpochAtRender) return;
+      const snapshot = await loadRemoteTripSync(supabase, dbId, trip.id).catch(() => undefined);
+      if (snapshot) void applyTripSyncSnapshot(snapshot, group.id, trip.id, dbId);
+      if (activeNotificationUser.current === userId && photoAccountEpoch.current === photoAccountEpochAtRender) {
+        Alert.alert('지출 수정 반영을 확인하지 못했어요', tripSyncFailureMessage(error, '다시 동기화해 최신 지출을 확인해 주세요.'));
+      }
+    } finally {
       finishTripSyncOperation(operationKey, operationId);
-      const status = tripSyncCommandStatusFromError(error, localSaved);
-      if (ownsSyncStatus && tripSyncStatusGenerations.current.isCurrent(tripKey, statusGeneration)) setTripSyncOutcomeFor(group.id, trip.id, status.failureStage === 'local_save' ? 'local-save-failed' : status.remoteState === 'rejected' ? 'rejected' : 'unknown', status.commandId);
-      if (ownsSyncStatus && tripSyncStatusGenerations.current.isCurrent(tripKey, statusGeneration)) setTripSyncMessage(tripSyncFailureMessage(error, '지출을 다른 기기와 공유하지 못했어요.'));
-      Alert.alert('지출 동기화 실패', '이 기기에는 저장했지만 모임에 공유하지 못했어요. 다른 기기에서는 보이지 않을 수 있습니다.');
     }
   };
 
@@ -3727,20 +3855,21 @@ export default function App() {
             const statusGeneration = tripSyncStatusGenerations.current.begin(tripKey);
             const revisionAtStart = tripSyncRevisions.current.get(tripKey) ?? -1;
             const previousExpense = trip.expenses.find((item) => item.id === expense.id);
-            const nextGroups = groups.map((item) => item.id !== group.id ? item : {
+            const update = (current: Group[]) => current.map((item) => item.id !== group.id ? item : {
               ...item,
               trips: item.trips.map((existingTrip) => existingTrip.id !== trip.id
                 ? existingTrip
                 : removeTripExpense(existingTrip, expense.id)),
             });
             if (!canSyncSelectedTrip() || !supabase) {
-              setGroups(nextGroups);
+              if (isSharedExpenseGroup) Alert.alert('지출을 삭제하지 못했어요', '연결과 최신 여행 정보를 확인한 뒤 다시 시도해 주세요.');
+              else setGroups(update);
               finishTripSyncOperation(operationKey, operationId);
               return;
             }
             let localSaved = false;
             try {
-              await persistTripCommandSnapshot(nextGroups);
+              await persistTripCommandSnapshot(update);
               localSaved = true;
               if (expense.version === undefined) throw new Error('이 지출은 공유 서버에 등록된 기록이 아니에요.');
               const result = await deleteRemoteExpense(supabase, remoteGroupDbIds[group.id], trip.id, expense.id, expense.version);
@@ -3787,7 +3916,7 @@ export default function App() {
             const revisionAtStart = tripSyncRevisions.current.get(key) ?? -1;
             const previousSettledAt = trip.settledAt;
             const optimisticSettledAt = completed ? new Date().toISOString() : undefined;
-            const nextGroups = groups.map((item) => item.id !== group.id ? item : {
+            const update = (current: Group[]) => current.map((item) => item.id !== group.id ? item : {
               ...item,
               trips: item.trips.map((existingTrip) => existingTrip.id !== trip.id ? existingTrip : {
                 ...existingTrip,
@@ -3795,13 +3924,13 @@ export default function App() {
               }),
             });
             if (!canSyncSelectedTrip() || !supabase) {
-              setGroups(nextGroups);
+              setGroups(update);
               finishTripSyncOperation(operationKey, operationId);
               return;
             }
             let localSaved = false;
             try {
-              await persistTripCommandSnapshot(nextGroups);
+              await persistTripCommandSnapshot(update);
               localSaved = true;
               const expectedVersion = tripSyncVersions.current.get(key)?.settlementVersion ?? 0;
               const inputVersion = tripSyncVersions.current.get(key)?.inputVersion;
@@ -4724,7 +4853,7 @@ export default function App() {
               {trip.settledAt ? (
                 <SecondaryButton title="지출 추가 마감" onPress={() => {}} disabled compact />
               ) : (
-                <PrimaryButton title="지출 추가" onPress={startAddExpense} compact />
+                <PrimaryButton title="지출 추가" onPress={() => startAddExpense()} disabled={expenseDraftBusy} compact />
               )}
               <SecondaryButton title="정산 결과 보기" onPress={() => { setSettlementReturnScreen('trip'); setScreen('settlement'); }} disabled={trip.expenses.length === 0} compact />
             </View>
@@ -4781,6 +4910,27 @@ export default function App() {
                 <Text style={styles.cardDescription}>{(tripSyncMessageTripKey === `${group.id}:${trip.id}` ? tripSyncMessage : '') || (tripSyncLoadingTripKey === `${group.id}:${trip.id}` && tripSyncLoading ? '공유 여행 정보를 동기화하는 중…' : '모임 멤버의 지출·정산·사진과 연결됨')}</Text>
                 <SecondaryButton title="다시 동기화" compact onPress={() => { void retryTripSync(); }} disabled={tripSyncLoadingTripKey === `${group.id}:${trip.id}` && tripSyncLoading} />
               </View>
+            ) : null}
+            {trip.expenseDrafts?.length ? (
+              <>
+                <SectionTitle title="공유 지출 초안" trailing={`${trip.expenseDrafts.length}건`} />
+                {trip.expenseDrafts.map((draft) => (
+                  <View key={draft.expense.id} style={styles.groupInvitationCard}>
+                    <Text style={styles.cardTitle}>{draft.expense.title} · {money(draft.expense.amount)}</Text>
+                    <Text style={styles.cardDescription}>
+                      {group.members.find(({ id }) => id === draft.expense.payerId)?.name ?? '알 수 없음'} 결제 · {group.members.filter(({ id }) => draft.expense.participantIds.includes(id)).map(({ name }) => name).join(', ')} 부담
+                    </Text>
+                    <Text style={styles.cardDescription}>
+                      {draft.submission ? '서버 반영 미확인' : draft.legacy ? '이전 기기 기록 · 공유 여부 미확인' : '미전송'} · 정산 합계 제외
+                    </Text>
+                    {draft.submission
+                      ? draft.submission.safeToResend && <SecondaryButton title="같은 요청 다시 제출" compact disabled={expenseDraftBusy}
+                          onPress={() => { void runExpenseDraftAction(draft, 'resend'); }} />
+                      : <SecondaryButton title="초안 검토" compact disabled={expenseDraftBusy || Boolean(trip.settledAt)}
+                          onPress={() => startAddExpense(draft)} />}
+                  </View>
+                ))}
+              </>
             ) : null}
             <SectionTitle title="지출 내역" trailing={`${trip.expenses.length}건`} />
             {trip.expenses.length === 0 ? (
@@ -4906,7 +5056,8 @@ export default function App() {
                 />
               ))}
             </View>
-            <PrimaryButton title={screen === 'edit-expense' ? '수정 완료' : '지출 저장'} onPress={saveExpense} />
+            <PrimaryButton title={screen === 'edit-expense' ? '수정 완료' : editingExpenseDraftId ? '초안 저장 및 제출' : isSharedExpenseGroup ? '초안 저장' : '지출 저장'}
+              onPress={saveExpense} disabled={expenseDraftBusy} />
           </>
         )}
 

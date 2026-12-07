@@ -1,6 +1,6 @@
 import Storage from 'expo-sqlite/kv-store';
 import type { Expense, Member } from '../domain/settlement';
-import type { Group, Trip, TripPhoto } from '../domain/models';
+import type { Group, Trip, TripExpenseDraft, TripPhoto } from '../domain/models';
 import type { LocalMigrationJob } from '../domain/localDataMigration';
 
 const LEGACY_STORAGE_KEY = 'moyeogo:groups:snapshot:v1';
@@ -49,6 +49,13 @@ function isTripPhoto(value: unknown): value is TripPhoto {
     && (value.longitude === undefined || (typeof value.longitude === 'number' && Number.isFinite(value.longitude)));
 }
 
+function isExpenseDraft(value: unknown): value is TripExpenseDraft {
+  return isObject(value) && isExpense(value.expense)
+    && (value.legacy === undefined || value.legacy === true)
+    && (value.submission === undefined || (isObject(value.submission)
+      && typeof value.submission.commandId === 'string' && typeof value.submission.safeToResend === 'boolean'));
+}
+
 function isTrip(value: unknown): value is Trip {
   return isObject(value)
     && typeof value.id === 'string'
@@ -62,6 +69,7 @@ function isTrip(value: unknown): value is Trip {
     && (value.photos === undefined || (Array.isArray(value.photos) && value.photos.every(isTripPhoto)))
     && (value.coverPhotoId === undefined || typeof value.coverPhotoId === 'string')
     && (value.settledAt === undefined || typeof value.settledAt === 'string')
+    && (value.expenseDrafts === undefined || (Array.isArray(value.expenseDrafts) && value.expenseDrafts.every(isExpenseDraft)))
     && Array.isArray(value.expenses)
     && value.expenses.every(isExpense);
 }
@@ -70,6 +78,7 @@ function isGroup(value: unknown): value is Group {
   return isObject(value)
     && typeof value.id === 'string'
     && typeof value.name === 'string'
+    && (value.sharedDbId === undefined || typeof value.sharedDbId === 'string')
     && (value.ownerMemberId === undefined || typeof value.ownerMemberId === 'string')
     && Array.isArray(value.members)
     && value.members.every(isMember)

@@ -1,5 +1,12 @@
 import type { Expense, Member } from './settlement';
 
+export type TripExpenseDraft = {
+  expense: Expense;
+  /** An old cached expense whose provenance still needs a server check. */
+  legacy?: true;
+  submission?: { commandId: string; safeToResend: boolean };
+};
+
 export type Trip = {
   id: string;
   name: string;
@@ -8,6 +15,8 @@ export type Trip = {
   dateRange: string;
   treasurerId: string;
   expenses: Expense[];
+  /** Private to the account's local snapshot. */
+  expenseDrafts?: TripExpenseDraft[];
   startedAt?: string;
   endedAt?: string;
   photos?: TripPhoto[];
@@ -37,6 +46,8 @@ export type TripPhoto = {
 export type Group = {
   id: string;
   name: string;
+  /** Cached identity for recognizing a shared group before the next server read. */
+  sharedDbId?: string;
   /** Imported records can retain an owner at any position in the saved roster. */
   ownerMemberId?: string;
   members: Member[];

@@ -28,6 +28,7 @@ For the request and rationale behind these choices, see [`PRODUCT_HISTORY.md`](P
 - **Status: decided.** Store and calculate amounts in whole Korean won. Divide evenly, then distribute remaining one-won units to selected participants in the group's saved member order.
 - **상태 · 앱과 30번 마이그레이션에 구현, 운영 적용 확인 대기.** 멤버가 탈퇴한 뒤에도 기존 지출에 저장된 결제자와 분담자를 기준으로 계산합니다. 앱과 서버는 같은 모임 명단의 저장 순서로 나머지 1원을 배분합니다. 기존 지출을 수정할 때는 탈퇴자의 역할을 유지하거나 제거할 수 있습니다. 새 지출의 결제자·분담자와 기존 지출에 새로 추가하는 역할은 활성 멤버 중에 선택합니다. 기기 전용 모임의 기본 분담자는 저장된 명단 전원입니다. 서버 정산 요청은 기존대로 활성 멤버 사이의 송금만 받으며, 송금자는 본인 계정으로 확인할 수 있어야 합니다. [운영 적용과 검증](SUPABASE_SETUP.md#탈퇴자가-포함된-지출과-정산-적용)
 - **Status: decided.** Recalculate the settlement from the current expense list after an expense or participant change; do not keep displaying a result based on stale inputs.
+- 원격 모임 스냅샷에서 같은 ID의 지출이 중복되면 원격 항목 간 버전과 무관하게 첫 항목과 위치를 유지합니다. 별도로 받은 저장 응답은 같은 ID의 값을 그 위치에서 갱신합니다. [지출 병합 코드](../src/domain/tripSyncMapping.ts)
 - **Status: decided.** Users can edit or delete an existing expense from the trip detail. Editing keeps the expense's identity and updates its title, amount, payer, and participants; deletion requires confirmation. Both changes immediately recalculate settlement from the remaining current expenses. A settled trip must be reopened before expenses can be changed.
 - **Status: decided.** If several transfer plans use the same minimum number of transfers, show one deterministic plan using the group's saved member order.
 - **Status: decided.** Viewing the calculated transfer plan does not mark a trip settled. After transfers are actually complete, the user marks that trip as settled; the app stores the completion time and blocks new expenses. The user can reopen settlement to correct the trip, which enables expense entry and recalculates the plan.
@@ -168,6 +169,8 @@ For the request and rationale behind these choices, see [`PRODUCT_HISTORY.md`](P
 - **상태 · 정책 결정 완료, 앱·서버의 정책 충족 여부와 실기기 동작은 검증 전입니다.** 서버에 연결된 공유 모임은 오프라인에서 마지막 동기화 자료를 읽고 입력을 계정별 미전송 초안으로 보존합니다. 공유 기록 변경·삭제, 정산 요청과 송금 확인은 서버 승인 후 확정합니다. 재연결 시 인증·활성 멤버십·작업 권한과 최신 상태를 확인한 뒤 사용자가 초안을 검토하고 직접 제출합니다.
 - 서버는 버전이 오래된 변경을 거부합니다. 사용자는 최신 상태와 보존된 입력을 확인한 뒤 다시 제출할 수 있습니다. 자동 덮어쓰기와 전체 스냅샷 병합을 금지하며 삭제된 항목은 복원하지 않습니다. 응답이 유실된 요청은 반영 확인 전까지 미확정 상태로 표시하고, 동일 명령의 재전송은 [Trip sync retry safety](#trip-sync-retry-safety)의 `safeToResend` 범위를 따릅니다. 정산 입력 변경은 [Expense and settlement rules](#expense-and-settlement-rules)에 따라 기존 요청을 무효화합니다.
 - 연결이 끊겨도 사용자 입력을 보존하고, 다른 멤버의 변경·삭제나 오래된 정산 상태가 기기 저장본에 의해 되돌아가는 일을 막기 위해 이 정책을 선택했습니다. 기기 전용 모임은 기존 기기 저장 방식을 따르며, 여러 기기의 기존 기록은 자동 병합하지 않고 기기마다 별도로 이전합니다([저장소와 기기 간 기록](#저장소와-기기-간-기록)). [공유 모임 오프라인 및 충돌 정책 설계](ACCOUNT_MEMBERSHIP_ACCESS_DESIGN.md#공유-모임-오프라인-및-충돌-정책)
+- **공유 여행의 새 지출에 구현했습니다.** 연결 상태와 관계없이 **초안 저장**으로 이 계정의 기기에 보관합니다. 여행 상세의 **초안 검토**에서 내역·금액·참여자를 확인하고 **초안 저장 및 제출**을 눌러 공유합니다. 제출 시 계정, 활성 멤버십과 참여자, 최신 여행 및 정산 상태를 확인합니다. 여행의 지출 합계와 정산에는 서버에서 확인된 지출만 포함합니다.
+- 저장본에서 공유 모임으로 확인되는 여행의 버전 없는 지출은 초안으로 분리합니다. 새로고침에서 같은 ID의 서버 기록을 확인하면 초안을 정리하며, 정규화된 동기화에서 사라진 지출은 이전 모임 스냅샷으로 복원하지 않습니다. 서버 응답을 확인하지 못한 초안은 **서버 반영 미확인**으로 표시합니다. `safeToResend`가 허용하는 경우에만 같은 지출 ID·내용·명령 ID로 사용자가 다시 제출할 수 있습니다. 실기기와 운영 서비스 동작은 확인하지 못했습니다.
 
 ## 여행 사진 저장·공유·삭제
 

@@ -19,6 +19,8 @@ import {
   Text,
   TextInput,
   View,
+  type ScrollViewInstance,
+  type TextInputInstance,
 } from 'react-native';
 import {
   calculateBalances,
@@ -434,20 +436,20 @@ export default function App() {
     if (error) throw error;
     if (!hasVerifiedEmailForApp(data.session?.user)) throw new Error('로그인 세션을 확인하지 못했어요.');
   }));
-  const contentScroll = useRef<ScrollView>(null);
-  const authNameInput = useRef<TextInput>(null);
-  const authEmailInput = useRef<TextInput>(null);
-  const authEmailDomainInput = useRef<TextInput>(null);
-  const authPasswordInput = useRef<TextInput>(null);
-  const authPasswordConfirmationInput = useRef<TextInput>(null);
-  const authOtpInput = useRef<TextInput>(null);
-  const groupNameInput = useRef<TextInput>(null);
-  const memberNameInput = useRef<TextInput>(null);
-  const editGroupNameInput = useRef<TextInput>(null);
-  const editMemberNameInput = useRef<TextInput>(null);
-  const editMemberInputs = useRef<Record<string, TextInput | null>>({});
-  const expenseAmountInput = useRef<TextInput>(null);
-  const friendCodeInput = useRef<TextInput>(null);
+  const contentScroll = useRef<ScrollViewInstance>(null);
+  const authNameInput = useRef<TextInputInstance>(null);
+  const authEmailInput = useRef<TextInputInstance>(null);
+  const authEmailDomainInput = useRef<TextInputInstance>(null);
+  const authPasswordInput = useRef<TextInputInstance>(null);
+  const authPasswordConfirmationInput = useRef<TextInputInstance>(null);
+  const authOtpInput = useRef<TextInputInstance>(null);
+  const groupNameInput = useRef<TextInputInstance>(null);
+  const memberNameInput = useRef<TextInputInstance>(null);
+  const editGroupNameInput = useRef<TextInputInstance>(null);
+  const editMemberNameInput = useRef<TextInputInstance>(null);
+  const editMemberInputs = useRef<Record<string, TextInputInstance | null>>({});
+  const expenseAmountInput = useRef<TextInputInstance>(null);
+  const friendCodeInput = useRef<TextInputInstance>(null);
 
   useEffect(() => {
     const client = supabase;
@@ -502,7 +504,7 @@ export default function App() {
         if (active) setAuthMessage(error instanceof Error ? error.message : '인증 링크를 확인하지 못했어요.');
       }
     };
-    void Linking.getInitialURL().then((url) => handleIncomingUrl(url, false)).catch(() => undefined);
+    void Linking.getInitialURL().then((url) => handleIncomingUrl(url ?? null, false)).catch(() => undefined);
     const linkListener = Linking.addEventListener('url', ({ url }) => { void handleIncomingUrl(url, true); });
     return () => {
       active = false;
@@ -977,7 +979,7 @@ export default function App() {
     return () => clearInterval(timer);
   }, [authVerificationPending, authOtpExpiresAt, authResendAvailableAt]);
 
-  const scrollFocusedInputIntoView = (input: TextInput | null) => {
+  const scrollFocusedInputIntoView = (input: TextInputInstance | null) => {
     if (!input) return;
     setTimeout(() => {
       contentScroll.current?.scrollResponderScrollNativeHandleToKeyboard(input, 112, true);
@@ -1280,7 +1282,7 @@ export default function App() {
           const bytes = await downloadRemoteTripPhoto(client, photo.storageKey);
           if (!isCurrent() || observedTripPhotos.current.get(key)?.get(photo.id) !== photo.version) continue;
           cache.create({ intermediates: true, idempotent: true });
-          try { file.write(bytes); } catch (error) {
+          try { file.writeSync(bytes); } catch (error) {
             if (file.exists) file.delete();
             throw error;
           }
@@ -5356,7 +5358,7 @@ function Field({
   placeholder: string;
   multiline?: boolean;
   keyboardType?: 'default' | 'number-pad' | 'email-address';
-  inputRef?: React.Ref<TextInput>;
+  inputRef?: React.Ref<TextInputInstance>;
   returnKeyType?: 'default' | 'done' | 'next' | 'send' | 'search';
   onSubmitEditing?: () => void;
   onFocus?: () => void;

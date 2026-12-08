@@ -16,7 +16,6 @@
           "microphonePermission": false
         }
       ],
-      "react-native-maps",
       "expo-web-browser",
       [
         "expo-notifications",

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Keyboard, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Keyboard, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View, type TextInputInstance } from 'react-native';
 import { KeyboardActionAccessory } from './KeyboardActionAccessory';
 import { KOREAN_REGIONS, type RegionNode } from '../data/koreanRegions';
 import { colors } from '../theme/colors';
@@ -25,14 +25,14 @@ export function RegionPicker({
   onChange: (value: string) => void;
   detailAddress: string;
   onDetailAddressChange: (value: string) => void;
-  onInputFocus?: (input: TextInput | null) => void;
+  onInputFocus?: (input: TextInputInstance | null) => void;
 }) {
   const [visible, setVisible] = useState(false);
   const [path, setPath] = useState<string[]>([]);
   const [mode, setMode] = useState<'select' | 'manual'>('select');
   const [focusDetailAfterSelection, setFocusDetailAfterSelection] = useState(false);
-  const destinationInput = useRef<TextInput>(null);
-  const detailAddressInput = useRef<TextInput>(null);
+  const destinationInput = useRef<TextInputInstance>(null);
+  const detailAddressInput = useRef<TextInputInstance>(null);
   const options = useMemo(() => childrenAt(path), [path]);
 
   useEffect(() => {

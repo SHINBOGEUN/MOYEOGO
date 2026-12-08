@@ -885,3 +885,8 @@
 
 - **요청과 이유** 오프라인에서 로그아웃하면 기기 알림 연결 해제가 실패해 로그인 상태가 유지됩니다. 기존 실패 메시지는 인증 화면에만 표시되어 현재 화면에서는 이유와 다시 시도하는 방법을 알 수 없었습니다.
 - **결과** 기기 알림 연결을 해제하지 못하면 현재 화면에서 로그인 상태가 유지됐다는 안내를 띄웁니다. 인터넷 연결을 확인한 뒤 같은 로그아웃 버튼으로 다시 시도할 수 있습니다. 서버에서 해제 응답을 받기 전까지 해당 토큰을 기기에 보존합니다. [로그아웃 안내](../App.tsx), [기기 알림 연결 해제](../src/data/pushNotifications.ts)
+
+### 130. Expo Go 지원 버전에 맞춰 SDK 58로 전환
+
+- **요청과 이유** 사용자가 최신 Expo Go에서 SDK 58만 지원한다고 알려 주었고, SDK 57에서 SDK 58로의 전환을 마무리해 달라고 요청했습니다. [Expo SDK 58 릴리스 안내](https://expo.dev/changelog/sdk-58#expo-go)
+- **결과** React Native 0.88의 공개 인스턴스 타입과 Expo 파일 읽기·쓰기 API에 맞췄습니다. SDK 58의 Android 빌드 설정과 지도 플러그인 설정을 반영했습니다. [기술 결정](DECISIONS.md#repository-and-client-stack), [실기기 확인 순서](tasks/ANDROID_PHONE_TEST_CHECKLIST.md#expo-sdk-58-실기기-확인)

@@ -45,7 +45,7 @@ export async function createLocalMigrationJob(
         }
         if (job.includeLocation) {
           const handle = file.open();
-          try { bytes = handle.readBytes(Math.min(12, file.size)); }
+          try { bytes = handle.readBytesSync(Math.min(12, file.size)); }
           finally { handle.close(); }
         } else {
           bytes = await file.bytes();

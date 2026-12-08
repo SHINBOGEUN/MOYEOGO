@@ -4,6 +4,8 @@
 
 ## 프로젝트 문서
 
+- [사용자 매뉴얼](docs/USER_MANUAL.md)
+- [페이지별 사용 흐름과 플로우 차트](docs/USER_FLOWS.md)
 - [승인된 제품 목표](docs/PRODUCT_GOAL_V1.md)
 - [현재 결정](docs/DECISIONS.md)
 - [제품 변경 이력](docs/PRODUCT_HISTORY.md)

@@ -50,7 +50,12 @@ import { getTripPhase } from './src/domain/tripLifecycle';
 import { formatTripDday, getMillisecondsUntilNextSeoulDay, getTripDday } from './src/domain/tripDday';
 import { getSignupPasswordError, getSignupPasswordRequirements } from './src/domain/passwordPolicy';
 import { hasVerifiedEmailForApp, isDuplicateSignupResponse } from './src/domain/authSignup';
-import { createAuthCallbackHandler, parseAuthCallback } from './src/domain/authCallback';
+import {
+  createAuthCallbackHandler,
+  createSocialAuthRedirectUrl,
+  matchesSocialAuthAttempt,
+  parseAuthCallback,
+} from './src/domain/authCallback';
 import { AUTH_BROWSER_TIMEOUT_MS, AuthAttempt, AuthTimeoutError } from './src/domain/authFlow';
 import { buildGroupMemberNames, buildRemoteFriendInvites, mergeSelectedFriendNames } from './src/domain/groupCreation';
 import { CreationRequest } from './src/domain/creationRequest';
@@ -553,13 +558,13 @@ export default function App() {
       let request: AuthAttempt | null = null;
       try {
         const callback = parseAuthCallback(authRedirectUrl(), url);
-        if (!callback?.code) return;
+        if (!callback) return;
         const social = socialAuthAttempt.current;
         if (callback.attemptId !== null) {
-          if (social?.id === callback.attemptId) social.receiveUrl(url);
+          if (social && matchesSocialAuthAttempt(callback, social.id)) social.receiveUrl(url);
           return;
         }
-        if (social || authLinkAttempt.current) return;
+        if (!callback.code || callback.error || social || authLinkAttempt.current) return;
         request = new AuthAttempt();
         authLinkAttempt.current = request;
         const session = await handleAuthCallback(url, { attempt: request });
@@ -1700,8 +1705,8 @@ export default function App() {
       const { data, error } = await attempt.wait(() => client.auth.signInWithOAuth({
         provider,
         options: {
-          // Supabase PKCE preserves fragments without changing the allow-listed URL.
-          redirectTo: `${redirectTo}#moyeogo_attempt=${id}`,
+          // Supabase preserves query parameters when it writes an OAuth error fragment.
+          redirectTo: createSocialAuthRedirectUrl(redirectTo, id),
           skipBrowserRedirect: true,
           queryParams: { prompt: 'select_account' },
         },
@@ -1729,8 +1734,8 @@ export default function App() {
           const browserResult = WebBrowser.openAuthSessionAsync(loginUrl, redirectTo).then((result) => {
             if (!waitingForReturn || signal.aborted) return result;
             if (result.type === 'success') {
-              const callbackId = parseAuthCallback(redirectTo, result.url)?.attemptId;
-              if (callbackId && callbackId !== id) return linkedResult;
+              const callback = parseAuthCallback(redirectTo, result.url);
+              if (!matchesSocialAuthAttempt(callback, id)) return linkedResult;
             }
             if (Platform.OS !== 'android' || result.type !== 'dismiss') return result;
             // Android can report the app as active before delivering the deep link.
@@ -1755,6 +1760,10 @@ export default function App() {
         return;
       }
       if (result.type !== 'success') throw new Error('Browser did not return a callback');
+      if (parseAuthCallback(redirectTo, result.url)?.error) {
+        setAuthMessage(`${providerName}에서 로그인을 완료하지 못했어요. 로그인 버튼을 눌러 다시 시도해 주세요.`);
+        return;
+      }
       stage = 'exchange';
       setAuthMessage('인증 코드를 확인하고 있어요.');
       const exchange = handleAuthCallback(result.url, { attempt, flowId: data.flowId ?? undefined }, id);

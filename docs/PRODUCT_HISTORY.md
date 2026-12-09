@@ -895,3 +895,8 @@
 
 - **요청과 이유** Google 계정을 선택한 뒤 로딩이 계속된다는 제보가 있었습니다. 사용자는 어느 단계에서 멈췄는지 화면에서 확인하고 다시 시도할 수 있기를 요청했습니다.
 - **결과** 로그인 주소, 브라우저 복귀, 인증 코드, 로그인 상태, 프로필, 기기 여행 기록의 대기에 제한을 두고 단계별 안내와 재시도를 연결했습니다. Android와 iOS에서 실제 브라우저 복귀와 로그인 유지 확인이 남아 있습니다. [동작 기준](DECISIONS.md#repository-and-client-stack), [실기기 확인 순서](tasks/ANDROID_PHONE_TEST_CHECKLIST.md#google-로그인-대기와-재시도)
+
+### 132. 소셜 로그인 복귀 시도 식별자 보존
+
+- **요청과 이유** Google 로그인이 실패한다는 제보에 따라 Supabase OAuth 복귀 주소가 앱에서 추가한 `moyeogo_attempt`를 유지하는지 확인해 달라고 요청했습니다.
+- **결과** Supabase의 PKCE 성공 구현은 프래그먼트를 유지하고 OAuth 오류 구현은 프래그먼트를 덮어씁니다. 성공과 오류에서 보존되는 쿼리로 식별자를 옮겼습니다. 현재 시도가 보낸 주소만 받아들이고 이전 시도와 중복 교환을 차단합니다. 운영 환경의 실제 Google 복귀 주소와 실패 원인은 확인하지 못했습니다. [복귀 규칙](DECISIONS.md#repository-and-client-stack), [앱의 복귀 검사](../src/domain/authCallback.ts)

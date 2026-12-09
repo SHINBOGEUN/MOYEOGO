@@ -1,13 +1,31 @@
+const OAUTH_ATTEMPT_PARAM = 'moyeogo_attempt';
+
+export function createSocialAuthRedirectUrl(redirectUrl: string, attemptId: string) {
+  const redirect = new URL(redirectUrl);
+  redirect.searchParams.set(OAUTH_ATTEMPT_PARAM, attemptId);
+  return redirect.toString();
+}
+
 export function parseAuthCallback(redirectUrl: string, url: string) {
   const redirect = new URL(redirectUrl);
   const callback = new URL(url);
   if (callback.protocol !== redirect.protocol || callback.host !== redirect.host ||
     callback.pathname !== redirect.pathname) return null;
 
+  const attemptIds = callback.searchParams.getAll(OAUTH_ATTEMPT_PARAM);
+  const fragment = new URLSearchParams(callback.hash.slice(1));
+  // Old social callbacks must not fall through to the regular auth link flow.
+  if (fragment.has(OAUTH_ATTEMPT_PARAM) || attemptIds.length > 1 || attemptIds[0] === '') return null;
+
   return {
     code: callback.searchParams.get('code'),
-    attemptId: new URLSearchParams(callback.hash.slice(1)).get('moyeogo_attempt'),
+    error: callback.searchParams.get('error') || fragment.get('error'),
+    attemptId: attemptIds[0] ?? null,
   };
+}
+
+export function matchesSocialAuthAttempt(callback: ReturnType<typeof parseAuthCallback>, attemptId: string) {
+  return callback?.attemptId === attemptId && Boolean(callback.code || callback.error);
 }
 
 export function createAuthCallbackHandler<T, Context = void>(
@@ -18,7 +36,7 @@ export function createAuthCallbackHandler<T, Context = void>(
 
   return (url, context, attemptId) => {
     const callback = parseAuthCallback(redirectUrl, url);
-    if (!callback?.code || (attemptId !== undefined && callback.attemptId !== attemptId)) return null;
+    if (!callback?.code || callback.error || callback.attemptId !== (attemptId ?? null)) return null;
     const { code } = callback;
 
     const existing = exchanges.get(code);

@@ -1,9 +1,15 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { createClient } from '@supabase/supabase-js';
 import { getSignupPasswordError, getSignupPasswordRequirements } from '../src/domain/passwordPolicy.ts';
 import { hasVerifiedEmailForApp, isDuplicateSignupResponse } from '../src/domain/authSignup.ts';
-import { createAuthCallbackHandler, parseAuthCallback } from '../src/domain/authCallback.ts';
+import {
+  createAuthCallbackHandler,
+  createSocialAuthRedirectUrl,
+  matchesSocialAuthAttempt,
+  parseAuthCallback,
+} from '../src/domain/authCallback.ts';
 import { AuthAttempt, AuthTimeoutError } from '../src/domain/authFlow.ts';
 
 test('signup password requires eight characters, an uppercase letter, and a supported symbol', () => {
@@ -112,10 +118,45 @@ test('정리된 인증 시도는 대기를 해제하고 나중에 도착한 응�
   await assert.rejects(completed, /Auth attempt cancelled/);
 });
 
+test('설치된 Supabase SDK가 OAuth 요청에 시도 식별자를 쿼리로 전달합니다', async () => {
+  const client = createClient('https://example.supabase.co', 'test-key', {
+    auth: { flowType: 'pkce', autoRefreshToken: false, persistSession: false, detectSessionInUrl: false },
+  });
+  const redirect = 'moyeogo://auth/callback';
+  const redirectTo = createSocialAuthRedirectUrl(redirect, 'retry');
+  const { data, error } = await client.auth.signInWithOAuth({
+    provider: 'google',
+    options: { redirectTo, skipBrowserRedirect: true },
+  });
+
+  assert.equal(error, null);
+  assert.ok(data.flowId);
+  const authorizeUrl = new URL(data.url);
+  assert.ok(authorizeUrl.searchParams.get('code_challenge'));
+  assert.equal(authorizeUrl.searchParams.get('redirect_to'), `${redirect}?moyeogo_attempt=retry`);
+});
+
+test('Supabase OAuth 오류가 프래그먼트를 덮어써도 현재 시도를 식별합니다', () => {
+  const redirect = 'moyeogo://auth/callback';
+  const errorParams = 'error=access_denied&error_code=oauth_error';
+  const legacyUrl = `${redirect}?${errorParams}#${errorParams}&sb=`;
+  const currentUrl = `${redirect}?${errorParams}&moyeogo_attempt=retry#${errorParams}&sb=`;
+  const current = parseAuthCallback(redirect, currentUrl);
+
+  assert.equal(matchesSocialAuthAttempt(parseAuthCallback(redirect, legacyUrl), 'retry'), false);
+  assert.deepEqual(current, { code: null, error: 'access_denied', attemptId: 'retry' });
+  assert.equal(matchesSocialAuthAttempt(current, 'retry'), true);
+  assert.equal(matchesSocialAuthAttempt(current, 'next'), false);
+  const handleCallback = createAuthCallbackHandler(redirect, () => assert.fail('OAuth 오류에서 코드를 교환했습니다'));
+  assert.equal(handleCallback(currentUrl, undefined, 'retry'), null);
+  assert.equal(handleCallback(`${redirect}?code=unexpected&${errorParams}&moyeogo_attempt=retry`, undefined, 'retry'), null);
+});
+
 test('시도 식별자가 있는 브라우저와 Linking 복귀 주소는 동일한 코드를 한 번만 교환합니다', async () => {
   const redirect = 'moyeogo://auth/callback';
-  const previousUrl = `${redirect}?code=old-code#moyeogo_attempt=first`;
-  const currentUrl = `${redirect}?code=new-code#moyeogo_attempt=retry`;
+  const previousUrl = `${redirect}?code=old-code&moyeogo_attempt=first`;
+  const currentUrl = `${redirect}?code=new-code&moyeogo_attempt=retry`;
+  const unmarkedUrl = `${redirect}?code=unmarked`;
   const codes = [];
   const reply = Promise.withResolvers();
   const handleCallback = createAuthCallbackHandler(redirect, (code, attemptId) => {
@@ -124,15 +165,31 @@ test('시도 식별자가 있는 브라우저와 Linking 복귀 주소는 동일
   });
   const acceptCurrentCallback = (url) => handleCallback(url, 'retry', 'retry');
 
-  assert.equal(parseAuthCallback(redirect, currentUrl)?.attemptId, 'retry');
+  assert.equal(matchesSocialAuthAttempt(parseAuthCallback(redirect, currentUrl), 'retry'), true);
+  assert.equal(matchesSocialAuthAttempt(parseAuthCallback(redirect, previousUrl), 'retry'), false);
+  assert.equal(matchesSocialAuthAttempt(parseAuthCallback(redirect, unmarkedUrl), 'retry'), false);
   assert.equal(acceptCurrentCallback(previousUrl), null);
-  assert.equal(acceptCurrentCallback(`${redirect}?code=unmarked`), null);
+  assert.equal(acceptCurrentCallback(unmarkedUrl), null);
   const linking = acceptCurrentCallback(currentUrl);
   const browser = acceptCurrentCallback(currentUrl);
   assert.equal(browser, linking);
   assert.deepEqual(codes, [['new-code', 'retry']]);
   reply.resolve('완료');
   assert.equal(await linking, '완료');
+});
+
+test('취소된 시도의 지연 복귀와 잘못된 식별자가 일반 인증 링크로 처리되지 않습니다', () => {
+  const redirect = 'moyeogo://auth/callback';
+  const handleCallback = createAuthCallbackHandler(redirect, () => assert.fail('유효하지 않은 시도의 코드를 교환했습니다'));
+  for (const url of [
+    `${redirect}?code=old&moyeogo_attempt=cancelled`,
+    `${redirect}?code=old#moyeogo_attempt=cancelled`,
+    `${redirect}?code=old&moyeogo_attempt=`,
+    `${redirect}?code=old&moyeogo_attempt=retry&moyeogo_attempt=cancelled`,
+  ]) {
+    assert.equal(handleCallback(url, undefined), null);
+    assert.equal(handleCallback(url, undefined, 'retry'), null);
+  }
 });
 
 function signOutFixture(unregisterPushToken) {

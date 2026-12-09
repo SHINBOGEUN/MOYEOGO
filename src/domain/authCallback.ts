@@ -1,3 +1,5 @@
+import type { WebBrowserAuthSessionResult } from 'expo-web-browser';
+
 const OAUTH_ATTEMPT_PARAM = 'moyeogo_attempt';
 
 export function createSocialAuthRedirectUrl(redirectUrl: string, attemptId: string) {
@@ -26,6 +28,48 @@ export function parseAuthCallback(redirectUrl: string, url: string) {
 
 export function matchesSocialAuthAttempt(callback: ReturnType<typeof parseAuthCallback>, attemptId: string) {
   return callback?.attemptId === attemptId && Boolean(callback.code || callback.error);
+}
+
+export async function waitForSocialAuthReturn({
+  openBrowser, dismissBrowser, callbackUrl, redirectUrl, attemptId, signal, android, onWaitingForCallback,
+}: {
+  openBrowser: () => Promise<WebBrowserAuthSessionResult>;
+  dismissBrowser: () => void;
+  callbackUrl: Promise<string>;
+  redirectUrl: string;
+  attemptId: string;
+  signal: AbortSignal;
+  android: boolean;
+  onWaitingForCallback: (cancel: () => void) => void;
+}) {
+  let waiting = true;
+  let cancel = () => {};
+  let abort = () => {};
+  const stopped = new Promise<{ type: 'cancel' } | null>((resolve) => {
+    cancel = () => resolve({ type: 'cancel' });
+    abort = () => {
+      resolve(null);
+      dismissBrowser();
+    };
+  });
+  signal.addEventListener('abort', abort);
+  try {
+    const linkedResult = callbackUrl.then((url) => ({ type: 'success' as const, url }));
+    const browserResult = openBrowser().then((result) => {
+      if (result.type === 'success') {
+        if (matchesSocialAuthAttempt(parseAuthCallback(redirectUrl, result.url), attemptId)) return result;
+      } else if (!android || result.type !== 'dismiss') {
+        return result;
+      }
+      // Android reports dismiss when the app becomes active, before the deep link may arrive.
+      if (waiting && !signal.aborted) onWaitingForCallback(cancel);
+      return linkedResult;
+    });
+    return await Promise.race([browserResult, linkedResult, stopped]);
+  } finally {
+    waiting = false;
+    signal.removeEventListener('abort', abort);
+  }
 }
 
 export function createAuthCallbackHandler<T, Context = void>(

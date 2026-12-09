@@ -1,3 +1,4 @@
+import { isRunningInExpoGo } from 'expo';
 import { StatusBar } from 'expo-status-bar';
 import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from 'react';
 import MapView, { PROVIDER_GOOGLE } from 'react-native-maps';
@@ -55,6 +56,7 @@ import {
   createSocialAuthRedirectUrl,
   matchesSocialAuthAttempt,
   parseAuthCallback,
+  waitForSocialAuthReturn,
 } from './src/domain/authCallback';
 import { AUTH_BROWSER_TIMEOUT_MS, AuthAttempt, AuthTimeoutError } from './src/domain/authFlow';
 import { buildGroupMemberNames, buildRemoteFriendInvites, mergeSelectedFriendNames } from './src/domain/groupCreation';
@@ -366,6 +368,7 @@ export default function App() {
   const [authResendSecondsRemaining, setAuthResendSecondsRemaining] = useState(0);
   const [authBusy, setAuthBusy] = useState(false);
   const [authMessage, setAuthMessage] = useState('');
+  const [cancelSocialReturn, setCancelSocialReturn] = useState<(() => void) | null>(null);
   const [socialState, setSocialState] = useState<'loading' | 'ready' | 'error'>('loading');
   const [socialError, setSocialError] = useState('');
   const [profileLoadAttempt, setProfileLoadAttempt] = useState(0);
@@ -1548,7 +1551,7 @@ export default function App() {
     `${String(Math.floor(seconds / 60)).padStart(2, '0')}:${String(seconds % 60).padStart(2, '0')}`;
 
   const submitEmailAuth = async () => {
-    if (!supabase) return;
+    if (!supabase || authBusy || socialAuthAttempt.current) return;
     const email = authMode === 'sign-up' ? getSignupEmail() : authEmail.trim();
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
       Alert.alert('이메일을 확인해 주세요', '이메일 아이디와 도메인을 확인해 주세요.');
@@ -1679,9 +1682,13 @@ export default function App() {
   const signInWithSocial = async (provider: 'google' | 'kakao') => {
     const client = supabase;
     if (!client || authBusy || socialAuthAttempt.current) return;
+    const providerName = provider === 'google' ? 'Google' : '카카오';
+    if (isRunningInExpoGo()) {
+      setAuthMessage(`${providerName} 로그인은 설치형 모여Go 개발 빌드에서 할 수 있어요. 설치된 모여Go 앱에서 이 프로젝트를 열고 다시 시도해 주세요.`);
+      return;
+    }
     authLinkAttempt.current?.cancel();
     authLinkAttempt.current = null;
-    const providerName = provider === 'google' ? 'Google' : '카카오';
     const attempt = new AuthAttempt();
     const id = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
     let lastSession: Session | null = null;
@@ -1717,44 +1724,24 @@ export default function App() {
       if (!loginUrl) throw new Error('Missing OAuth URL');
 
       stage = 'browser';
-      setAuthMessage(`${providerName}에서 계정을 선택한 뒤 앱으로 돌아와 주세요.`);
-      const result = await attempt.wait(async (signal) => {
-        let returnTimer: ReturnType<typeof setTimeout> | undefined;
-        let waitingForReturn = true;
-        let dismissBrowser = () => {};
-        const stopped = new Promise<null>((resolve) => {
-          dismissBrowser = () => {
-            resolve(null);
-            try { WebBrowser.dismissAuthSession(); } catch { /* Android requires closing the tab in the browser. */ }
-          };
-        });
-        signal.addEventListener('abort', dismissBrowser);
-        try {
-          const linkedResult = callbackUrl.then((url) => ({ type: 'success' as const, url }));
-          const browserResult = WebBrowser.openAuthSessionAsync(loginUrl, redirectTo).then((result) => {
-            if (!waitingForReturn || signal.aborted) return result;
-            if (result.type === 'success') {
-              const callback = parseAuthCallback(redirectTo, result.url);
-              if (!matchesSocialAuthAttempt(callback, id)) return linkedResult;
-            }
-            if (Platform.OS !== 'android' || result.type !== 'dismiss') return result;
-            // Android can report the app as active before delivering the deep link.
-            return new Promise<typeof result>((resolve) => {
-              returnTimer = setTimeout(() => resolve(result), 750);
-            });
-          });
-          return await Promise.race([
-            browserResult,
-            linkedResult,
-            stopped,
-          ]);
-        } finally {
-          waitingForReturn = false;
-          clearTimeout(returnTimer);
-          signal.removeEventListener('abort', dismissBrowser);
-        }
-      }, AUTH_BROWSER_TIMEOUT_MS);
+      setAuthMessage(`${providerName}에서 계정을 선택하면 앱으로 자동으로 돌아와요.`);
+      const result = await attempt.wait((signal) => waitForSocialAuthReturn({
+        openBrowser: () => WebBrowser.openAuthSessionAsync(loginUrl, redirectTo),
+        dismissBrowser: () => {
+          try { WebBrowser.dismissAuthSession(); } catch { /* Android requires closing the tab in the browser. */ }
+        },
+        callbackUrl,
+        redirectUrl: redirectTo,
+        attemptId: id,
+        signal,
+        android: Platform.OS === 'android',
+        onWaitingForCallback: (cancel) => {
+          setCancelSocialReturn(() => cancel);
+          setAuthMessage(`${providerName} 로그인 결과를 기다리고 있어요. 그만 기다리려면 로그인 취소를 눌러 주세요.`);
+        },
+      }), AUTH_BROWSER_TIMEOUT_MS);
       if (socialAuthAttempt.current !== social || !result) return;
+      setCancelSocialReturn(null);
       if (result.type === 'cancel' || result.type === 'dismiss') {
         setAuthMessage(`${providerName} 로그인을 취소했어요. 로그인 버튼을 눌러 다시 시도해 주세요.`);
         return;
@@ -1793,6 +1780,7 @@ export default function App() {
       attempt.cancel();
       if (socialAuthAttempt.current === social) {
         socialAuthAttempt.current = null;
+        setCancelSocialReturn(null);
         setAuthBusy(false);
       }
     }
@@ -2891,6 +2879,7 @@ export default function App() {
             <PrimaryButton
               title={authBusy ? '처리 중…' : authMode === 'sign-up' ? '회원가입' : '로그인'}
               onPress={() => { void submitEmailAuth(); }}
+              disabled={authBusy}
             />
             <Pressable
               onPress={() => {
@@ -2901,6 +2890,7 @@ export default function App() {
                 setAuthMessage('');
               }}
               style={styles.authModeSwitch}
+              disabled={authBusy}
               accessibilityRole="button"
             >
               <Text style={styles.authModeSwitchLabel}>{authMode === 'sign-up' ? '이미 계정이 있나요? ' : '처음 오셨나요? '}</Text>
@@ -2938,6 +2928,11 @@ export default function App() {
       )}
       {authBusy ? <ActivityIndicator color={colors.primary} style={styles.authSpinner} /> : null}
       {authMessage ? <Text style={styles.authMessage} accessibilityRole="alert">{authMessage}</Text> : null}
+      {cancelSocialReturn ? (
+        <Pressable onPress={cancelSocialReturn} style={styles.authModeSwitch} accessibilityRole="button">
+          <Text style={styles.authModeSwitchAction}>로그인 취소</Text>
+        </Pressable>
+      ) : null}
     </>
   );
 

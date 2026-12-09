@@ -9,8 +9,9 @@ import {
   createSocialAuthRedirectUrl,
   matchesSocialAuthAttempt,
   parseAuthCallback,
+  waitForSocialAuthReturn,
 } from '../src/domain/authCallback.ts';
-import { AuthAttempt, AuthTimeoutError } from '../src/domain/authFlow.ts';
+import { AUTH_BROWSER_TIMEOUT_MS, AuthAttempt, AuthTimeoutError } from '../src/domain/authFlow.ts';
 
 test('signup password requires eight characters, an uppercase letter, and a supported symbol', () => {
   assert.deepEqual(getSignupPasswordRequirements('Abcdefg!').map(({ met }) => met), [true, true, true]);
@@ -116,6 +117,72 @@ test('정리된 인증 시도는 대기를 해제하고 나중에 도착한 응�
   attempt.cancel();
   reply.resolve('이전 응답');
   await assert.rejects(completed, /Auth attempt cancelled/);
+});
+
+function socialBrowserFixture({ android = true, attemptId = 'current' } = {}) {
+  const redirectUrl = 'moyeogo://auth/callback';
+  const url = `${createSocialAuthRedirectUrl(redirectUrl, attemptId)}&code=${attemptId}-code`;
+  const browser = Promise.withResolvers();
+  const linked = Promise.withResolvers();
+  const waiting = Promise.withResolvers();
+  let dismissCount = 0;
+  const attempt = new AuthAttempt();
+  const result = attempt.wait((signal) => waitForSocialAuthReturn({
+    openBrowser: () => browser.promise,
+    dismissBrowser: () => { dismissCount += 1; },
+    callbackUrl: linked.promise,
+    redirectUrl,
+    attemptId,
+    signal,
+    android,
+    onWaitingForCallback: waiting.resolve,
+  }), AUTH_BROWSER_TIMEOUT_MS);
+  return { result, browser, linked, waiting, url, get dismissCount() { return dismissCount; } };
+}
+
+test('Android 앱 복귀 후 750ms가 지나도 현재 시도의 딥 링크로 로그인을 완료합니다', async (t) => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'] });
+  const { result, browser, linked, waiting, url } = socialBrowserFixture();
+  browser.resolve({ type: 'dismiss' });
+  await waiting.promise;
+  t.mock.timers.tick(5_000);
+  linked.resolve(url);
+  assert.deepEqual(await result, { type: 'success', url });
+});
+
+test('Android에서 앱의 로그인 취소를 누르면 늦은 복귀를 무시하고 다시 시도할 수 있습니다', async () => {
+  const first = socialBrowserFixture();
+  first.browser.resolve({ type: 'dismiss' });
+  const cancel = await first.waiting.promise;
+  cancel();
+  assert.deepEqual(await first.result, { type: 'cancel' });
+
+  const retry = socialBrowserFixture({ attemptId: 'retry' });
+  first.linked.resolve(first.url);
+  retry.browser.resolve({ type: 'success', url: first.url });
+  await retry.waiting.promise;
+  retry.linked.resolve(retry.url);
+  assert.deepEqual(await retry.result, { type: 'success', url: retry.url });
+});
+
+test('Android 앱 복귀 후 콜백이 없으면 120초 제한에서 기다림을 종료합니다', async (t) => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'] });
+  const fixture = socialBrowserFixture();
+  const timedOut = assert.rejects(fixture.result, AuthTimeoutError);
+  fixture.browser.resolve({ type: 'dismiss' });
+  await fixture.waiting.promise;
+  t.mock.timers.tick(AUTH_BROWSER_TIMEOUT_MS);
+  await timedOut;
+  fixture.linked.resolve(fixture.url);
+  assert.equal(fixture.dismissCount, 1);
+});
+
+test('브라우저의 명시적인 취소와 iOS 닫기는 즉시 처리합니다', async () => {
+  for (const [android, type] of [[true, 'cancel'], [false, 'cancel'], [false, 'dismiss']]) {
+    const { result, browser } = socialBrowserFixture({ android });
+    browser.resolve({ type });
+    assert.deepEqual(await result, { type });
+  }
 });
 
 test('설치된 Supabase SDK가 OAuth 요청에 시도 식별자를 쿼리로 전달합니다', async () => {

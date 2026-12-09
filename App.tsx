@@ -1,5 +1,5 @@
 import { StatusBar } from 'expo-status-bar';
-import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from 'react';
 import MapView, { PROVIDER_GOOGLE } from 'react-native-maps';
 import {
   ActivityIndicator,
@@ -50,15 +50,16 @@ import { getTripPhase } from './src/domain/tripLifecycle';
 import { formatTripDday, getMillisecondsUntilNextSeoulDay, getTripDday } from './src/domain/tripDday';
 import { getSignupPasswordError, getSignupPasswordRequirements } from './src/domain/passwordPolicy';
 import { hasVerifiedEmailForApp, isDuplicateSignupResponse } from './src/domain/authSignup';
-import { createAuthCallbackHandler } from './src/domain/authCallback';
+import { createAuthCallbackHandler, parseAuthCallback } from './src/domain/authCallback';
+import { AUTH_BROWSER_TIMEOUT_MS, AuthAttempt, AuthTimeoutError } from './src/domain/authFlow';
 import { buildGroupMemberNames, buildRemoteFriendInvites, mergeSelectedFriendNames } from './src/domain/groupCreation';
 import { CreationRequest } from './src/domain/creationRequest';
 import { applyGroupEdits, buildGroupEditFriendAdditions, buildGroupEditFriendInvites, getMemberRemovalError, shouldIgnoreGroupEditBack } from './src/domain/groupEditing';
 import { formatGroupInvitationLink, GroupInvitationLinkSession, parseGroupInvitationLink, type GroupInvitationLink } from './src/domain/groupInvitationLink';
 import * as WebBrowser from 'expo-web-browser';
 import * as ExpoLinking from 'expo-linking';
-import { isSupabaseConfigured, supabase } from './src/data/supabase';
-import type { User } from '@supabase/supabase-js';
+import { exchangeAuthCode, isSupabaseConfigured, supabase } from './src/data/supabase';
+import type { Session, User } from '@supabase/supabase-js';
 import { getNicknameError, normalizeFriendCode, normalizeNickname } from './src/domain/nickname';
 import { cancelFriendRequest, isNicknameAvailable, loadSocialData, removeFriend, respondFriendRequest, saveProfile, searchFriend, sendFriendRequest, type FriendEntry, type SocialData, type SocialProfile } from './src/data/social';
 import { loadFriendNotifications, markFriendNotificationRead, type FriendNotification } from './src/data/friendNotifications';
@@ -94,6 +95,13 @@ import Storage from 'expo-sqlite/kv-store';
 WebBrowser.maybeCompleteAuthSession();
 
 const authRedirectUrl = () => ExpoLinking.createURL('auth/callback');
+
+const SOCIAL_AUTH_MESSAGES = {
+  url: ['로그인 주소를 만들지 못했어요.', '로그인 주소를 만드는 시간이 초과됐어요.'],
+  browser: ['브라우저에서 앱으로 돌아오지 못했어요.', '계정 선택과 앱 복귀를 기다리는 시간이 초과됐어요.'],
+  exchange: ['인증 코드를 확인하지 못했어요.', '인증 코드를 확인하는 시간이 초과됐어요.'],
+  session: ['로그인 상태를 확인하지 못했어요.', '로그인 상태를 확인하는 시간이 초과됐어요.'],
+} as const;
 
 function invitationLinkErrorMessage(error: unknown) {
   switch (error instanceof Error ? error.message : '') {
@@ -324,6 +332,15 @@ export default function App() {
   const expenseDraftAction = useRef<symbol | null>(null);
   const [authUser, setAuthUser] = useState<User | null>(null);
   const [authStatus, setAuthStatus] = useState<'checking' | 'unconfigured' | 'signed-out' | 'signed-in'>('checking');
+  const [authInitAttempt, setAuthInitAttempt] = useState(0);
+  const [authInitError, setAuthInitError] = useState('');
+  const authLinkAttempt = useRef<AuthAttempt | null>(null);
+  const socialAuthAttempt = useRef<{
+    attempt: AuthAttempt;
+    id: string;
+    receiveUrl: (url: string) => void;
+    receiveSession: (session: Session | null) => void;
+  } | null>(null);
   const [authMode, setAuthMode] = useState<'sign-in' | 'sign-up'>('sign-in');
   const [authName, setAuthName] = useState('');
   const [authEmail, setAuthEmail] = useState('');
@@ -346,6 +363,7 @@ export default function App() {
   const [authMessage, setAuthMessage] = useState('');
   const [socialState, setSocialState] = useState<'loading' | 'ready' | 'error'>('loading');
   const [socialError, setSocialError] = useState('');
+  const [profileLoadAttempt, setProfileLoadAttempt] = useState(0);
   const [socialProfile, setSocialProfile] = useState<SocialProfile | null>(null);
   const [socialData, setSocialData] = useState<SocialData | null>(null);
   const [profilePhotoUri, setProfilePhotoUri] = useState<string | null>(null);
@@ -414,11 +432,12 @@ export default function App() {
   const remoteGroupRefreshGeneration = useRef(new RemoteGroupRefreshGeneration());
   remoteGroupRefreshGeneration.current.setActiveUser(activeNotificationUser.current);
   useEffect(() => {
+    const request = new AuthAttempt();
     let active = true;
-    void Promise.all([loadLegacyMigrationSnapshot(), loadLocalMigrationJob()])
+    void request.wait(() => Promise.all([loadLegacyMigrationSnapshot(), loadLocalMigrationJob()]))
       .then(([groups, job]) => { if (active) setLegacyMigration({ groups, job }); })
       .catch(() => { if (active) setLegacyMigration('error'); });
-    return () => { active = false; };
+    return () => { active = false; request.cancel(); };
   }, [migrationLoadAttempt]);
   useEffect(() => {
     if (migrationUser && activeNotificationUser.current !== migrationUser) {
@@ -430,12 +449,12 @@ export default function App() {
   const [accountReturnScreen, setAccountReturnScreen] = useState<Screen>('home');
   const [notificationsEnabled, setNotificationsEnabled] = useState(true);
   const [profileBusy, setProfileBusy] = useState(false);
-  const [handleAuthCallback] = useState(() => createAuthCallbackHandler(authRedirectUrl(), async (code) => {
-    if (!supabase) throw new Error('계정 연결 설정이 필요해요.');
-    const { data, error } = await supabase.auth.exchangeCodeForSession(code);
-    if (error) throw error;
-    if (!hasVerifiedEmailForApp(data.session?.user)) throw new Error('로그인 세션을 확인하지 못했어요.');
-  }));
+  const [handleAuthCallback] = useState(() => createAuthCallbackHandler(authRedirectUrl(),
+    (code, { attempt, flowId }: { attempt: AuthAttempt; flowId?: string }) => attempt.wait(async (signal, deadline) => {
+      const { data, error } = await exchangeAuthCode(code, signal, deadline, flowId);
+      if (error) throw error;
+      return data.session;
+    })));
   const contentScroll = useRef<ScrollViewInstance>(null);
   const authNameInput = useRef<TextInputInstance>(null);
   const authEmailInput = useRef<TextInputInstance>(null);
@@ -451,42 +470,75 @@ export default function App() {
   const expenseAmountInput = useRef<TextInputInstance>(null);
   const friendCodeInput = useRef<TextInputInstance>(null);
 
+  const applyAuthUser = useCallback((sessionUser: User | null) => {
+    const verifiedUser = hasVerifiedEmailForApp(sessionUser) ? sessionUser : null;
+    const nextUserId = verifiedUser?.id ?? null;
+    if (activeNotificationUser.current !== nextUserId) {
+      groupCreation.reset();
+      tripCreation.reset();
+      photoAccountEpoch.current += 1;
+      photoGroupAccess.current.clear();
+      observedTripPhotos.current.clear();
+      tripSyncRevisions.current.clear();
+      tripSyncVersions.current.clear();
+    }
+    if (activeNotificationUser.current !== null && activeNotificationUser.current !== nextUserId) {
+      setInvitationLinkPreview(null);
+      setInvitationPasteDraft(null);
+      setInvitationIssueDraft(null);
+      editGroupBase.current = null;
+      editTripBase.current = null;
+      remoteGroupListUser.current = null;
+    }
+    activeNotificationUser.current = nextUserId;
+    remoteGroupRefreshGeneration.current.setActiveUser(nextUserId);
+    setInvitationLink(linkSession.setUser(nextUserId));
+    setAuthUser(verifiedUser);
+    setAuthStatus(verifiedUser ? 'signed-in' : 'signed-out');
+  }, [groupCreation, linkSession, tripCreation]);
+
   useEffect(() => {
     const client = supabase;
     if (!client) {
       setAuthStatus('unconfigured');
       return;
     }
+    const request = new AuthAttempt();
     let active = true;
-    const { data: authListener } = client.auth.onAuthStateChange((_event, session) => {
-      if (!active) return;
-      const sessionUser = session?.user ?? null;
-      const verifiedUser = hasVerifiedEmailForApp(sessionUser) ? sessionUser : null;
-      const nextUserId = verifiedUser?.id ?? null;
-      if (activeNotificationUser.current !== nextUserId) {
-        groupCreation.reset();
-        tripCreation.reset();
-        photoAccountEpoch.current += 1;
-        photoGroupAccess.current.clear();
-        observedTripPhotos.current.clear();
-        tripSyncRevisions.current.clear();
-        tripSyncVersions.current.clear();
+    let initialized = false;
+    let latestUser: User | null | undefined;
+    const { data: authListener } = client.auth.onAuthStateChange((event, session) => {
+      if (!active || event === 'INITIAL_SESSION') return;
+      const social = socialAuthAttempt.current;
+      if (social) {
+        if (event === 'SIGNED_IN' || event === 'SIGNED_OUT') social.receiveSession(session);
+        return;
       }
-      if (activeNotificationUser.current !== null && activeNotificationUser.current !== nextUserId) {
-        setInvitationLinkPreview(null);
-        setInvitationPasteDraft(null);
-        setInvitationIssueDraft(null);
-        editGroupBase.current = null;
-        editTripBase.current = null;
-        remoteGroupListUser.current = null;
-      }
-      activeNotificationUser.current = nextUserId;
-      remoteGroupRefreshGeneration.current.setActiveUser(nextUserId);
-      setInvitationLink(linkSession.setUser(nextUserId));
-      setAuthUser(verifiedUser);
-      setAuthStatus(verifiedUser ? 'signed-in' : 'signed-out');
+      latestUser = session?.user ?? null;
+      if (initialized) applyAuthUser(latestUser);
     });
+    void request.wait(() => client.auth.getSession()).then(({ data, error }) => {
+      if (!active) return;
+      if (error) throw error;
+      initialized = true;
+      applyAuthUser(latestUser === undefined ? data.session?.user ?? null : latestUser);
+    }).catch((error) => {
+      if (!active) return;
+      active = false;
+      authListener.subscription.unsubscribe();
+      setAuthInitError(error instanceof AuthTimeoutError
+        ? '저장된 로그인 상태를 확인하는 시간이 초과됐어요.'
+        : '저장된 로그인 상태를 확인하지 못했어요.');
+    });
+    return () => {
+      active = false;
+      request.cancel();
+      authListener.subscription.unsubscribe();
+    };
+  }, [applyAuthUser, authInitAttempt]);
 
+  useEffect(() => {
+    let active = true;
     let receivedLiveInvitation = false;
     const handleIncomingUrl = async (url: string | null, live: boolean) => {
       if (!active || !url) return;
@@ -498,18 +550,37 @@ export default function App() {
         }
         return;
       }
+      let request: AuthAttempt | null = null;
       try {
-        await handleAuthCallback(url);
+        const callback = parseAuthCallback(authRedirectUrl(), url);
+        if (!callback?.code) return;
+        const social = socialAuthAttempt.current;
+        if (callback.attemptId !== null) {
+          if (social?.id === callback.attemptId) social.receiveUrl(url);
+          return;
+        }
+        if (social || authLinkAttempt.current) return;
+        request = new AuthAttempt();
+        authLinkAttempt.current = request;
+        const session = await handleAuthCallback(url, { attempt: request });
+        if (session && !hasVerifiedEmailForApp(session.user)) throw new Error('Unverified auth link session');
       } catch (error) {
-        if (active) setAuthMessage(error instanceof Error ? error.message : '인증 링크를 확인하지 못했어요.');
+        if (active && request && authLinkAttempt.current === request) setAuthMessage(error instanceof AuthTimeoutError
+          ? '인증 링크 확인 시간이 초과됐어요. 로그인 화면에서 다시 시도해 주세요.'
+          : '인증 링크를 확인하지 못했어요. 로그인 화면에서 다시 시도해 주세요.');
+      } finally {
+        if (request && authLinkAttempt.current === request) authLinkAttempt.current = null;
       }
     };
     void Linking.getInitialURL().then((url) => handleIncomingUrl(url ?? null, false)).catch(() => undefined);
     const linkListener = Linking.addEventListener('url', ({ url }) => { void handleIncomingUrl(url, true); });
     return () => {
       active = false;
-      authListener.subscription.unsubscribe();
       linkListener.remove();
+      authLinkAttempt.current?.cancel();
+      authLinkAttempt.current = null;
+      socialAuthAttempt.current?.attempt.cancel();
+      socialAuthAttempt.current = null;
     };
   }, [handleAuthCallback, linkSession]);
 
@@ -669,23 +740,29 @@ export default function App() {
       setSocialData(null);
       return;
     }
+    const client = supabase;
+    const userId = authUser.id;
+    const request = new AuthAttempt();
     let active = true;
     setSocialState('loading');
     setSocialError('');
-    loadSocialData(supabase).then((data) => {
-      if (!active) return;
+    void request.wait(() => loadSocialData(client)).then((data) => {
+      if (!active || activeNotificationUser.current !== userId) return;
+      if (data.profile.user_id !== userId) throw new Error('Unexpected account profile');
       setSocialData(data);
       setSocialProfile(data.profile);
       setNicknameDraft(data.profile.nickname ?? getAccountNickname(authUser));
       setNotificationsEnabled(data.profile.notifications_enabled);
       setSocialState('ready');
     }).catch((error) => {
-      if (!active) return;
-      setSocialError(error instanceof Error ? error.message : '계정 정보를 불러오지 못했어요.');
+      if (!active || activeNotificationUser.current !== userId) return;
+      setSocialError(error instanceof AuthTimeoutError
+        ? '프로필을 불러오는 시간이 초과됐어요. 인터넷 연결을 확인한 뒤 다시 시도해 주세요.'
+        : '계정 프로필을 읽지 못했어요. 인터넷 연결을 확인한 뒤 다시 시도해 주세요.');
       setSocialState('error');
     });
-    return () => { active = false; };
-  }, [authStatus, authUser?.id]);
+    return () => { active = false; request.cancel(); };
+  }, [authStatus, authUser?.id, profileLoadAttempt]);
 
   useEffect(() => {
     let active = true;
@@ -853,7 +930,6 @@ export default function App() {
 
   useEffect(() => {
     const userId = authStatus === 'signed-in' ? authUser?.id ?? null : null;
-    let active = true;
 
     setGroups([]);
     expenseDraftAction.current = null;
@@ -868,14 +944,14 @@ export default function App() {
     setStorageUserId(null);
     setStorageState('loading');
 
-    if (!userId) {
-      return () => { active = false; };
-    }
+    if (!userId) return;
 
+    const request = new AuthAttempt();
+    let active = true;
     const store = createAccountGroupStore(userId);
-    Promise.all([store.loadAll(), store.loadDeletedGroupIds()])
+    void request.wait(() => Promise.all([store.loadAll(), store.loadDeletedGroupIds()]))
       .then(([savedGroups, savedDeletedGroupIds]) => {
-        if (!active) return;
+        if (!active || activeNotificationUser.current !== userId) return;
         setDeletedGroupIds(savedDeletedGroupIds);
         const deletedIds = new Set(savedDeletedGroupIds);
         const legacyCache = new Directory(Paths.cache, 'moyeogo-trip-photos').uri;
@@ -891,12 +967,14 @@ export default function App() {
         setStorageUserId(userId);
         setStorageState('ready');
       })
-      .catch(() => {
-        if (!active) return;
-        setStorageError('이 계정의 여행 기록을 읽지 못했어요. 기록을 덮어쓰지 않도록 앱을 열지 않았습니다.');
+      .catch((error) => {
+        if (!active || activeNotificationUser.current !== userId) return;
+        setStorageError(error instanceof AuthTimeoutError
+          ? '이 기기에 저장된 여행 기록을 읽는 시간이 초과됐어요. 다시 시도해 주세요.'
+          : '이 기기에 저장된 여행 기록을 읽지 못했어요. 다시 시도해 주세요.');
         setStorageState('error');
       });
-    return () => { active = false; };
+    return () => { active = false; request.cancel(); };
   }, [authStatus, authUser?.id, storageLoadAttempt]);
 
   useEffect(() => {
@@ -1594,32 +1672,120 @@ export default function App() {
   };
 
   const signInWithSocial = async (provider: 'google' | 'kakao') => {
-    if (!supabase) return;
+    const client = supabase;
+    if (!client || authBusy || socialAuthAttempt.current) return;
+    authLinkAttempt.current?.cancel();
+    authLinkAttempt.current = null;
+    const providerName = provider === 'google' ? 'Google' : '카카오';
+    const attempt = new AuthAttempt();
+    const id = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
+    let lastSession: Session | null = null;
+    let confirmSession = (_session: Session | null) => {};
+    const social = {
+      attempt,
+      id,
+      receiveUrl: (_url: string) => {},
+      receiveSession: (session: Session | null) => {
+        lastSession = session;
+        confirmSession(session);
+      },
+    };
+    const callbackUrl = new Promise<string>((resolve) => { social.receiveUrl = resolve; });
+    socialAuthAttempt.current = social;
+    let stage: keyof typeof SOCIAL_AUTH_MESSAGES = 'url';
     setAuthBusy(true);
-    setAuthMessage('');
+    setAuthMessage(`${providerName} 로그인 주소를 준비하고 있어요.`);
     try {
       const redirectTo = authRedirectUrl();
-      const { data, error } = await supabase.auth.signInWithOAuth({
+      const { data, error } = await attempt.wait(() => client.auth.signInWithOAuth({
         provider,
         options: {
-          redirectTo,
+          // Supabase PKCE preserves fragments without changing the allow-listed URL.
+          redirectTo: `${redirectTo}#moyeogo_attempt=${id}`,
           skipBrowserRedirect: true,
           queryParams: { prompt: 'select_account' },
         },
-      });
+      }));
+      if (socialAuthAttempt.current !== social) return;
       if (error) throw error;
-      if (!data.url) throw new Error('로그인 주소를 만들지 못했어요.');
-      const result = await WebBrowser.openAuthSessionAsync(data.url, redirectTo);
-      if (result.type === 'success') {
-        const exchange = handleAuthCallback(result.url);
-        if (!exchange) throw new Error('인증 완료 코드를 받지 못했어요.');
-        await exchange;
-        setAuthMessage('로그인되었습니다.');
+      const loginUrl = data.url;
+      if (!loginUrl) throw new Error('Missing OAuth URL');
+
+      stage = 'browser';
+      setAuthMessage(`${providerName}에서 계정을 선택한 뒤 앱으로 돌아와 주세요.`);
+      const result = await attempt.wait(async (signal) => {
+        let returnTimer: ReturnType<typeof setTimeout> | undefined;
+        let waitingForReturn = true;
+        let dismissBrowser = () => {};
+        const stopped = new Promise<null>((resolve) => {
+          dismissBrowser = () => {
+            resolve(null);
+            try { WebBrowser.dismissAuthSession(); } catch { /* Android requires closing the tab in the browser. */ }
+          };
+        });
+        signal.addEventListener('abort', dismissBrowser);
+        try {
+          const linkedResult = callbackUrl.then((url) => ({ type: 'success' as const, url }));
+          const browserResult = WebBrowser.openAuthSessionAsync(loginUrl, redirectTo).then((result) => {
+            if (!waitingForReturn || signal.aborted) return result;
+            if (result.type === 'success') {
+              const callbackId = parseAuthCallback(redirectTo, result.url)?.attemptId;
+              if (callbackId && callbackId !== id) return linkedResult;
+            }
+            if (Platform.OS !== 'android' || result.type !== 'dismiss') return result;
+            // Android can report the app as active before delivering the deep link.
+            return new Promise<typeof result>((resolve) => {
+              returnTimer = setTimeout(() => resolve(result), 750);
+            });
+          });
+          return await Promise.race([
+            browserResult,
+            linkedResult,
+            stopped,
+          ]);
+        } finally {
+          waitingForReturn = false;
+          clearTimeout(returnTimer);
+          signal.removeEventListener('abort', dismissBrowser);
+        }
+      }, AUTH_BROWSER_TIMEOUT_MS);
+      if (socialAuthAttempt.current !== social || !result) return;
+      if (result.type === 'cancel' || result.type === 'dismiss') {
+        setAuthMessage(`${providerName} 로그인을 취소했어요. 로그인 버튼을 눌러 다시 시도해 주세요.`);
+        return;
       }
+      if (result.type !== 'success') throw new Error('Browser did not return a callback');
+      stage = 'exchange';
+      setAuthMessage('인증 코드를 확인하고 있어요.');
+      const exchange = handleAuthCallback(result.url, { attempt, flowId: data.flowId ?? undefined }, id);
+      if (!exchange) throw new Error('Missing OAuth code');
+      const exchangedSession = await exchange;
+      if (socialAuthAttempt.current !== social) return;
+
+      stage = 'session';
+      setAuthMessage('로그인 상태를 확인하고 있어요.');
+      // The SDK may emit SIGNED_IN before the code exchange resolves.
+      const user = await attempt.wait(() => new Promise<User>((resolve) => {
+        confirmSession = (session) => {
+          if (session?.access_token === exchangedSession.access_token) resolve(session.user);
+        };
+        confirmSession(lastSession);
+      }));
+      if (socialAuthAttempt.current !== social) return;
+      if (!hasVerifiedEmailForApp(user)) throw new Error('OAuth session could not be confirmed');
+      applyAuthUser(user);
+      setAuthMessage('');
     } catch (error) {
-      setAuthMessage(error instanceof Error ? error.message : '소셜 로그인을 완료하지 못했어요.');
+      if (socialAuthAttempt.current !== social) return;
+      const message = SOCIAL_AUTH_MESSAGES[stage][error instanceof AuthTimeoutError ? 1 : 0];
+      const closeBrowser = stage === 'browser' && Platform.OS === 'android' ? ' 열려 있는 브라우저 탭을 닫아 주세요.' : '';
+      setAuthMessage(`${providerName} 로그인에 문제가 생겼어요. ${message}${closeBrowser} 로그인 버튼을 눌러 다시 시도해 주세요.`);
     } finally {
-      setAuthBusy(false);
+      attempt.cancel();
+      if (socialAuthAttempt.current === social) {
+        socialAuthAttempt.current = null;
+        setAuthBusy(false);
+      }
     }
   };
 
@@ -4097,8 +4263,17 @@ export default function App() {
       <SafeAreaView style={styles.safeArea}>
         <StatusBar style="dark" />
         <View style={styles.storageGate}>
-          <ActivityIndicator size="large" color={colors.primary} />
-          <Text style={styles.storageGateTitle}>로그인 상태를 확인하고 있어요</Text>
+          {authInitError ? <>
+            <Text style={styles.storageGateTitle} accessibilityRole="alert">{authInitError}</Text>
+            <Text style={styles.storageGateDescription}>인터넷 연결을 확인한 뒤 다시 시도해 주세요.</Text>
+            <PrimaryButton title="다시 시도" onPress={() => {
+              setAuthInitError('');
+              setAuthInitAttempt((current) => current + 1);
+            }} />
+          </> : <>
+            <ActivityIndicator size="large" color={colors.primary} />
+            <Text style={styles.storageGateTitle}>로그인 상태를 확인하고 있어요</Text>
+          </>}
         </View>
       </SafeAreaView>
     );
@@ -4131,16 +4306,12 @@ export default function App() {
 
   if (socialState === 'error') {
     return <SafeAreaView style={styles.safeArea}><StatusBar style="dark" /><View style={styles.storageGate}>
-      <Text style={styles.storageGateTitle}>계정 설정을 불러오지 못했어요</Text>
-      <Text style={styles.storageGateDescription}>친구와 닉네임 기능을 위해 Supabase 프로필 마이그레이션을 적용해야 해요. 오류: {socialError}</Text>
-      <Pressable onPress={() => {
-        if (!supabase) return;
+      <Text style={styles.storageGateTitle}>계정 프로필을 불러오지 못했어요</Text>
+      <Text style={styles.storageGateDescription} accessibilityRole="alert">{socialError}</Text>
+      <PrimaryButton title="다시 시도" onPress={() => {
         setSocialState('loading');
-        void loadSocialData(supabase).then((data) => {
-          setSocialData(data); setSocialProfile(data.profile); setNicknameDraft(data.profile.nickname ?? getAccountNickname(authUser));
-          setNotificationsEnabled(data.profile.notifications_enabled); setSocialState('ready');
-        }).catch((error) => { setSocialError(error instanceof Error ? error.message : '프로필을 불러오지 못했어요.'); setSocialState('error'); });
-      }} style={styles.primaryButton} accessibilityRole="button"><Text style={styles.primaryButtonText}>다시 시도</Text></Pressable>
+        setProfileLoadAttempt((current) => current + 1);
+      }} />
       <Pressable onPress={() => { void signOut(); }} style={styles.authModeSwitch} disabled={authBusy} accessibilityRole="button">
         <Text style={styles.authModeSwitchAction}>{authBusy ? '로그아웃 중…' : '로그아웃'}</Text>
       </Pressable>

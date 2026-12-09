@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { getSignupPasswordError, getSignupPasswordRequirements } from '../src/domain/passwordPolicy.ts';
 import { hasVerifiedEmailForApp, isDuplicateSignupResponse } from '../src/domain/authSignup.ts';
-import { createAuthCallbackHandler } from '../src/domain/authCallback.ts';
+import { createAuthCallbackHandler, parseAuthCallback } from '../src/domain/authCallback.ts';
+import { AuthAttempt, AuthTimeoutError } from '../src/domain/authFlow.ts';
 
 test('signup password requires eight characters, an uppercase letter, and a supported symbol', () => {
   assert.deepEqual(getSignupPasswordRequirements('Abcdefg!').map(({ met }) => met), [true, true, true]);
@@ -60,6 +61,78 @@ test('duplicate OAuth callbacks wait for the same exchange and receive its failu
   await Promise.all([assert.rejects(linking, failure), assert.rejects(browser, failure)]);
   await handleCallback('moyeogo://auth/callback?code=next-code');
   assert.deepEqual(codes, ['first-code', 'next-code']);
+});
+
+test('인증 요청이 시간 초과되면 중단하고 다음 시도는 새 응답으로 완료합니다', async (t) => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'] });
+  const first = new AuthAttempt();
+  const oldReply = Promise.withResolvers();
+  let firstSignal;
+  const delivered = [];
+  const initial = first.wait((signal) => {
+    firstSignal = signal;
+    return oldReply.promise;
+  }, 30_000).then((value) => delivered.push(value));
+  const timedOut = assert.rejects(initial, AuthTimeoutError);
+  await Promise.resolve();
+  t.mock.timers.tick(30_000);
+  await timedOut;
+  assert.equal(firstSignal.aborted, true);
+
+  const retry = new AuthAttempt();
+  const newReply = Promise.withResolvers();
+  const current = retry.wait(() => newReply.promise).then((value) => delivered.push(value));
+  oldReply.resolve('오래된 응답');
+  await oldReply.promise;
+  assert.deepEqual(delivered, []);
+  newReply.resolve('새 응답');
+  await current;
+  assert.deepEqual(delivered, ['새 응답']);
+});
+
+test('브라우저에서 돌아온 시각이 제한을 넘기면 지연된 타이머보다 먼저 만료를 확인합니다', async (t) => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'] });
+  const attempt = new AuthAttempt();
+  const reply = Promise.withResolvers();
+  const completed = attempt.wait(() => reply.promise, 120_000);
+  const timedOut = assert.rejects(completed, AuthTimeoutError);
+  await Promise.resolve();
+  t.mock.timers.setTime(Date.now() + 120_001);
+  reply.resolve('늦은 브라우저 응답');
+  await timedOut;
+});
+
+test('정리된 인증 시도는 대기를 해제하고 나중에 도착한 응답을 무시합니다', async () => {
+  const attempt = new AuthAttempt();
+  const reply = Promise.withResolvers();
+  const completed = attempt.wait(() => reply.promise);
+  await Promise.resolve();
+  attempt.cancel();
+  reply.resolve('이전 응답');
+  await assert.rejects(completed, /Auth attempt cancelled/);
+});
+
+test('시도 식별자가 있는 브라우저와 Linking 복귀 주소는 동일한 코드를 한 번만 교환합니다', async () => {
+  const redirect = 'moyeogo://auth/callback';
+  const previousUrl = `${redirect}?code=old-code#moyeogo_attempt=first`;
+  const currentUrl = `${redirect}?code=new-code#moyeogo_attempt=retry`;
+  const codes = [];
+  const reply = Promise.withResolvers();
+  const handleCallback = createAuthCallbackHandler(redirect, (code, attemptId) => {
+    codes.push([code, attemptId]);
+    return reply.promise;
+  });
+  const acceptCurrentCallback = (url) => handleCallback(url, 'retry', 'retry');
+
+  assert.equal(parseAuthCallback(redirect, currentUrl)?.attemptId, 'retry');
+  assert.equal(acceptCurrentCallback(previousUrl), null);
+  assert.equal(acceptCurrentCallback(`${redirect}?code=unmarked`), null);
+  const linking = acceptCurrentCallback(currentUrl);
+  const browser = acceptCurrentCallback(currentUrl);
+  assert.equal(browser, linking);
+  assert.deepEqual(codes, [['new-code', 'retry']]);
+  reply.resolve('완료');
+  assert.equal(await linking, '완료');
 });
 
 function signOutFixture(unregisterPushToken) {

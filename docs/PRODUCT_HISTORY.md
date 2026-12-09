@@ -890,3 +890,8 @@
 
 - **요청과 이유** 사용자가 최신 Expo Go에서 SDK 58만 지원한다고 알려 주었고, SDK 57에서 SDK 58로의 전환을 마무리해 달라고 요청했습니다. [Expo SDK 58 릴리스 안내](https://expo.dev/changelog/sdk-58#expo-go)
 - **결과** React Native 0.88의 공개 인스턴스 타입과 Expo 파일 읽기·쓰기 API에 맞췄습니다. SDK 58의 Android 빌드 설정과 지도 플러그인 설정을 반영했습니다. [기술 결정](DECISIONS.md#repository-and-client-stack), [실기기 확인 순서](tasks/ANDROID_PHONE_TEST_CHECKLIST.md#expo-sdk-58-실기기-확인)
+
+### 131. Google 로그인과 앱 초기화의 무한 대기 줄이기
+
+- **요청과 이유** Google 계정을 선택한 뒤 로딩이 계속된다는 제보가 있었습니다. 사용자는 어느 단계에서 멈췄는지 화면에서 확인하고 다시 시도할 수 있기를 요청했습니다.
+- **결과** 로그인 주소, 브라우저 복귀, 인증 코드, 로그인 상태, 프로필, 기기 여행 기록의 대기에 제한을 두고 단계별 안내와 재시도를 연결했습니다. Android와 iOS에서 실제 브라우저 복귀와 로그인 유지 확인이 남아 있습니다. [동작 기준](DECISIONS.md#repository-and-client-stack), [실기기 확인 순서](tasks/ANDROID_PHONE_TEST_CHECKLIST.md#google-로그인-대기와-재시도)

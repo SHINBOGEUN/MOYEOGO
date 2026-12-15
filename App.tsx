@@ -1,4 +1,3 @@
-import { isRunningInExpoGo } from 'expo';
 import { StatusBar } from 'expo-status-bar';
 import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from 'react';
 import MapView, { PROVIDER_GOOGLE } from 'react-native-maps';
@@ -53,12 +52,10 @@ import { getSignupPasswordError, getSignupPasswordRequirements } from './src/dom
 import { hasVerifiedEmailForApp, isDuplicateSignupResponse } from './src/domain/authSignup';
 import {
   createAuthCallbackHandler,
-  createSocialAuthRedirectUrl,
-  matchesSocialAuthAttempt,
   parseAuthCallback,
   waitForSocialAuthReturn,
 } from './src/domain/authCallback';
-import { AUTH_BROWSER_TIMEOUT_MS, AuthAttempt, AuthTimeoutError } from './src/domain/authFlow';
+import { AUTH_BROWSER_TIMEOUT_MS, AuthAttempt, AuthDiagnostics, AuthTimeoutError, authFailureStatus, type AuthDiagnostic } from './src/domain/authFlow';
 import { buildGroupMemberNames, buildRemoteFriendInvites, mergeSelectedFriendNames } from './src/domain/groupCreation';
 import { CreationRequest } from './src/domain/creationRequest';
 import { applyGroupEdits, buildGroupEditFriendAdditions, buildGroupEditFriendInvites, getMemberRemovalError, shouldIgnoreGroupEditBack } from './src/domain/groupEditing';
@@ -66,7 +63,7 @@ import { formatGroupInvitationLink, GroupInvitationLinkSession, parseGroupInvita
 import * as WebBrowser from 'expo-web-browser';
 import * as ExpoLinking from 'expo-linking';
 import { exchangeAuthCode, isSupabaseConfigured, supabase } from './src/data/supabase';
-import type { Session, User } from '@supabase/supabase-js';
+import type { User } from '@supabase/supabase-js';
 import { getNicknameError, normalizeFriendCode, normalizeNickname } from './src/domain/nickname';
 import { cancelFriendRequest, isNicknameAvailable, loadSocialData, removeFriend, respondFriendRequest, saveProfile, searchFriend, sendFriendRequest, type FriendEntry, type SocialData, type SocialProfile } from './src/data/social';
 import { loadFriendNotifications, markFriendNotificationRead, type FriendNotification } from './src/data/friendNotifications';
@@ -107,7 +104,6 @@ const SOCIAL_AUTH_MESSAGES = {
   url: ['로그인 주소를 만들지 못했어요.', '로그인 주소를 만드는 시간이 초과됐어요.'],
   browser: ['브라우저에서 앱으로 돌아오지 못했어요.', '계정 선택과 앱 복귀를 기다리는 시간이 초과됐어요.'],
   exchange: ['인증 코드를 확인하지 못했어요.', '인증 코드를 확인하는 시간이 초과됐어요.'],
-  session: ['로그인 상태를 확인하지 못했어요.', '로그인 상태를 확인하는 시간이 초과됐어요.'],
 } as const;
 
 function invitationLinkErrorMessage(error: unknown) {
@@ -342,11 +338,10 @@ export default function App() {
   const [authInitAttempt, setAuthInitAttempt] = useState(0);
   const [authInitError, setAuthInitError] = useState('');
   const authLinkAttempt = useRef<AuthAttempt | null>(null);
+  const lastAuthLinkSource = useRef<'email' | 'social'>('email');
   const socialAuthAttempt = useRef<{
     attempt: AuthAttempt;
-    id: string;
-    receiveUrl: (url: string) => void;
-    receiveSession: (session: Session | null) => void;
+    receiveUrl: ((url: string) => void) | null;
   } | null>(null);
   const [authMode, setAuthMode] = useState<'sign-in' | 'sign-up'>('sign-in');
   const [authName, setAuthName] = useState('');
@@ -368,6 +363,14 @@ export default function App() {
   const [authResendSecondsRemaining, setAuthResendSecondsRemaining] = useState(0);
   const [authBusy, setAuthBusy] = useState(false);
   const [authMessage, setAuthMessage] = useState('');
+  const [authDiagnostic, setAuthDiagnostic] = useState<AuthDiagnostic | null>(null);
+  const [authDiagnostics] = useState(() => new AuthDiagnostics((diagnostic) => {
+    setAuthDiagnostic(diagnostic);
+    if (__DEV__ && diagnostic) {
+      const { stage, status, elapsedMs, browserResult, callbackSource } = diagnostic;
+      console.log('[auth] Login diagnostic', { stage, status, elapsedMs, browserResult, callbackSource });
+    }
+  }));
   const [cancelSocialReturn, setCancelSocialReturn] = useState<(() => void) | null>(null);
   const [socialState, setSocialState] = useState<'loading' | 'ready' | 'error'>('loading');
   const [socialError, setSocialError] = useState('');
@@ -457,10 +460,12 @@ export default function App() {
   const [accountReturnScreen, setAccountReturnScreen] = useState<Screen>('home');
   const [notificationsEnabled, setNotificationsEnabled] = useState(true);
   const [profileBusy, setProfileBusy] = useState(false);
-  const [handleAuthCallback] = useState(() => createAuthCallbackHandler(authRedirectUrl(),
+  const [authCallbackUrl] = useState(authRedirectUrl);
+  const [handleAuthCallback] = useState(() => createAuthCallbackHandler(authCallbackUrl,
     (code, { attempt, flowId }: { attempt: AuthAttempt; flowId?: string }) => attempt.wait(async (signal, deadline) => {
       const { data, error } = await exchangeAuthCode(code, signal, deadline, flowId);
       if (error) throw error;
+      if (data.session && !hasVerifiedEmailForApp(data.session.user)) throw new Error('Unverified auth link session');
       return data.session;
     })));
   const contentScroll = useRef<ScrollViewInstance>(null);
@@ -491,6 +496,7 @@ export default function App() {
       tripSyncVersions.current.clear();
     }
     if (activeNotificationUser.current !== null && activeNotificationUser.current !== nextUserId) {
+      authDiagnostics.clear();
       setInvitationLinkPreview(null);
       setInvitationPasteDraft(null);
       setInvitationIssueDraft(null);
@@ -503,7 +509,7 @@ export default function App() {
     setInvitationLink(linkSession.setUser(nextUserId));
     setAuthUser(verifiedUser);
     setAuthStatus(verifiedUser ? 'signed-in' : 'signed-out');
-  }, [groupCreation, linkSession, tripCreation]);
+  }, [authDiagnostics, groupCreation, linkSession, tripCreation]);
 
   useEffect(() => {
     const client = supabase;
@@ -516,12 +522,8 @@ export default function App() {
     let initialized = false;
     let latestUser: User | null | undefined;
     const { data: authListener } = client.auth.onAuthStateChange((event, session) => {
-      if (!active || event === 'INITIAL_SESSION') return;
-      const social = socialAuthAttempt.current;
-      if (social) {
-        if (event === 'SIGNED_IN' || event === 'SIGNED_OUT') social.receiveSession(session);
-        return;
-      }
+      // Social sign-in applies the session returned by its own code exchange.
+      if (!active || event === 'INITIAL_SESSION' || socialAuthAttempt.current) return;
       latestUser = session?.user ?? null;
       if (initialized) applyAuthUser(latestUser);
     });
@@ -560,18 +562,21 @@ export default function App() {
       }
       let request: AuthAttempt | null = null;
       try {
-        const callback = parseAuthCallback(authRedirectUrl(), url);
+        const callback = parseAuthCallback(authCallbackUrl, url);
         if (!callback) return;
         const social = socialAuthAttempt.current;
-        if (callback.attemptId !== null) {
-          if (social && matchesSocialAuthAttempt(callback, social.id)) social.receiveUrl(url);
+        if (social) {
+          if (live && social.receiveUrl && (callback.code || callback.error)) {
+            social.receiveUrl(url);
+          }
           return;
         }
-        if (!callback.code || callback.error || social || authLinkAttempt.current) return;
+        // The SDK's unscoped PKCE verifier may still belong to a cancelled social login.
+        if (!callback.code || callback.error || handleAuthCallback.hasExchange(callback.code) ||
+          lastAuthLinkSource.current === 'social' || authLinkAttempt.current) return;
         request = new AuthAttempt();
         authLinkAttempt.current = request;
-        const session = await handleAuthCallback(url, { attempt: request });
-        if (session && !hasVerifiedEmailForApp(session.user)) throw new Error('Unverified auth link session');
+        await handleAuthCallback(url, { attempt: request });
       } catch (error) {
         if (active && request && authLinkAttempt.current === request) setAuthMessage(error instanceof AuthTimeoutError
           ? '인증 링크 확인 시간이 초과됐어요. 로그인 화면에서 다시 시도해 주세요.'
@@ -590,7 +595,7 @@ export default function App() {
       socialAuthAttempt.current?.attempt.cancel();
       socialAuthAttempt.current = null;
     };
-  }, [handleAuthCallback, linkSession]);
+  }, [authCallbackUrl, handleAuthCallback, linkSession]);
 
   useEffect(() => {
     const userId = authStatus === 'signed-in' ? authUser?.id : null;
@@ -752,6 +757,7 @@ export default function App() {
     const userId = authUser.id;
     const request = new AuthAttempt();
     let active = true;
+    const reportProfile = authDiagnostics.start('profile');
     setSocialState('loading');
     setSocialError('');
     void request.wait(() => loadSocialData(client)).then((data) => {
@@ -762,15 +768,18 @@ export default function App() {
       setNicknameDraft(data.profile.nickname ?? getAccountNickname(authUser));
       setNotificationsEnabled(data.profile.notifications_enabled);
       setSocialState('ready');
+      reportProfile({ type: 'settled', status: 'success' });
+      authDiagnostics.clear();
     }).catch((error) => {
       if (!active || activeNotificationUser.current !== userId) return;
+      reportProfile({ type: 'settled', status: authFailureStatus(error) });
       setSocialError(error instanceof AuthTimeoutError
         ? '프로필을 불러오는 시간이 초과됐어요. 인터넷 연결을 확인한 뒤 다시 시도해 주세요.'
         : '계정 프로필을 읽지 못했어요. 인터넷 연결을 확인한 뒤 다시 시도해 주세요.');
       setSocialState('error');
     });
     return () => { active = false; request.cancel(); };
-  }, [authStatus, authUser?.id, profileLoadAttempt]);
+  }, [authDiagnostics, authStatus, authUser?.id, profileLoadAttempt]);
 
   useEffect(() => {
     let active = true;
@@ -882,7 +891,10 @@ export default function App() {
           rotatedPushToken.current = undefined;
           const result = await registerPushToken(client, userId, isCurrent, nativeToken);
           if (!isCurrent() || result === 'cancelled') return;
-          setPushMessage(result === 'permission-denied' ? '기기 알림 권한이 꺼져 있어요. 기기 설정에서 허용할 수 있어요.' : '');
+          // Unsupported runtimes have no device permission to enable.
+          setPushMessage(result === 'permission-denied'
+            ? '기기 알림 권한이 꺼져 있어요. 기기 설정에서 허용할 수 있어요.'
+            : '');
         } else {
           await unregisterPushToken(client, userId, isCurrent);
           if (isCurrent()) setPushMessage('');
@@ -1567,10 +1579,12 @@ export default function App() {
       Alert.alert('비밀번호를 입력해 주세요', '계정 비밀번호를 입력해 주세요.');
       return;
     }
+    authDiagnostics.clear();
     setAuthBusy(true);
     setAuthMessage('');
     try {
       if (authMode === 'sign-up') {
+        lastAuthLinkSource.current = 'email';
         const { data, error } = await supabase.auth.signUp({
           email,
           password: authPassword,
@@ -1683,37 +1697,25 @@ export default function App() {
     const client = supabase;
     if (!client || authBusy || socialAuthAttempt.current) return;
     const providerName = provider === 'google' ? 'Google' : '카카오';
-    if (isRunningInExpoGo()) {
-      setAuthMessage(`${providerName} 로그인은 설치형 모여Go 개발 빌드에서 할 수 있어요. 설치된 모여Go 앱에서 이 프로젝트를 열고 다시 시도해 주세요.`);
-      return;
-    }
     authLinkAttempt.current?.cancel();
     authLinkAttempt.current = null;
     const attempt = new AuthAttempt();
-    const id = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
-    let lastSession: Session | null = null;
-    let confirmSession = (_session: Session | null) => {};
     const social = {
       attempt,
-      id,
-      receiveUrl: (_url: string) => {},
-      receiveSession: (session: Session | null) => {
-        lastSession = session;
-        confirmSession(session);
-      },
+      receiveUrl: null as ((url: string) => void) | null,
     };
-    const callbackUrl = new Promise<string>((resolve) => { social.receiveUrl = resolve; });
     socialAuthAttempt.current = social;
     let stage: keyof typeof SOCIAL_AUTH_MESSAGES = 'url';
+    let report = authDiagnostics.start(stage);
     setAuthBusy(true);
     setAuthMessage(`${providerName} 로그인 주소를 준비하고 있어요.`);
     try {
-      const redirectTo = authRedirectUrl();
+      const redirectTo = authCallbackUrl;
+      lastAuthLinkSource.current = 'social';
       const { data, error } = await attempt.wait(() => client.auth.signInWithOAuth({
         provider,
         options: {
-          // Supabase preserves query parameters when it writes an OAuth error fragment.
-          redirectTo: createSocialAuthRedirectUrl(redirectTo, id),
+          redirectTo,
           skipBrowserRedirect: true,
           queryParams: { prompt: 'select_account' },
         },
@@ -1723,19 +1725,27 @@ export default function App() {
       const loginUrl = data.url;
       if (!loginUrl) throw new Error('Missing OAuth URL');
 
+      report({ type: 'settled', status: 'success' });
       stage = 'browser';
+      const reportBrowser = authDiagnostics.start(stage);
+      report = reportBrowser;
       setAuthMessage(`${providerName}에서 계정을 선택하면 앱으로 자동으로 돌아와요.`);
       const result = await attempt.wait((signal) => waitForSocialAuthReturn({
         openBrowser: () => WebBrowser.openAuthSessionAsync(loginUrl, redirectTo),
         dismissBrowser: () => {
           try { WebBrowser.dismissAuthSession(); } catch { /* Android requires closing the tab in the browser. */ }
         },
-        callbackUrl,
+        subscribeToCallback: (receive) => {
+          social.receiveUrl = receive;
+          return () => { social.receiveUrl = null; };
+        },
         redirectUrl: redirectTo,
-        attemptId: id,
+        hasExchange: handleAuthCallback.hasExchange,
         signal,
         android: Platform.OS === 'android',
+        onReturnEvent: reportBrowser,
         onWaitingForCallback: (cancel) => {
+          if (socialAuthAttempt.current !== social) return;
           setCancelSocialReturn(() => cancel);
           setAuthMessage(`${providerName} 로그인 결과를 기다리고 있어요. 그만 기다리려면 로그인 취소를 눌러 주세요.`);
         },
@@ -1743,37 +1753,42 @@ export default function App() {
       if (socialAuthAttempt.current !== social || !result) return;
       setCancelSocialReturn(null);
       if (result.type === 'cancel' || result.type === 'dismiss') {
+        report({ type: 'settled', status: 'cancelled' });
         setAuthMessage(`${providerName} 로그인을 취소했어요. 로그인 버튼을 눌러 다시 시도해 주세요.`);
         return;
       }
       if (result.type !== 'success') throw new Error('Browser did not return a callback');
       if (parseAuthCallback(redirectTo, result.url)?.error) {
+        report({ type: 'settled', status: 'failed' });
         setAuthMessage(`${providerName}에서 로그인을 완료하지 못했어요. 로그인 버튼을 눌러 다시 시도해 주세요.`);
         return;
       }
       stage = 'exchange';
-      setAuthMessage('인증 코드를 확인하고 있어요.');
-      const exchange = handleAuthCallback(result.url, { attempt, flowId: data.flowId ?? undefined }, id);
+      const exchange = handleAuthCallback(result.url, { attempt, flowId: data.flowId ?? undefined }, (status) => {
+        if (socialAuthAttempt.current !== social) return;
+        if (status === 'pending') {
+          reportBrowser({ type: 'settled', status: 'success' });
+          report = authDiagnostics.start('exchange');
+          setAuthMessage('인증 코드를 확인하고 있어요.');
+        } else {
+          report({ type: 'settled', status });
+        }
+      });
       if (!exchange) throw new Error('Missing OAuth code');
-      const exchangedSession = await exchange;
+      const user = (await exchange)?.user;
       if (socialAuthAttempt.current !== social) return;
 
-      stage = 'session';
-      setAuthMessage('로그인 상태를 확인하고 있어요.');
-      // The SDK may emit SIGNED_IN before the code exchange resolves.
-      const user = await attempt.wait(() => new Promise<User>((resolve) => {
-        confirmSession = (session) => {
-          if (session?.access_token === exchangedSession.access_token) resolve(session.user);
-        };
-        confirmSession(lastSession);
-      }));
-      if (socialAuthAttempt.current !== social) return;
-      if (!hasVerifiedEmailForApp(user)) throw new Error('OAuth session could not be confirmed');
+      if (!user || !hasVerifiedEmailForApp(user)) {
+        setAuthMessage(`${providerName} 로그인에 문제가 생겼어요. 앱에서 사용할 로그인 세션을 받지 못했어요. 로그인 버튼을 눌러 다시 시도해 주세요.`);
+        return;
+      }
       applyAuthUser(user);
       setAuthMessage('');
     } catch (error) {
       if (socialAuthAttempt.current !== social) return;
-      const message = SOCIAL_AUTH_MESSAGES[stage][error instanceof AuthTimeoutError ? 1 : 0];
+      const status = authFailureStatus(error);
+      report({ type: 'settled', status });
+      const message = SOCIAL_AUTH_MESSAGES[stage][status === 'timeout' ? 1 : 0];
       const closeBrowser = stage === 'browser' && Platform.OS === 'android' ? ' 열려 있는 브라우저 탭을 닫아 주세요.' : '';
       setAuthMessage(`${providerName} 로그인에 문제가 생겼어요. ${message}${closeBrowser} 로그인 버튼을 눌러 다시 시도해 주세요.`);
     } finally {
@@ -2884,6 +2899,7 @@ export default function App() {
             <Pressable
               onPress={() => {
                 setAuthMode((mode) => mode === 'sign-in' ? 'sign-up' : 'sign-in');
+                authDiagnostics.clear();
                 setShowEmailDomainOptions(false);
                 setAuthPassword('');
                 setAuthPasswordConfirmation('');
@@ -2926,13 +2942,8 @@ export default function App() {
           </>
         )
       )}
-      {authBusy ? <ActivityIndicator color={colors.primary} style={styles.authSpinner} /> : null}
-      {authMessage ? <Text style={styles.authMessage} accessibilityRole="alert">{authMessage}</Text> : null}
-      {cancelSocialReturn ? (
-        <Pressable onPress={cancelSocialReturn} style={styles.authModeSwitch} accessibilityRole="button">
-          <Text style={styles.authModeSwitchAction}>로그인 취소</Text>
-        </Pressable>
-      ) : null}
+      {authBusy && !authDiagnostic ? <ActivityIndicator color={colors.primary} style={styles.authSpinner} /> : null}
+      {authMessage && !authDiagnostic ? <Text style={styles.authMessage} accessibilityRole="alert">{authMessage}</Text> : null}
     </>
   );
 
@@ -4288,6 +4299,17 @@ export default function App() {
       <SafeAreaView style={styles.safeArea}>
         <StatusBar style="dark" />
         <View style={styles.authGateHeader}><BrandLogo editorial /></View>
+        {authDiagnostic ? (
+          <View style={styles.authGateDiagnostic}>
+            <AuthDiagnosticDetails diagnostic={authDiagnostic} />
+            {authMessage ? <Text style={styles.authMessage} accessibilityRole="alert">{authMessage}</Text> : null}
+            {cancelSocialReturn ? (
+              <Pressable onPress={cancelSocialReturn} style={styles.authModeSwitch} accessibilityRole="button">
+                <Text style={styles.authModeSwitchAction}>로그인 취소</Text>
+              </Pressable>
+            ) : null}
+          </View>
+        ) : null}
         <ScrollView
           ref={contentScroll}
           contentContainerStyle={styles.authGateContent}
@@ -4297,7 +4319,6 @@ export default function App() {
         >
           <Text style={styles.journalTripNote}>친구와 함께한 여행을 기록하는 곳</Text>
           {invitationLink?.kind === 'valid' ? <Text style={styles.cardDescription}>로그인하면 받은 모임 초대를 확인할 수 있어요.</Text> : null}
-          {renderLegacyPreview()}
           {legacyMigration === null ? <ActivityIndicator color={colors.primary} /> : renderAuthPanel()}
         </ScrollView>
       </SafeAreaView>
@@ -4305,13 +4326,18 @@ export default function App() {
   }
 
   if (socialState === 'loading') {
-    return <SafeAreaView style={styles.safeArea}><StatusBar style="dark" /><View style={styles.storageGate}><ActivityIndicator size="large" color={colors.primary} /><Text style={styles.storageGateTitle}>계정 프로필을 확인하고 있어요</Text></View></SafeAreaView>;
+    return <SafeAreaView style={styles.safeArea}><StatusBar style="dark" /><View style={styles.storageGate}>
+      <ActivityIndicator size="large" color={colors.primary} />
+      <Text style={styles.storageGateTitle}>계정 프로필을 확인하고 있어요</Text>
+      {authDiagnostic?.stage === 'profile' ? <AuthDiagnosticDetails diagnostic={authDiagnostic} /> : null}
+    </View></SafeAreaView>;
   }
 
   if (socialState === 'error') {
     return <SafeAreaView style={styles.safeArea}><StatusBar style="dark" /><View style={styles.storageGate}>
       <Text style={styles.storageGateTitle}>계정 프로필을 불러오지 못했어요</Text>
       <Text style={styles.storageGateDescription} accessibilityRole="alert">{socialError}</Text>
+      {authDiagnostic?.stage === 'profile' ? <AuthDiagnosticDetails diagnostic={authDiagnostic} /> : null}
       <PrimaryButton title="다시 시도" onPress={() => {
         setSocialState('loading');
         setProfileLoadAttempt((current) => current + 1);
@@ -5457,6 +5483,49 @@ export default function App() {
   );
 }
 
+const AUTH_STAGE_LABELS: Record<AuthDiagnostic['stage'], string> = {
+  url: '로그인 주소 준비',
+  browser: '브라우저 복귀 대기',
+  exchange: '인증 코드 교환',
+  profile: '프로필 조회',
+};
+const AUTH_STATUS_LABELS: Record<AuthDiagnostic['status'], string> = {
+  pending: '진행 중',
+  success: '완료',
+  cancelled: '취소',
+  failed: '실패',
+  timeout: '시간 초과',
+};
+const AUTH_BROWSER_RESULT_LABELS: Record<NonNullable<AuthDiagnostic['browserResult']>, string> = {
+  success: '복귀 응답',
+  cancel: '취소',
+  dismiss: '닫힘',
+  opened: '열림',
+  locked: '사용 중',
+  other: '기타',
+};
+
+function AuthDiagnosticDetails({ diagnostic }: { diagnostic: AuthDiagnostic }) {
+  const { stage, status, startedAt, elapsedMs, browserResult, callbackSource } = diagnostic;
+  const [now, setNow] = useState(Date.now);
+  useEffect(() => {
+    if (status !== 'pending') return;
+    const interval = setInterval(() => setNow(Date.now()), 1_000);
+    return () => clearInterval(interval);
+  }, [status, startedAt]);
+  const elapsedSeconds = Math.floor((status === 'pending' ? Math.max(elapsedMs, now - startedAt) : elapsedMs) / 1_000);
+  const showReturn = stage === 'browser' || stage === 'exchange' || browserResult !== null || callbackSource !== null;
+  const browserLabel = browserResult ? AUTH_BROWSER_RESULT_LABELS[browserResult] : '미수신';
+  const callbackLabel = callbackSource === 'browser' ? '수신 (브라우저)' : callbackSource === 'linking' ? '수신 (앱 링크)' : '미수신';
+  return (
+    <View style={styles.authDiagnostic}>
+      <Text style={styles.authDiagnosticTitle} accessibilityLiveRegion="polite">{AUTH_STAGE_LABELS[stage]} · {AUTH_STATUS_LABELS[status]}</Text>
+      <Text style={styles.authDiagnosticText}>{elapsedSeconds}초 경과</Text>
+      {showReturn ? <Text style={styles.authDiagnosticText}>브라우저 결과 {browserLabel} · 복귀 링크 {callbackLabel}</Text> : null}
+    </View>
+  );
+}
+
 function ScreenBackButton({ onPress, disabled = false }: { onPress: () => void; disabled?: boolean }) {
   const goBack = useEffectEvent(onPress);
   useEffect(() => {
@@ -5813,6 +5882,7 @@ const styles = StyleSheet.create({
   header: { height: 64, flexDirection: 'row', alignItems: 'center', paddingHorizontal: 22 },
   headerActions: { marginLeft: 'auto', flexDirection: 'row', alignItems: 'center', gap: 12 },
   authGateHeader: { height: 64, flexDirection: 'row', alignItems: 'center', paddingHorizontal: 26 },
+  authGateDiagnostic: { paddingHorizontal: 26 },
   authGateContent: { flexGrow: 1, paddingHorizontal: 26, paddingTop: 26, paddingBottom: 30, justifyContent: 'center' },
   friendIntroContent: { flex: 1, justifyContent: 'center', paddingHorizontal: 26, paddingBottom: 60, gap: 10 },
   friendIntroHint: { color: colors.muted, fontSize: 12, lineHeight: 18, textAlign: 'center', marginTop: 16 },
@@ -5957,6 +6027,9 @@ const styles = StyleSheet.create({
   authDividerLabel: { color: colors.muted, fontSize: 12 },
   authSpinner: { marginTop: 12, marginBottom: 14 },
   authMessage: { color: colors.primaryDark, fontSize: 13, lineHeight: 19, marginTop: 10, marginBottom: 15 },
+  authDiagnostic: { alignSelf: 'stretch', padding: 12, borderWidth: 1, borderColor: colors.line, borderRadius: 10, marginVertical: 8 },
+  authDiagnosticTitle: { color: colors.ink, fontSize: 14, fontWeight: '700', lineHeight: 21 },
+  authDiagnosticText: { color: colors.muted, fontSize: 13, lineHeight: 19 },
   accountFootnote: { color: colors.muted, fontSize: 11, textAlign: 'center', marginTop: 8 },
   journalContent: { paddingHorizontal: 24, paddingTop: 10, paddingBottom: 28 },
   journalIntro: { marginBottom: 14 },

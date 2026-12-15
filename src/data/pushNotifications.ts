@@ -1,4 +1,5 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
+import { isRunningInExpoGo } from 'expo';
 import Constants from 'expo-constants';
 import * as Notifications from 'expo-notifications';
 import Storage from 'expo-sqlite/kv-store';
@@ -11,11 +12,15 @@ export const groupNotificationChannel = 'group-updates';
 
 type StoredPushToken = { userId: string; token: string };
 type PendingPushToken = { userId: string | null; token: string };
-type PushRegistrationResult = 'registered' | 'permission-denied' | 'cancelled';
+type PushRegistrationResult = 'registered' | 'permission-denied' | 'cancelled' | 'unsupported';
 
 // Native (FCM/APNs) token used by the latest registration in this app session.
 let lastDevicePushToken: string | null = null;
 let pushMutation: Promise<void> = Promise.resolve();
+
+function supportsPushTokens(): boolean {
+  return Platform.OS === 'ios' || (Platform.OS === 'android' && !isRunningInExpoGo());
+}
 
 function mutatePushTokens<T>(operation: () => Promise<T>): Promise<T> {
   const result = pushMutation.then(operation);
@@ -120,7 +125,7 @@ export async function registerPushToken(
   isCurrent = () => true,
   rotatedDeviceToken?: Notifications.DevicePushToken,
 ): Promise<PushRegistrationResult> {
-  if (Platform.OS !== 'android' && Platform.OS !== 'ios') return 'permission-denied';
+  if (!supportsPushTokens()) return 'unsupported';
   const platform = Platform.OS;
   await clearStalePushToken(client, userId, isCurrent);
   if (!isCurrent()) return 'cancelled';
@@ -189,7 +194,7 @@ export async function registerPushToken(
  * from the one used by the last registration counts as a change (this avoids a loop).
  */
 export function subscribePushTokenChanges(onChange: (token: Notifications.DevicePushToken) => void): () => void {
-  if (Platform.OS !== 'android' && Platform.OS !== 'ios') return () => undefined;
+  if (!supportsPushTokens()) return () => undefined;
   const subscription = Notifications.addPushTokenListener((devicePushToken) => {
     const key = deviceTokenKey(devicePushToken);
     if (!lastDevicePushToken || key === lastDevicePushToken) return;

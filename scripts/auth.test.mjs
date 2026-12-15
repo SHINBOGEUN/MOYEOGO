@@ -1,17 +1,16 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { stripTypeScriptTypes } from 'node:module';
 import { createClient } from '@supabase/supabase-js';
 import { getSignupPasswordError, getSignupPasswordRequirements } from '../src/domain/passwordPolicy.ts';
 import { hasVerifiedEmailForApp, isDuplicateSignupResponse } from '../src/domain/authSignup.ts';
 import {
   createAuthCallbackHandler,
-  createSocialAuthRedirectUrl,
-  matchesSocialAuthAttempt,
   parseAuthCallback,
   waitForSocialAuthReturn,
 } from '../src/domain/authCallback.ts';
-import { AUTH_BROWSER_TIMEOUT_MS, AuthAttempt, AuthTimeoutError } from '../src/domain/authFlow.ts';
+import { AUTH_BROWSER_TIMEOUT_MS, AUTH_REQUEST_TIMEOUT_MS, AuthAttempt, AuthDiagnostics, AuthTimeoutError, authFailureStatus } from '../src/domain/authFlow.ts';
 
 test('signup password requires eight characters, an uppercase letter, and a supported symbol', () => {
   assert.deepEqual(getSignupPasswordRequirements('Abcdefg!').map(({ met }) => met), [true, true, true]);
@@ -119,26 +118,44 @@ test('정리된 인증 시도는 대기를 해제하고 나중에 도착한 응�
   await assert.rejects(completed, /Auth attempt cancelled/);
 });
 
-function socialBrowserFixture({ android = true, attemptId = 'current' } = {}) {
-  const redirectUrl = 'moyeogo://auth/callback';
-  const url = `${createSocialAuthRedirectUrl(redirectUrl, attemptId)}&code=${attemptId}-code`;
+const socialRedirects = ['exp://192.0.2.10:8081/--/auth/callback', 'moyeogo://auth/callback'];
+
+function socialBrowserFixture({ android = true, redirectUrl = 'moyeogo://auth/callback', code = 'current-code', hasExchange = () => false, onReturnEvent } = {}) {
+  const url = `${redirectUrl}?code=${code}`;
   const browser = Promise.withResolvers();
-  const linked = Promise.withResolvers();
+  let receiveLink;
+  const linked = { resolve: (url) => receiveLink?.(url) };
   const waiting = Promise.withResolvers();
   let dismissCount = 0;
   const attempt = new AuthAttempt();
   const result = attempt.wait((signal) => waitForSocialAuthReturn({
     openBrowser: () => browser.promise,
     dismissBrowser: () => { dismissCount += 1; },
-    callbackUrl: linked.promise,
+    subscribeToCallback: (receive) => {
+      receiveLink = receive;
+      return () => { receiveLink = undefined; };
+    },
     redirectUrl,
-    attemptId,
+    hasExchange,
     signal,
     android,
     onWaitingForCallback: waiting.resolve,
+    onReturnEvent,
   }), AUTH_BROWSER_TIMEOUT_MS);
-  return { result, browser, linked, waiting, url, get dismissCount() { return dismissCount; } };
+  return { attempt, result, browser, linked, waiting, url, get dismissCount() { return dismissCount; } };
 }
+
+test('Expo Go와 설치형 앱의 브라우저 success URL에서 식별자 없이 코드를 교환합니다', async () => {
+  for (const redirectUrl of socialRedirects) {
+    const { result, browser, url } = socialBrowserFixture({ redirectUrl });
+    const codes = [];
+    const handleCallback = createAuthCallbackHandler(redirectUrl, async (code) => { codes.push(code); });
+    browser.resolve({ type: 'success', url });
+    assert.deepEqual(await result, { type: 'success', url });
+    await handleCallback((await result).url);
+    assert.deepEqual(codes, ['current-code']);
+  }
+});
 
 test('Android 앱 복귀 후 750ms가 지나도 현재 시도의 딥 링크로 로그인을 완료합니다', async (t) => {
   t.mock.timers.enable({ apis: ['Date', 'setTimeout'] });
@@ -157,24 +174,78 @@ test('Android에서 앱의 로그인 취소를 누르면 늦은 복귀를 무시
   cancel();
   assert.deepEqual(await first.result, { type: 'cancel' });
 
-  const retry = socialBrowserFixture({ attemptId: 'retry' });
+  const retry = socialBrowserFixture({ code: 'retry-code' });
   first.linked.resolve(first.url);
-  retry.browser.resolve({ type: 'success', url: first.url });
+  retry.browser.resolve({ type: 'success', url: `${first.url}&moyeogo_attempt=old` });
   await retry.waiting.promise;
   retry.linked.resolve(retry.url);
   assert.deepEqual(await retry.result, { type: 'success', url: retry.url });
 });
 
+test('종료된 시도의 늦은 브라우저 응답은 재시도에 전달되지 않습니다', async () => {
+  const snapshots = [];
+  const diagnostics = new AuthDiagnostics((diagnostic) => snapshots.push(diagnostic));
+  const reportFirst = diagnostics.start('browser');
+  const first = socialBrowserFixture({ onReturnEvent: reportFirst });
+  await Promise.resolve();
+  first.attempt.cancel();
+  await assert.rejects(first.result, /Auth attempt cancelled/);
+  reportFirst({ type: 'settled', status: 'cancelled' });
+
+  const reportRetry = diagnostics.start('browser');
+  const retry = socialBrowserFixture({ code: 'retry-code', onReturnEvent: reportRetry });
+  first.browser.resolve({ type: 'success', url: first.url });
+  reportFirst({ type: 'callback-received', source: 'linking' });
+  retry.browser.resolve({ type: 'success', url: retry.url });
+  assert.deepEqual(await retry.result, { type: 'success', url: retry.url });
+  assert.deepEqual(snapshots.map(({ status, browserResult, callbackSource }) => [status, browserResult, callbackSource]), [
+    ['pending', null, null], ['cancelled', null, null], ['pending', null, null],
+    ['pending', 'success', null], ['pending', 'success', 'browser'],
+  ]);
+});
+
+test('교환에 사용한 이전 코드가 두 경로에서 늦게 도착해도 재시도의 새 링크를 기다립니다', async () => {
+  const redirect = 'moyeogo://auth/callback';
+  const usedUrl = `${redirect}?code=used-code`;
+  const codes = [];
+  const handleCallback = createAuthCallbackHandler(redirect, async (code) => {
+    codes.push(code);
+  });
+  await handleCallback(usedUrl);
+
+  const retry = socialBrowserFixture({ code: 'retry-code', hasExchange: handleCallback.hasExchange });
+  retry.browser.resolve({ type: 'success', url: usedUrl });
+  await retry.waiting.promise;
+  retry.linked.resolve(usedUrl);
+  retry.linked.resolve(retry.url);
+  const result = await retry.result;
+  assert.deepEqual(result, { type: 'success', url: retry.url });
+  await handleCallback(result.url);
+  assert.deepEqual(codes, ['used-code', 'retry-code']);
+});
+
 test('Android 앱 복귀 후 콜백이 없으면 120초 제한에서 기다림을 종료합니다', async (t) => {
   t.mock.timers.enable({ apis: ['Date', 'setTimeout'] });
-  const fixture = socialBrowserFixture();
-  const timedOut = assert.rejects(fixture.result, AuthTimeoutError);
+  let diagnostic;
+  const diagnostics = new AuthDiagnostics((current) => { diagnostic = current; });
+  const report = diagnostics.start('browser');
+  const fixture = socialBrowserFixture({ onReturnEvent: report });
+  const timedOut = assert.rejects(fixture.result, (error) => {
+    assert.ok(error instanceof AuthTimeoutError);
+    report({ type: 'settled', status: authFailureStatus(error) });
+    return true;
+  });
   fixture.browser.resolve({ type: 'dismiss' });
   await fixture.waiting.promise;
   t.mock.timers.tick(AUTH_BROWSER_TIMEOUT_MS);
   await timedOut;
   fixture.linked.resolve(fixture.url);
   assert.equal(fixture.dismissCount, 1);
+  assert.equal(diagnostic.stage, 'browser');
+  assert.equal(diagnostic.status, 'timeout');
+  assert.equal(diagnostic.elapsedMs, AUTH_BROWSER_TIMEOUT_MS);
+  assert.equal(diagnostic.browserResult, 'dismiss');
+  assert.equal(diagnostic.callbackSource, null);
 });
 
 test('브라우저의 명시적인 취소와 iOS 닫기는 즉시 처리합니다', async () => {
@@ -185,67 +256,251 @@ test('브라우저의 명시적인 취소와 iOS 닫기는 즉시 처리합니�
   }
 });
 
-test('설치된 Supabase SDK가 OAuth 요청에 시도 식별자를 쿼리로 전달합니다', async () => {
+test('dismiss와 cancel은 같은 복귀 시점에 수신한 Linking 콜백을 사용합니다', async () => {
+  for (const redirectUrl of socialRedirects) {
+    for (const android of [true, false]) {
+      for (const type of ['dismiss', 'cancel']) {
+        const { result, browser, linked, url } = socialBrowserFixture({ android, redirectUrl });
+        await Promise.resolve();
+        browser.resolve({ type });
+        linked.resolve(url);
+        assert.deepEqual(await result, { type: 'success', url });
+      }
+    }
+  }
+});
+
+test('설치된 Supabase SDK가 PKCE를 유지하고 두 앱 환경의 복귀 주소를 그대로 전달합니다', async () => {
   const client = createClient('https://example.supabase.co', 'test-key', {
     auth: { flowType: 'pkce', autoRefreshToken: false, persistSession: false, detectSessionInUrl: false },
   });
-  const redirect = 'moyeogo://auth/callback';
-  const redirectTo = createSocialAuthRedirectUrl(redirect, 'retry');
-  const { data, error } = await client.auth.signInWithOAuth({
-    provider: 'google',
-    options: { redirectTo, skipBrowserRedirect: true },
-  });
+  for (const redirectTo of socialRedirects) {
+    const { data, error } = await client.auth.signInWithOAuth({
+      provider: 'google',
+      options: { redirectTo, skipBrowserRedirect: true },
+    });
 
-  assert.equal(error, null);
-  assert.ok(data.flowId);
-  const authorizeUrl = new URL(data.url);
-  assert.ok(authorizeUrl.searchParams.get('code_challenge'));
-  assert.equal(authorizeUrl.searchParams.get('redirect_to'), `${redirect}?moyeogo_attempt=retry`);
+    assert.equal(error, null);
+    assert.ok(data.flowId);
+    const authorizeUrl = new URL(data.url);
+    assert.ok(authorizeUrl.searchParams.get('code_challenge'));
+    assert.equal(authorizeUrl.searchParams.get('redirect_to'), redirectTo);
+  }
 });
 
-test('Supabase OAuth 오류가 프래그먼트를 덮어써도 현재 시도를 식별합니다', () => {
+test('앱은 Google·Kakao 코드 교환의 세션을 인증 이벤트 순서와 무관하게 적용합니다', async (t) => {
+  const app = readFileSync(new URL('../App.tsx', import.meta.url), 'utf8');
+  const handler = app.match(/^  const signInWithSocial = (async [\s\S]*?^  \});$/m)?.[1];
+  const listener = app.match(/client.auth.onAuthStateChange\((\(event, session\) => \{[\s\S]*?^    \})\);/m)?.[1];
+  assert.ok(handler);
+  assert.ok(listener);
+  const createSignIn = `${stripTypeScriptTypes(`const signIn = ${handler};`)}\nreturn signIn;`;
+
+  for (const [provider, eventOrder] of [['google', 'before'], ['kakao', 'after'], ['kakao', 'absent']]) {
+    const authCallbackUrl = 'moyeogo://auth/callback';
+    const callbackUrl = `${authCallbackUrl}?code=current-code`;
+    const socialAuthAttempt = { current: null };
+    const browser = Promise.withResolvers();
+    const opened = Promise.withResolvers();
+    const exchanging = Promise.withResolvers();
+    const reply = Promise.withResolvers();
+    const applied = [];
+    const diagnostics = [];
+    const authDiagnostics = new AuthDiagnostics((diagnostic) => diagnostics.push(diagnostic));
+    const user = { id: 'social-user', email: 'user@example.com', email_confirmed_at: '2026-12-10T00:00:00Z' };
+    const staleSession = { access_token: 'stale-token', user: { ...user, id: 'old-user' } };
+    const applyAuthUser = (sessionUser) => applied.push(sessionUser);
+    const onAuthStateChange = new Function('socialAuthAttempt', 'applyAuthUser',
+      `let latestUser; const active = true; const initialized = true; return ${listener}`)(socialAuthAttempt, applyAuthUser);
+    const handleAuthCallback = createAuthCallbackHandler(authCallbackUrl, (code, { attempt, flowId }) => {
+      assert.equal(code, 'current-code');
+      assert.equal(flowId, 'current-flow');
+      exchanging.resolve();
+      return attempt.wait(() => reply.promise);
+    });
+    const bindings = {
+      supabase: { auth: { signInWithOAuth: async (request) => {
+        assert.equal(request.provider, provider);
+        assert.equal(request.options.redirectTo, authCallbackUrl);
+        return { data: { url: 'https://example.test/authorize', flowId: 'current-flow' } };
+      } } },
+      authBusy: false, socialAuthAttempt, authLinkAttempt: { current: null }, AuthAttempt, authDiagnostics,
+      lastAuthLinkSource: { current: 'email' }, authCallbackUrl,
+      waitForSocialAuthReturn, handleAuthCallback, parseAuthCallback, hasVerifiedEmailForApp, applyAuthUser,
+      AUTH_BROWSER_TIMEOUT_MS, authFailureStatus, SOCIAL_AUTH_MESSAGES: {},
+      WebBrowser: { openAuthSessionAsync: (_url, redirect) => {
+        assert.equal(redirect, authCallbackUrl);
+        opened.resolve();
+        return browser.promise;
+      } },
+      Platform: { OS: 'android' },
+      setAuthBusy() {}, setAuthMessage() {}, setCancelSocialReturn() {},
+    };
+    const signIn = new Function(...Object.keys(bindings), createSignIn)(...Object.values(bindings));
+    const completed = signIn(provider);
+    t.after(() => socialAuthAttempt.current?.attempt.cancel());
+    await opened.promise;
+    assert.equal(diagnostics.at(-1).stage, 'browser');
+    socialAuthAttempt.current.receiveUrl(callbackUrl);
+    browser.resolve({ type: 'success', url: callbackUrl });
+    await exchanging.promise;
+    assert.equal(diagnostics.at(-1).stage, 'exchange');
+    assert.equal(diagnostics.at(-1).callbackSource, 'linking');
+    assert.equal(diagnostics.at(-1).status, 'pending');
+    if (eventOrder === 'before') {
+      onAuthStateChange('SIGNED_IN', staleSession);
+      assert.deepEqual(applied, []);
+    }
+    const session = { access_token: 'current-token', user };
+    reply.resolve(session);
+    await new Promise(setImmediate);
+    assert.deepEqual(applied, [user]);
+    await completed;
+    assert.deepEqual(diagnostics.filter(({ status }) => status === 'success').map(({ stage }) => stage), ['url', 'browser', 'exchange']);
+    assert.equal(diagnostics.filter(({ stage, status }) => stage === 'exchange' && status === 'pending').length, 1);
+    assert.doesNotMatch(JSON.stringify(diagnostics), /current-code|current-token|stale-token|current-flow|user@example\.com|moyeogo:\/\//);
+    if (eventOrder === 'after') {
+      onAuthStateChange('TOKEN_REFRESHED', session);
+      assert.deepEqual(applied, [user, user]);
+    }
+  }
+});
+
+test('프로필 조회가 시간 초과되면 진단을 유지하고 재시도에 성공하면 지웁니다', async (t) => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'] });
+  const app = readFileSync(new URL('../App.tsx', import.meta.url), 'utf8');
+  const effect = app.match(/^  useEffect\((\(\) => \{\r?\n    if \(authStatus !== 'signed-in' \|\| !authUser \|\| !supabase\) \{\r?\n      setSocialState\('loading'\);[\s\S]*?^  \}), \[/m)?.[1];
+  assert.ok(effect);
+  let diagnostic;
+  let state;
+  let errorMessage;
+  const authDiagnostics = new AuthDiagnostics((current) => { diagnostic = current; });
+  const reportBrowser = authDiagnostics.start('browser');
+  reportBrowser({ type: 'browser-result', result: 'dismiss' });
+  reportBrowser({ type: 'callback-received', source: 'linking' });
+  const reportExchange = authDiagnostics.start('exchange');
+  reportExchange({ type: 'settled', status: 'success' });
+
+  const original = Promise.withResolvers();
+  const retry = Promise.withResolvers();
+  const replies = [original, retry];
+  const bindings = {
+    authDiagnostics, authStatus: 'signed-in', authUser: { id: 'social-user' }, supabase: {},
+    activeNotificationUser: { current: 'social-user' }, AuthAttempt, AuthTimeoutError, authFailureStatus,
+    loadSocialData: () => replies.shift().promise,
+    setSocialState: (next) => { state = next; },
+    setSocialError: (next) => { errorMessage = next; },
+    setSocialProfile() {}, setSocialData() {}, setNicknameDraft() {}, setNotificationsEnabled() {},
+  };
+  const loadProfile = new Function(...Object.keys(bindings), `return ${effect}`)(...Object.values(bindings));
+  const stopOriginal = loadProfile();
+  assert.equal(diagnostic.stage, 'profile');
+  assert.equal(diagnostic.status, 'pending');
+  assert.equal(diagnostic.callbackSource, 'linking');
+  await Promise.resolve();
+  t.mock.timers.tick(AUTH_REQUEST_TIMEOUT_MS);
+  await new Promise(setImmediate);
+  assert.equal(state, 'error');
+  assert.match(errorMessage, /시간이 초과/);
+  assert.equal(diagnostic.status, 'timeout');
+  assert.equal(diagnostic.elapsedMs, AUTH_REQUEST_TIMEOUT_MS);
+
+  stopOriginal();
+  const stopRetry = loadProfile();
+  assert.equal(diagnostic.status, 'pending');
+  assert.equal(diagnostic.browserResult, 'dismiss');
+  original.reject(new Error('private-profile-error'));
+  await new Promise(setImmediate);
+  assert.equal(state, 'loading');
+  assert.equal(errorMessage, '');
+  retry.resolve({ profile: { user_id: 'social-user', nickname: 'test nickname', notifications_enabled: false } });
+  await new Promise(setImmediate);
+  assert.equal(state, 'ready');
+  assert.equal(diagnostic, null);
+  stopRetry();
+});
+
+test('중단된 PKCE 응답 본문이 늦게 도착해도 SDK에서 재시도의 세션이 유지됩니다', async () => {
+  const source = readFileSync(new URL('../src/data/supabase.ts', import.meta.url), 'utf8');
+  const moduleBody = stripTypeScriptTypes(source.replace(/^import .+$/gm, '').replace(/^export /gm, ''));
+  const reading = Promise.withResolvers();
+  const body = Promise.withResolvers();
+  const controller = new AbortController();
+  const retryController = new AbortController();
+  const currentSession = { access_token: 'current-token', refresh_token: 'current-refresh', expires_in: 3600, user: { id: 'current-user' } };
+  const network = async (_url, { signal, body: requestBody }) => {
+    if (JSON.parse(requestBody).auth_code === 'new-code') {
+      assert.equal(signal, retryController.signal);
+      return Response.json(currentSession);
+    }
+    assert.equal(signal, controller.signal);
+    const response = new Response();
+    response.json = () => {
+      reading.resolve();
+      return body.promise;
+    };
+    return response;
+  };
+  const storage = new Map();
+  const nativeStorage = {
+    getItem: (key) => storage.get(key) ?? null,
+    setItem: (key, value) => storage.set(key, value),
+    removeItem: (key) => storage.delete(key),
+  };
+  const env = { EXPO_PUBLIC_SUPABASE_URL: 'https://example.test', EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY: 'test-key' };
+  const loadClient = new Function('createClient', 'fetch', 'process', 'globalThis',
+    `${moduleBody}\nreturn { supabase, exchangeAuthCode };`);
+  const { supabase, exchangeAuthCode } = loadClient(createClient, network, { env }, { localStorage: nativeStorage });
+  const { data, error } = await supabase.auth.signInWithOAuth({ provider: 'google', options: { skipBrowserRedirect: true } });
+  assert.equal(error, null);
+  const exchange = exchangeAuthCode('old-code', controller.signal, Date.now() + 30_000, data.flowId);
+  await reading.promise;
+  controller.abort();
+
+  const retry = await supabase.auth.signInWithOAuth({ provider: 'kakao', options: { skipBrowserRedirect: true } });
+  assert.equal(retry.error, null);
+  const newResult = await exchangeAuthCode('new-code', retryController.signal, Date.now() + 30_000, retry.data.flowId);
+  assert.equal(newResult.error, null);
+  assert.equal(newResult.data.session.user.id, 'current-user');
+
+  body.resolve({ access_token: 'late-token', refresh_token: 'late-refresh', expires_in: 3600, user: { id: 'old-user' } });
+  const result = await exchange;
+  assert.ok(result.error);
+  assert.equal(result.data.session, null);
+  assert.equal((await supabase.auth.getSession()).data.session.user.id, 'current-user');
+});
+
+test('Supabase OAuth 오류는 식별자 없이 처리하고 코드를 교환하지 않습니다', () => {
   const redirect = 'moyeogo://auth/callback';
   const errorParams = 'error=access_denied&error_code=oauth_error';
-  const legacyUrl = `${redirect}?${errorParams}#${errorParams}&sb=`;
-  const currentUrl = `${redirect}?${errorParams}&moyeogo_attempt=retry#${errorParams}&sb=`;
-  const current = parseAuthCallback(redirect, currentUrl);
+  const currentUrl = `${redirect}?${errorParams}#${errorParams}&sb=`;
+  assert.deepEqual(parseAuthCallback(redirect, currentUrl), { code: null, error: 'access_denied' });
+  assert.deepEqual(parseAuthCallback(redirect, `${redirect}#${errorParams}`), { code: null, error: 'access_denied' });
 
-  assert.equal(matchesSocialAuthAttempt(parseAuthCallback(redirect, legacyUrl), 'retry'), false);
-  assert.deepEqual(current, { code: null, error: 'access_denied', attemptId: 'retry' });
-  assert.equal(matchesSocialAuthAttempt(current, 'retry'), true);
-  assert.equal(matchesSocialAuthAttempt(current, 'next'), false);
   const handleCallback = createAuthCallbackHandler(redirect, () => assert.fail('OAuth 오류에서 코드를 교환했습니다'));
-  assert.equal(handleCallback(currentUrl, undefined, 'retry'), null);
-  assert.equal(handleCallback(`${redirect}?code=unexpected&${errorParams}&moyeogo_attempt=retry`, undefined, 'retry'), null);
+  assert.equal(handleCallback(currentUrl), null);
+  assert.equal(handleCallback(`${redirect}?code=unexpected&${errorParams}`), null);
 });
 
-test('시도 식별자가 있는 브라우저와 Linking 복귀 주소는 동일한 코드를 한 번만 교환합니다', async () => {
+test('식별자 없는 브라우저와 Linking 복귀 주소는 현재 PKCE 흐름에서 동일한 코드를 한 번만 교환합니다', async () => {
   const redirect = 'moyeogo://auth/callback';
-  const previousUrl = `${redirect}?code=old-code&moyeogo_attempt=first`;
-  const currentUrl = `${redirect}?code=new-code&moyeogo_attempt=retry`;
-  const unmarkedUrl = `${redirect}?code=unmarked`;
+  const currentUrl = `${redirect}?code=new-code`;
   const codes = [];
   const reply = Promise.withResolvers();
-  const handleCallback = createAuthCallbackHandler(redirect, (code, attemptId) => {
-    codes.push([code, attemptId]);
+  const handleCallback = createAuthCallbackHandler(redirect, (code, flowId) => {
+    codes.push([code, flowId]);
     return reply.promise;
   });
-  const acceptCurrentCallback = (url) => handleCallback(url, 'retry', 'retry');
 
-  assert.equal(matchesSocialAuthAttempt(parseAuthCallback(redirect, currentUrl), 'retry'), true);
-  assert.equal(matchesSocialAuthAttempt(parseAuthCallback(redirect, previousUrl), 'retry'), false);
-  assert.equal(matchesSocialAuthAttempt(parseAuthCallback(redirect, unmarkedUrl), 'retry'), false);
-  assert.equal(acceptCurrentCallback(previousUrl), null);
-  assert.equal(acceptCurrentCallback(unmarkedUrl), null);
-  const linking = acceptCurrentCallback(currentUrl);
-  const browser = acceptCurrentCallback(currentUrl);
+  const linking = handleCallback(currentUrl, 'retry-flow');
+  const browser = handleCallback(currentUrl, 'retry-flow');
   assert.equal(browser, linking);
-  assert.deepEqual(codes, [['new-code', 'retry']]);
+  assert.deepEqual(codes, [['new-code', 'retry-flow']]);
   reply.resolve('완료');
   assert.equal(await linking, '완료');
 });
 
-test('취소된 시도의 지연 복귀와 잘못된 식별자가 일반 인증 링크로 처리되지 않습니다', () => {
+test('이전 버전의 시도 식별자가 달린 복귀 주소는 인증 링크로 처리하지 않습니다', () => {
   const redirect = 'moyeogo://auth/callback';
   const handleCallback = createAuthCallbackHandler(redirect, () => assert.fail('유효하지 않은 시도의 코드를 교환했습니다'));
   for (const url of [
@@ -254,9 +509,53 @@ test('취소된 시도의 지연 복귀와 잘못된 식별자가 일반 인증 
     `${redirect}?code=old&moyeogo_attempt=`,
     `${redirect}?code=old&moyeogo_attempt=retry&moyeogo_attempt=cancelled`,
   ]) {
-    assert.equal(handleCallback(url, undefined), null);
-    assert.equal(handleCallback(url, undefined, 'retry'), null);
+    assert.equal(parseAuthCallback(redirect, url), null);
+    assert.equal(handleCallback(url), null);
   }
+});
+
+test('복귀 진단은 URL의 위치나 인증값 및 예상하지 않은 브라우저 결과 문자열을 전달하지 않습니다', async () => {
+  const redirectUrl = 'exp://private-host/private-path';
+  const url = `${redirectUrl}?co%64e=query-secret&access_token=query-token&email=user%40example.com` +
+    '#refresh_token=fragment-token&provider_token=provider-secret&error_description=private-error';
+  const events = [];
+  const onReturnEvent = (event) => events.push(event);
+  const returned = socialBrowserFixture({ redirectUrl, onReturnEvent });
+  returned.browser.resolve({ type: 'success', url });
+  assert.deepEqual(await returned.result, { type: 'success', url });
+
+  const unexpected = socialBrowserFixture({ onReturnEvent });
+  unexpected.browser.resolve({ type: 'private-error', url });
+  await unexpected.result;
+  assert.deepEqual(events, [
+    { type: 'browser-result', result: 'success' },
+    { type: 'callback-received', source: 'browser' },
+    { type: 'browser-result', result: 'other' },
+  ]);
+});
+
+test('인증 코드 교환은 중복 진단 없이 시간 초과와 일반 실패를 구분합니다', async (t) => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'] });
+  const redirect = 'moyeogo://auth/callback';
+  const url = `${redirect}?code=private-code`;
+  const reply = Promise.withResolvers();
+  const attempt = new AuthAttempt();
+  const statuses = [];
+  const report = (status) => statuses.push(status);
+  const handleCallback = createAuthCallbackHandler(redirect, () => attempt.wait(() => reply.promise));
+  const exchange = handleCallback(url, undefined, report);
+  assert.equal(handleCallback(url, undefined, report), exchange);
+  const timedOut = assert.rejects(exchange, AuthTimeoutError);
+  await Promise.resolve();
+  t.mock.timers.tick(AUTH_REQUEST_TIMEOUT_MS);
+  await timedOut;
+  reply.resolve({ access_token: 'private-token' });
+  await new Promise(setImmediate);
+  assert.deepEqual(statuses, ['pending', 'timeout']);
+
+  const fails = createAuthCallbackHandler(redirect, async () => { throw new Error('private-server-error'); });
+  await assert.rejects(fails(url, undefined, report), /private-server-error/);
+  assert.deepEqual(statuses, ['pending', 'timeout', 'pending', 'failed']);
 });
 
 function signOutFixture(unregisterPushToken) {

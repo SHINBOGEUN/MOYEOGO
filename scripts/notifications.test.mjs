@@ -54,15 +54,16 @@ const pendingKey = 'moyeogo:expo-push-token-pending:v1';
 const oldToken = 'ExpoPushToken[old_token_123456789012]';
 const newToken = 'ExpoPushToken[new_token_123456789012]';
 
-function pushClientFixture() {
+function pushClientFixture({ platform = 'ios', expoGo = false } = {}) {
   const storage = new Map([[savedKey, JSON.stringify({ userId: 'alice', token: oldToken })]]);
   const server = new Map([[oldToken, 'alice']]);
   const calls = [];
   const state = { userId: 'alice', permission: true, loseResponse: false };
-  const nativeToken = { type: 'ios', data: 'native' };
+  const nativeToken = { type: platform, data: 'native' };
   let listener;
   const notifications = {
     setNotificationHandler() {},
+    setNotificationChannelAsync: async () => null,
     getPermissionsAsync: async () => ({ granted: state.permission, canAskAgain: false }),
     getDevicePushTokenAsync: async () => nativeToken,
     getExpoPushTokenAsync: async () => ({ data: newToken }),
@@ -70,17 +71,19 @@ function pushClientFixture() {
       listener = callback;
       return { remove: () => { listener = undefined; } };
     },
+    AndroidImportance: { HIGH: 4 },
     IosAuthorizationStatus: { PROVISIONAL: 3 },
   };
   const modules = {
-    'expo-constants': { easConfig: { projectId: 'test' } },
+    'expo': { isRunningInExpoGo: () => expoGo },
+    'expo-constants': { easConfig: { projectId: 'test' }, executionEnvironment: 'storeClient' },
     'expo-notifications': notifications,
     'expo-sqlite/kv-store': {
       getItem: async (key) => storage.get(key) ?? null,
       setItem: async (key, value) => storage.set(key, value),
       removeItem: async (key) => storage.delete(key),
     },
-    'react-native': { Platform: { OS: 'ios' } },
+    'react-native': { Platform: { OS: platform } },
   };
   const source = readFileSync(new URL('../src/data/pushNotifications.ts', import.meta.url), 'utf8');
   const { outputText } = ts.transpileModule(source, {
@@ -213,24 +216,39 @@ test('저장된 토큰이 없으면 인증 세션 조회나 해제 RPC 없이 �
   assert.deepEqual(calls, []);
 });
 
-test('기존 기기 토큰 이벤트는 무시하고 바뀐 토큰을 다시 조회하지 않고 사용합니다', async () => {
-  const { api, client, emit, nativeToken, notifications } = pushClientFixture();
-  await api.registerPushToken(client, 'alice');
-  const rotated = { type: 'ios', data: 'rotated' };
-  const events = [];
-  const unsubscribe = api.subscribePushTokenChanges((token) => events.push(token));
-  emit(nativeToken);
-  emit(rotated);
-  emit(rotated);
-  assert.deepEqual(events, [rotated]);
-  notifications.getDevicePushTokenAsync = () => assert.fail('기기 토큰을 다시 조회했습니다');
-  notifications.getExpoPushTokenAsync = async (options) => {
-    assert.equal(options.devicePushToken, rotated);
-    return { data: newToken };
-  };
-  assert.equal(await api.registerPushToken(client, 'alice', () => true, events[0]), 'registered');
+test('Android Expo Go에서 푸시 토큰 구독과 등록 API를 호출하지 않습니다', async () => {
+  const { api, client, notifications, calls } = pushClientFixture({ platform: 'android', expoGo: true });
+  for (const method of ['addPushTokenListener', 'setNotificationChannelAsync', 'getPermissionsAsync', 'requestPermissionsAsync', 'getDevicePushTokenAsync', 'getExpoPushTokenAsync']) {
+    notifications[method] = () => assert.fail(`Android Expo Go에서 ${method}를 호출했습니다`);
+  }
+  const unsubscribe = api.subscribePushTokenChanges(() => assert.fail('토큰 변경을 전달했습니다'));
   unsubscribe();
+  assert.equal(await api.registerPushToken(client, 'alice'), 'unsupported');
+  assert.deepEqual(calls, []);
 });
+
+for (const platform of ['android', 'ios']) {
+  test(`설치형 ${platform}에서 바뀐 기기 토큰으로 다시 등록하고 구독을 해제합니다`, async () => {
+    const { api, client, emit, nativeToken, notifications } = pushClientFixture({ platform });
+    assert.equal(await api.registerPushToken(client, 'alice'), 'registered');
+    const rotated = { type: platform, data: 'rotated' };
+    const events = [];
+    const unsubscribe = api.subscribePushTokenChanges((token) => events.push(token));
+    emit(nativeToken);
+    emit(rotated);
+    emit(rotated);
+    assert.deepEqual(events, [rotated]);
+    notifications.getDevicePushTokenAsync = () => assert.fail('기기 토큰을 다시 조회했습니다');
+    notifications.getExpoPushTokenAsync = async (options) => {
+      assert.equal(options.devicePushToken, rotated);
+      return { data: newToken };
+    };
+    assert.equal(await api.registerPushToken(client, 'alice', () => true, events[0]), 'registered');
+    unsubscribe();
+    emit({ type: platform, data: 'after-unsubscribe' });
+    assert.deepEqual(events, [rotated]);
+  });
+}
 
 test('Expo 발송은 유효한 기기만 사용하고 해당 등록에만 미등록 응답을 적용합니다', async (t) => {
   const { sendExpoPush } = await import(new URL('../supabase/functions/_shared/expoPush.ts', import.meta.url).href);

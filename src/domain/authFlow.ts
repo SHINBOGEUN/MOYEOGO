@@ -3,6 +3,77 @@ export const AUTH_BROWSER_TIMEOUT_MS = 120_000;
 
 export class AuthTimeoutError extends Error {}
 
+type AuthStage = 'url' | 'browser' | 'exchange' | 'profile';
+export type AuthOutcome = 'success' | 'cancelled' | 'failed' | 'timeout';
+type AuthBrowserResult = 'success' | 'cancel' | 'dismiss' | 'opened' | 'locked' | 'other';
+type AuthCallbackSource = 'browser' | 'linking';
+
+export type AuthDiagnostic = Readonly<{
+  stage: AuthStage;
+  status: 'pending' | AuthOutcome;
+  startedAt: number;
+  elapsedMs: number;
+  browserResult: AuthBrowserResult | null;
+  callbackSource: AuthCallbackSource | null;
+}>;
+
+export type AuthReturnEvent =
+  | { type: 'browser-result'; result: AuthBrowserResult }
+  | { type: 'callback-received'; source: AuthCallbackSource };
+type AuthDiagnosticEvent = AuthReturnEvent | { type: 'settled'; status: AuthOutcome };
+
+export function authFailureStatus(error: unknown): 'failed' | 'timeout' {
+  return error instanceof AuthTimeoutError ? 'timeout' : 'failed';
+}
+
+export class AuthDiagnostics {
+  private current: AuthDiagnostic | null = null;
+  private activeStep: ((event: AuthDiagnosticEvent) => void) | null = null;
+  private readonly publish: (diagnostic: AuthDiagnostic | null) => void;
+
+  constructor(publish: (diagnostic: AuthDiagnostic | null) => void) {
+    this.publish = publish;
+  }
+
+  start(stage: AuthStage) {
+    const previous = this.current;
+    const keepReturn = stage === 'exchange' || (stage === 'profile' &&
+      (previous?.stage === 'profile' || (previous?.stage === 'exchange' && previous.status === 'success')));
+    let diagnostic: AuthDiagnostic = {
+      stage,
+      status: 'pending',
+      startedAt: Date.now(),
+      elapsedMs: 0,
+      browserResult: keepReturn ? previous?.browserResult ?? null : null,
+      callbackSource: keepReturn ? previous?.callbackSource ?? null : null,
+    };
+    const report = (event: AuthDiagnosticEvent) => {
+      if (this.activeStep !== report || diagnostic.status !== 'pending') return;
+      const elapsedMs = Math.max(diagnostic.elapsedMs, Date.now() - diagnostic.startedAt);
+      diagnostic = {
+        ...diagnostic,
+        elapsedMs,
+        status: event.type === 'settled' ? event.status : diagnostic.status,
+        browserResult: event.type === 'browser-result' ? event.result : diagnostic.browserResult,
+        callbackSource: event.type === 'callback-received' ? event.source : diagnostic.callbackSource,
+      };
+      this.current = diagnostic;
+      this.publish(diagnostic);
+    };
+    this.activeStep = report;
+    this.current = diagnostic;
+    this.publish(diagnostic);
+    return report;
+  }
+
+  clear() {
+    if (!this.current) return;
+    this.current = null;
+    this.activeStep = null;
+    this.publish(null);
+  }
+}
+
 export class AuthAttempt {
   private controller = new AbortController();
 

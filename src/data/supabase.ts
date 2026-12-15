@@ -18,16 +18,26 @@ export async function exchangeAuthCode(code: string, signal: AbortSignal, deadli
 }
 
 const fetchWithExchangeSignal: typeof fetch = async (input, init) => {
-  // The SDK saves the session before resolving the exchange. Abort its token
-  // request so an expired attempt cannot save a session after a retry starts.
+  // The SDK saves the session before resolving the exchange. Guard both
+  // the HTTP request and the response body before handing the session back.
   if (typeof input === 'string' && input.endsWith('/auth/v1/token?grant_type=pkce') && typeof init?.body === 'string') {
     const { auth_code: code } = JSON.parse(init.body) as { auth_code: string };
     const request = exchangeRequests.get(code);
     if (request) {
       const { signal, deadline } = request;
-      if (signal.aborted || Date.now() >= deadline) throw new Error('Auth code exchange cancelled');
+      const requireActiveExchange = () => {
+        if (signal.aborted || Date.now() >= deadline) throw new Error('Auth code exchange cancelled');
+      };
+      requireActiveExchange();
       const response = await fetch(input, { ...init, signal });
-      if (signal.aborted || Date.now() >= deadline) throw new Error('Auth code exchange cancelled');
+      requireActiveExchange();
+      const readJson = response.json.bind(response);
+      response.json = async () => {
+        requireActiveExchange();
+        const body = await readJson();
+        requireActiveExchange();
+        return body;
+      };
       return response;
     }
   }

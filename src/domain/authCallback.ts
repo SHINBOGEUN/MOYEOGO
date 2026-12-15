@@ -127,3 +127,89 @@ export function createAuthCallbackHandler<T, Context = void>(
 
   return Object.assign(handleCallback, { hasExchange: (code: string) => exchanges.has(code) });
 }
+
+export type SocialProvider = 'google' | 'kakao';
+export type PendingSocialAuth = Readonly<{ provider: SocialProvider; flowId: string; startedAt: number }>;
+type KeyValueStorage = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
+
+export const PENDING_SOCIAL_AUTH_KEY = 'moyeogo-pending-social-auth';
+// Supabase keeps the OAuth flow state for a few minutes; older callbacks are stale.
+export const PENDING_SOCIAL_AUTH_MAX_AGE_MS = 10 * 60_000;
+
+/**
+ * Remembers the in-flight social login (provider and PKCE flow id, never the verifier)
+ * so a callback that cold-starts the app after process death can finish it exactly once.
+ */
+export function createPendingSocialAuthStore(storage: KeyValueStorage | null | undefined, now: () => number = Date.now) {
+  const read = (): PendingSocialAuth | null => {
+    try {
+      const value: unknown = JSON.parse(storage?.getItem(PENDING_SOCIAL_AUTH_KEY) ?? 'null');
+      if (!value || typeof value !== 'object') return null;
+      const { provider, flowId, startedAt } = value as Record<string, unknown>;
+      if ((provider !== 'google' && provider !== 'kakao') || typeof flowId !== 'string' || !flowId ||
+        typeof startedAt !== 'number') return null;
+      return { provider, flowId, startedAt };
+    } catch {
+      return null;
+    }
+  };
+  const remove = () => {
+    try { storage?.removeItem(PENDING_SOCIAL_AUTH_KEY); } catch { /* Nothing left to restore. */ }
+  };
+  return {
+    save(provider: SocialProvider, flowId: string) {
+      try {
+        storage?.setItem(PENDING_SOCIAL_AUTH_KEY, JSON.stringify({ provider, flowId, startedAt: now() }));
+      } catch { /* Without storage only the in-process return path is available. */ }
+    },
+    /** Forgets the attempt once it settled in this process, unless a newer attempt replaced it. */
+    clear(flowId: string) {
+      if (read()?.flowId === flowId) remove();
+    },
+    /** Returns a fresh pending attempt and forgets it, so one callback can claim it only once. */
+    take(): PendingSocialAuth | null {
+      const pending = read();
+      remove();
+      if (!pending) return null;
+      const age = now() - pending.startedAt;
+      return age >= 0 && age <= PENDING_SOCIAL_AUTH_MAX_AGE_MS ? pending : null;
+    },
+  };
+}
+
+export type RestoredSocialAuthOutcome = 'success' | 'provider-error' | 'verifier-missing' | 'failed' | 'timeout';
+
+function isPkceVerifierMissing(error: unknown) {
+  if (!error || typeof error !== 'object') return false;
+  const { name, code } = error as { name?: unknown; code?: unknown };
+  return name === 'AuthPKCECodeVerifierMissingError' || code === 'pkce_code_verifier_not_found';
+}
+
+/** Finishes a social login whose callback arrived after the app process restarted. */
+export async function completeRestoredSocialAuth<T>(
+  redirectUrl: string,
+  url: string,
+  exchange: (url: string) => Promise<T> | null,
+): Promise<RestoredSocialAuthOutcome> {
+  const callback = parseAuthCallback(redirectUrl, url);
+  if (!callback || callback.error || !callback.code) return 'provider-error';
+  try {
+    const result = await exchange(url);
+    return result == null ? 'failed' : 'success';
+  } catch (error) {
+    if (isPkceVerifierMissing(error)) return 'verifier-missing';
+    return authFailureStatus(error);
+  }
+}
+
+export function restoredSocialAuthMessage(provider: SocialProvider, outcome: RestoredSocialAuthOutcome) {
+  const name = provider === 'google' ? 'Google' : '카카오';
+  const retry = '로그인 버튼을 눌러 다시 시도해 주세요.';
+  switch (outcome) {
+    case 'success': return '';
+    case 'provider-error': return `${name}에서 로그인을 완료하지 못했어요. ${retry}`;
+    case 'verifier-missing': return `${name} 로그인 중에 앱이 다시 시작되어 로그인 정보를 이어받지 못했어요. ${retry}`;
+    case 'timeout': return `${name} 로그인에 문제가 생겼어요. 인증 코드를 확인하는 시간이 초과됐어요. ${retry}`;
+    default: return `${name} 로그인에 문제가 생겼어요. 인증 코드를 확인하지 못했어요. ${retry}`;
+  }
+}

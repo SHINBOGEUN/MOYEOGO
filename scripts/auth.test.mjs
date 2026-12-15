@@ -6,8 +6,13 @@ import { createClient } from '@supabase/supabase-js';
 import { getSignupPasswordError, getSignupPasswordRequirements } from '../src/domain/passwordPolicy.ts';
 import { hasVerifiedEmailForApp, isDuplicateSignupResponse } from '../src/domain/authSignup.ts';
 import {
+  PENDING_SOCIAL_AUTH_KEY,
+  PENDING_SOCIAL_AUTH_MAX_AGE_MS,
+  completeRestoredSocialAuth,
   createAuthCallbackHandler,
+  createPendingSocialAuthStore,
   parseAuthCallback,
+  restoredSocialAuthMessage,
   waitForSocialAuthReturn,
 } from '../src/domain/authCallback.ts';
 import { AUTH_BROWSER_TIMEOUT_MS, AUTH_REQUEST_TIMEOUT_MS, AuthAttempt, AuthDiagnostics, AuthTimeoutError, authFailureStatus } from '../src/domain/authFlow.ts';
@@ -310,6 +315,8 @@ test('앱은 Google·Kakao 코드 교환의 세션을 인증 이벤트 순서와
     const user = { id: 'social-user', email: 'user@example.com', email_confirmed_at: '2026-12-10T00:00:00Z' };
     const staleSession = { access_token: 'stale-token', user: { ...user, id: 'old-user' } };
     const applyAuthUser = (sessionUser) => applied.push(sessionUser);
+    const pendingStorage = new Map();
+    const pendingSocialAuth = createPendingSocialAuthStore(memoryStorage(pendingStorage));
     const onAuthStateChange = new Function('socialAuthAttempt', 'applyAuthUser',
       `let latestUser; const active = true; const initialized = true; return ${listener}`)(socialAuthAttempt, applyAuthUser);
     const handleAuthCallback = createAuthCallbackHandler(authCallbackUrl, (code, { attempt, flowId }) => {
@@ -322,10 +329,12 @@ test('앱은 Google·Kakao 코드 교환의 세션을 인증 이벤트 순서와
       supabase: { auth: { signInWithOAuth: async (request) => {
         assert.equal(request.provider, provider);
         assert.equal(request.options.redirectTo, authCallbackUrl);
+        assert.deepEqual(request.options.queryParams, provider === 'google' ? { prompt: 'select_account' } : undefined);
+        assert.equal(pendingStorage.size, 0);
         return { data: { url: 'https://example.test/authorize', flowId: 'current-flow' } };
       } } },
       authBusy: false, socialAuthAttempt, authLinkAttempt: { current: null }, AuthAttempt, authDiagnostics,
-      lastAuthLinkSource: { current: 'email' }, authCallbackUrl,
+      lastAuthLinkSource: { current: 'email' }, authCallbackUrl, pendingSocialAuth,
       waitForSocialAuthReturn, handleAuthCallback, parseAuthCallback, hasVerifiedEmailForApp, applyAuthUser,
       AUTH_BROWSER_TIMEOUT_MS, authFailureStatus, SOCIAL_AUTH_MESSAGES: {},
       WebBrowser: { openAuthSessionAsync: (_url, redirect) => {
@@ -338,6 +347,9 @@ test('앱은 Google·Kakao 코드 교환의 세션을 인증 이벤트 순서와
     };
     const signIn = new Function(...Object.keys(bindings), createSignIn)(...Object.values(bindings));
     const completed = signIn(provider);
+    await opened.promise;
+    const saved = JSON.parse(pendingStorage.get(PENDING_SOCIAL_AUTH_KEY));
+    assert.deepEqual([saved.provider, saved.flowId], [provider, 'current-flow']);
     t.after(() => socialAuthAttempt.current?.attempt.cancel());
     await opened.promise;
     assert.equal(diagnostics.at(-1).stage, 'browser');
@@ -356,6 +368,7 @@ test('앱은 Google·Kakao 코드 교환의 세션을 인증 이벤트 순서와
     await new Promise(setImmediate);
     assert.deepEqual(applied, [user]);
     await completed;
+    assert.equal(pendingStorage.size, 0);
     assert.deepEqual(diagnostics.filter(({ status }) => status === 'success').map(({ stage }) => stage), ['url', 'browser', 'exchange']);
     assert.equal(diagnostics.filter(({ stage, status }) => stage === 'exchange' && status === 'pending').length, 1);
     assert.doesNotMatch(JSON.stringify(diagnostics), /current-code|current-token|stale-token|current-flow|user@example\.com|moyeogo:\/\//);
@@ -613,4 +626,104 @@ test('알림 연결 해제 실패는 현재 화면에 표시되고 같은 로그
   ]);
   assert.equal(state.busy, false);
   assert.equal(state.signingOut.current, false);
+});
+
+function memoryStorage(map) {
+  return {
+    getItem: (key) => map.get(key) ?? null,
+    setItem: (key, value) => { map.set(key, value); },
+    removeItem: (key) => { map.delete(key); },
+  };
+}
+
+test('앱이 다시 시작되어도 남은 소셜 로그인 시도는 한 번만, 제한 시간 안에서만 이어받습니다', () => {
+  let now = 1_000_000;
+  const map = new Map();
+  const store = createPendingSocialAuthStore(memoryStorage(map), () => now);
+
+  store.save('kakao', 'flow-1');
+  assert.doesNotMatch(map.get(PENDING_SOCIAL_AUTH_KEY), /verifier/);
+  assert.deepEqual(store.take(), { provider: 'kakao', flowId: 'flow-1', startedAt: 1_000_000 });
+  assert.equal(store.take(), null);
+
+  store.save('google', 'flow-2');
+  now += PENDING_SOCIAL_AUTH_MAX_AGE_MS + 1;
+  assert.equal(store.take(), null);
+  assert.equal(map.size, 0);
+
+  store.save('google', 'flow-3');
+  store.clear('other-flow');
+  assert.equal(map.size, 1);
+  store.clear('flow-3');
+  assert.equal(map.size, 0);
+
+  map.set(PENDING_SOCIAL_AUTH_KEY, '{broken');
+  assert.equal(store.take(), null);
+  map.set(PENDING_SOCIAL_AUTH_KEY, JSON.stringify({ provider: 'naver', flowId: 'x', startedAt: now }));
+  assert.equal(store.take(), null);
+  assert.equal(createPendingSocialAuthStore(undefined).take(), null);
+});
+
+test('재시작 후 도착한 소셜 콜백은 결과별로 성공·다시 시도 안내를 구분합니다', async () => {
+  const redirect = 'moyeogo://auth/callback';
+  const verifierMissing = Object.assign(new Error('missing'), { name: 'AuthPKCECodeVerifierMissingError', code: 'pkce_code_verifier_not_found' });
+  const exchanged = [];
+  const exchange = (result) => (url) => { exchanged.push(url); return typeof result === 'function' ? result() : Promise.resolve(result); };
+
+  assert.equal(await completeRestoredSocialAuth(redirect, `${redirect}?code=c1`, exchange({ user: {} })), 'success');
+  assert.equal(await completeRestoredSocialAuth(redirect, `${redirect}?code=c2`, exchange(null)), 'failed');
+  assert.equal(await completeRestoredSocialAuth(redirect, `${redirect}?code=c3`, exchange(() => Promise.reject(verifierMissing))), 'verifier-missing');
+  assert.equal(await completeRestoredSocialAuth(redirect, `${redirect}?code=c4`, exchange(() => Promise.reject(new AuthTimeoutError()))), 'timeout');
+  assert.equal(await completeRestoredSocialAuth(redirect, `${redirect}?error=access_denied`, exchange(null)), 'provider-error');
+  assert.equal(exchanged.length, 4);
+
+  assert.equal(restoredSocialAuthMessage('google', 'success'), '');
+  assert.match(restoredSocialAuthMessage('kakao', 'verifier-missing'), /^카카오 .*다시 시도해 주세요\.$/);
+  assert.match(restoredSocialAuthMessage('google', 'provider-error'), /^Google/);
+});
+
+test('앱이 꺼진 뒤 소셜 콜백으로 시작되면 저장된 흐름으로 한 번만 교환하고 로그인을 마칩니다', async () => {
+  const app = readFileSync(new URL('../App.tsx', import.meta.url), 'utf8');
+  const source = app.match(/^    const handleIncomingUrl = (async [\s\S]*?^    \});$/m)?.[1];
+  assert.ok(source);
+  const authCallbackUrl = 'moyeogo://auth/callback';
+  const run = async ({ pending, url, exchangeResult }) => {
+    const map = new Map();
+    const pendingSocialAuth = createPendingSocialAuthStore(memoryStorage(map));
+    if (pending) pendingSocialAuth.save(pending, 'saved-flow');
+    const exchanges = [];
+    const messages = [];
+    const busy = [];
+    const handleAuthCallback = createAuthCallbackHandler(authCallbackUrl, (code, { flowId }) => {
+      exchanges.push([code, flowId]);
+      return typeof exchangeResult === 'function' ? exchangeResult() : Promise.resolve(exchangeResult);
+    });
+    const bindings = {
+      active: true, receivedLiveInvitation: false, parseGroupInvitationLink: () => null,
+      setInvitationLink() {}, linkSession: {}, parseAuthCallback, authCallbackUrl,
+      socialAuthAttempt: { current: null }, authLinkAttempt: { current: null }, handleAuthCallback,
+      pendingSocialAuth, AuthAttempt, AuthTimeoutError, completeRestoredSocialAuth, restoredSocialAuthMessage,
+      lastAuthLinkSource: { current: 'email' },
+      setAuthBusy: (value) => busy.push(value), setAuthMessage: (value) => messages.push(value),
+    };
+    const handle = new Function(...Object.keys(bindings), `return ${stripTypeScriptTypes(`(${source})`)};`)(...Object.values(bindings));
+    await handle(url, false);
+    await handle(url, true);
+    return { exchanges, messages, busy, map };
+  };
+
+  const ok = await run({ pending: 'kakao', url: `${authCallbackUrl}?code=cold-code`, exchangeResult: { user: { id: 'u' } } });
+  assert.deepEqual(ok.exchanges, [['cold-code', 'saved-flow']]);
+  assert.equal(ok.messages.at(-1), '');
+  assert.deepEqual(ok.busy, [true, false]);
+  assert.equal(ok.map.size, 0);
+
+  const verifierMissing = Object.assign(new Error('missing'), { code: 'pkce_code_verifier_not_found' });
+  const lost = await run({ pending: 'google', url: `${authCallbackUrl}?code=lost-code`, exchangeResult: () => Promise.reject(verifierMissing) });
+  assert.match(lost.messages.at(-1), /^Google .*다시 시도해 주세요\.$/);
+  assert.deepEqual(lost.busy, [true, false]);
+
+  const withoutPending = await run({ pending: null, url: `${authCallbackUrl}?code=plain-code`, exchangeResult: { user: {} } });
+  assert.deepEqual(withoutPending.exchanges, [['plain-code', undefined]]);
+  assert.deepEqual(withoutPending.busy, []);
 });

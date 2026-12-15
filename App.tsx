@@ -51,8 +51,11 @@ import { formatTripDday, getMillisecondsUntilNextSeoulDay, getTripDday } from '.
 import { getSignupPasswordError, getSignupPasswordRequirements } from './src/domain/passwordPolicy';
 import { hasVerifiedEmailForApp, isDuplicateSignupResponse } from './src/domain/authSignup';
 import {
+  completeRestoredSocialAuth,
   createAuthCallbackHandler,
+  createPendingSocialAuthStore,
   parseAuthCallback,
+  restoredSocialAuthMessage,
   waitForSocialAuthReturn,
 } from './src/domain/authCallback';
 import { AUTH_BROWSER_TIMEOUT_MS, AuthAttempt, AuthDiagnostics, AuthTimeoutError, authFailureStatus, type AuthDiagnostic } from './src/domain/authFlow';
@@ -99,6 +102,8 @@ import Storage from 'expo-sqlite/kv-store';
 WebBrowser.maybeCompleteAuthSession();
 
 const authRedirectUrl = () => ExpoLinking.createURL('auth/callback');
+
+const pendingSocialAuth = createPendingSocialAuthStore(globalThis.localStorage);
 
 const SOCIAL_AUTH_MESSAGES = {
   url: ['로그인 주소를 만들지 못했어요.', '로그인 주소를 만드는 시간이 초과됐어요.'],
@@ -571,9 +576,25 @@ export default function App() {
           }
           return;
         }
+        if (authLinkAttempt.current || (callback.code && handleAuthCallback.hasExchange(callback.code))) return;
+        // The app process may have restarted while the user was in the browser or KakaoTalk.
+        const pending = pendingSocialAuth.take();
+        if (pending) {
+          const restore = new AuthAttempt();
+          request = restore;
+          authLinkAttempt.current = restore;
+          setAuthBusy(true);
+          setAuthMessage(`${pending.provider === 'google' ? 'Google' : '카카오'} 로그인을 마무리하고 있어요.`);
+          const outcome = await completeRestoredSocialAuth(authCallbackUrl, url,
+            (callbackUrl) => handleAuthCallback(callbackUrl, { attempt: restore, flowId: pending.flowId }));
+          if (active && authLinkAttempt.current === restore) {
+            setAuthMessage(restoredSocialAuthMessage(pending.provider, outcome));
+            setAuthBusy(false);
+          }
+          return;
+        }
         // The SDK's unscoped PKCE verifier may still belong to a cancelled social login.
-        if (!callback.code || callback.error || handleAuthCallback.hasExchange(callback.code) ||
-          lastAuthLinkSource.current === 'social' || authLinkAttempt.current) return;
+        if (!callback.code || callback.error || lastAuthLinkSource.current === 'social') return;
         request = new AuthAttempt();
         authLinkAttempt.current = request;
         await handleAuthCallback(url, { attempt: request });
@@ -1706,6 +1727,7 @@ export default function App() {
     };
     socialAuthAttempt.current = social;
     let stage: keyof typeof SOCIAL_AUTH_MESSAGES = 'url';
+    let flowId: string | null = null;
     let report = authDiagnostics.start(stage);
     setAuthBusy(true);
     setAuthMessage(`${providerName} 로그인 주소를 준비하고 있어요.`);
@@ -1717,13 +1739,16 @@ export default function App() {
         options: {
           redirectTo,
           skipBrowserRedirect: true,
-          queryParams: { prompt: 'select_account' },
+          // Only Google needs the account chooser; Kakao keeps its default login screen.
+          ...(provider === 'google' ? { queryParams: { prompt: 'select_account' } } : {}),
         },
       }));
       if (socialAuthAttempt.current !== social) return;
       if (error) throw error;
       const loginUrl = data.url;
       if (!loginUrl) throw new Error('Missing OAuth URL');
+      flowId = data.flowId ?? null;
+      if (flowId) pendingSocialAuth.save(provider, flowId);
 
       report({ type: 'settled', status: 'success' });
       stage = 'browser';
@@ -1764,7 +1789,7 @@ export default function App() {
         return;
       }
       stage = 'exchange';
-      const exchange = handleAuthCallback(result.url, { attempt, flowId: data.flowId ?? undefined }, (status) => {
+      const exchange = handleAuthCallback(result.url, { attempt, flowId: flowId ?? undefined }, (status) => {
         if (socialAuthAttempt.current !== social) return;
         if (status === 'pending') {
           reportBrowser({ type: 'settled', status: 'success' });
@@ -1793,6 +1818,7 @@ export default function App() {
       setAuthMessage(`${providerName} 로그인에 문제가 생겼어요. ${message}${closeBrowser} 로그인 버튼을 눌러 다시 시도해 주세요.`);
     } finally {
       attempt.cancel();
+      if (flowId) pendingSocialAuth.clear(flowId);
       if (socialAuthAttempt.current === social) {
         socialAuthAttempt.current = null;
         setCancelSocialReturn(null);

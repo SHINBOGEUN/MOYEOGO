@@ -123,6 +123,8 @@ WebBrowser.maybeCompleteAuthSession();
 // 지도 탭·3D 지도 실험 화면은 개발할 때 켠다 (승인2: 지금은 비활성)
 const ENABLE_MAP_TAB = false;
 const ENABLE_MAP_POC = false;
+// 유리 실험실(리퀴드 글래스 POC): 개발 모드에서만 내 계정 맨 아래에 보인다. Skia·Reanimated는 열 때만 불러온다.
+const ENABLE_GLASS_LAB = __DEV__;
 
 // 떠 있는 하단 탭과 화면 아래 끝 사이 간격
 const BOTTOM_NAV_GAP = 14;
@@ -297,6 +299,7 @@ function AppContent() {
   const [storageState, setStorageState] = useState<'loading' | 'ready' | 'error'>('loading');
   const [storageError, setStorageError] = useState<string | null>(null);
   const [mapPocOpen, setMapPocOpen] = useState(false);
+  const [glassLabOpen, setGlassLabOpen] = useState(false);
   const [storageLoadAttempt, setStorageLoadAttempt] = useState(0);
   const [storageUserId, setStorageUserId] = useState<string | null>(null);
   const [legacyMigration, setLegacyMigration] = useState<{ groups: Group[]; job: LocalMigrationJob | null } | 'error' | null>(null);
@@ -2849,8 +2852,20 @@ function AppContent() {
         <Text style={styles.logoutButtonText}>{authBusy ? '로그아웃 중…' : '로그아웃'}</Text>
       </Pressable>
       <Text style={styles.accountFootnote}>여행 기록은 현재 이 기기에 저장돼요.</Text>
+      {ENABLE_GLASS_LAB ? (
+        <>
+          <Text style={styles.accountSectionHeading}>개발</Text>
+          <SecondaryButton title="유리 실험실" onPress={() => setGlassLabOpen(true)} />
+        </>
+      ) : null}
+      {ENABLE_GLASS_LAB && glassLabOpen ? renderGlassLab() : null}
     </>
   );
+
+  const renderGlassLab = () => {
+    const { GlassLab } = require('./src/components/GlassLab') as typeof import('./src/components/GlassLab');
+    return <GlassLab initialThemeId={theme.id} onClose={() => setGlassLabOpen(false)} />;
+  };
 
   const renderNotificationsPanel = () => (
     <>

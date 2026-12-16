@@ -46,6 +46,8 @@ import { getMapPhotoRegion, getTripMapRepresentatives, hasMapCoordinates } from 
 import { TripFallbackCover } from './src/components/TripFallbackCover';
 import { Toast } from './src/components/Toast';
 import { BlurTargetContext, GlassSurface, type BlurTargetRef } from './src/components/GlassSurface';
+import { GlassBackgroundLayer, GlassBackgroundProvider } from './src/components/GlassBackground';
+import { GlassPrefsProvider } from './src/theme/GlassPrefs';
 import { BlurTargetView } from 'expo-blur';
 import { getTripCoverPhoto, getTripFallbackCoverOption } from './src/domain/tripCoverPhoto';
 import { parseTripDateRange, type EditableTripDetails } from './src/domain/tripEditing';
@@ -6672,21 +6674,33 @@ const themeBackgrounds: Record<ThemeId, number> = {
   C: require('./assets/theme/bg-C.png'),
 };
 
-// 루트에 테마 배경 이미지 1장 + 상태바 1개만 둔다. 화면 바탕(safeArea)은 투명이라 배경이 비친다.
-// 배경 이미지는 BlurTargetView로 감싸 Android 흐림 대상으로 쓴다. BlurView는 대상 안에 들어가면 안 되므로 콘텐츠는 형제로 둔다.
+// 루트에 테마 배경 1장 + 상태바 1개만 둔다. 화면 바탕(safeArea)은 투명이라 배경이 비친다.
+// 배경 = Skia로 그린 테마 그림(GlassBackground, 렌즈와 같은 그림). 준비 전·실패 시 테마 PNG.
+// 배경은 BlurTargetView로 감싸 Android 흐림 대상으로 쓴다. BlurView는 대상 안에 들어가면 안 되므로 콘텐츠는 형제로 둔다.
 function ThemedRoot() {
   const styles = useAppStyles();
   const { theme } = useTheme();
   const blurTarget = useRef<BlurTargetRef>(null);
+  const windowSize = useWindowDimensions();
+  // 렌즈 좌표 = 루트 좌표 → 배경도 루트 크기로 그린다 (폴드 접힘↔펼침·회전 때 다시 그림)
+  const [rootSize, setRootSize] = useState({ width: windowSize.width, height: windowSize.height });
   return (
-    <View style={styles.themeRoot}>
-      <BlurTargetView ref={blurTarget} style={StyleSheet.absoluteFill}>
-        <Image source={themeBackgrounds[theme.id]} resizeMode="cover" style={styles.themeRootImage} />
-      </BlurTargetView>
-      <StatusBar style={theme.statusBar} />
-      <BlurTargetContext.Provider value={blurTarget}>
-        <AppContent />
-      </BlurTargetContext.Provider>
+    <View
+      style={styles.themeRoot}
+      onLayout={(event) => {
+        const { width, height } = event.nativeEvent.layout;
+        setRootSize((current) => (Math.abs(current.width - width) > 0.5 || Math.abs(current.height - height) > 0.5 ? { width, height } : current));
+      }}
+    >
+      <GlassBackgroundProvider width={rootSize.width} height={rootSize.height}>
+        <BlurTargetView ref={blurTarget} style={StyleSheet.absoluteFill}>
+          <GlassBackgroundLayer />
+        </BlurTargetView>
+        <StatusBar style={theme.statusBar} />
+        <BlurTargetContext.Provider value={blurTarget}>
+          <AppContent />
+        </BlurTargetContext.Provider>
+      </GlassBackgroundProvider>
     </View>
   );
 }
@@ -6694,14 +6708,15 @@ function ThemedRoot() {
 export default function App() {
   return (
     <ThemeProvider>
-      <ThemedRoot />
+      <GlassPrefsProvider>
+        <ThemedRoot />
+      </GlassPrefsProvider>
     </ThemeProvider>
   );
 }
 
 const createAppStyles = (t: Theme) => StyleSheet.create({
   themeRoot: { flex: 1, backgroundColor: t.pageBg },
-  themeRootImage: { ...StyleSheet.absoluteFill, width: undefined, height: undefined },
   themeOptions: { flexDirection: 'row', gap: 10, marginTop: 12 },
   themeOption: { flex: 1, minHeight: 150, borderRadius: 16, borderWidth: 2.5, borderColor: 'transparent', padding: 4, paddingBottom: 8 },
   themeOptionSelected: { borderColor: t.navSelectedRing },

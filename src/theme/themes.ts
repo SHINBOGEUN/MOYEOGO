@@ -79,6 +79,20 @@ export type Theme = {
   knob: string;
   keyboardAppearance: 'light' | 'dark';
   radius: ThemeRadius;
+  // ---- 리퀴드 글래스 v2 (tokens.py V2 블록) ----
+  glassV2: string;
+  glassBarV2: string;
+  rimTop: string;
+  rimBottom: string;
+  sheenTop: string;
+  sheenBottom: string;
+  specular: string;
+  primaryGlass: string;
+  buttonSheen: string;
+  secondaryGlass: string;
+  successGlass: string;
+  shadowDeep: string;
+  shadowContact: string;
 };
 
 const RADIUS: ThemeRadius = { card: 22, photo: 26, nav: 26, row: 18, field: 14, button: 16 };
@@ -150,6 +164,19 @@ export const themes: Record<ThemeId, Theme> = {
     knob: '#FFFFFF',
     keyboardAppearance: 'light',
     radius: RADIUS,
+    glassV2: 'rgba(255,255,255,0.52)',
+    glassBarV2: 'rgba(255,255,255,0.60)',
+    rimTop: 'rgba(255,255,255,0.95)',
+    rimBottom: 'rgba(255,255,255,0.20)',
+    sheenTop: 'rgba(255,255,255,0.50)',
+    sheenBottom: 'rgba(255,255,255,0.00)',
+    specular: 'rgba(255,255,255,0.90)',
+    primaryGlass: 'rgba(11,104,113,0.94)',
+    buttonSheen: 'rgba(255,255,255,0.16)',
+    secondaryGlass: 'rgba(255,255,255,0.40)',
+    successGlass: 'rgba(29,96,66,0.94)',
+    shadowDeep: 'rgba(20,70,110,0.20)',
+    shadowContact: 'rgba(20,70,110,0.12)',
   },
   A: {
     id: 'A',
@@ -171,7 +198,7 @@ export const themes: Record<ThemeId, Theme> = {
     shadow: 'rgba(0,0,0,0.35)',
     ink: '#F6F3FB',
     muted: '#D3CCE4',
-    faint: '#B4AACB',
+    faint: '#C0B7D6',
     link: '#7FE0D4',
     headingFamily: undefined,
     headingWeight: '800',
@@ -197,7 +224,7 @@ export const themes: Record<ThemeId, Theme> = {
     disabledBg: 'rgba(255,255,255,0.10)',
     disabledText: '#A79EBF',
     warnPale: 'rgba(255,177,92,0.20)',
-    warnText: '#FFD29A',
+    warnText: '#FFDDB0',
     neutralPale: 'rgba(255,255,255,0.12)',
     neutralText: '#E9E4F7',
     fieldBg: 'rgba(255,255,255,0.07)',
@@ -217,6 +244,19 @@ export const themes: Record<ThemeId, Theme> = {
     knob: '#FFFFFF',
     keyboardAppearance: 'dark',
     radius: RADIUS,
+    glassV2: 'rgba(40,32,74,0.72)',
+    glassBarV2: 'rgba(30,24,58,0.62)',
+    rimTop: 'rgba(255,255,255,0.42)',
+    rimBottom: 'rgba(255,255,255,0.05)',
+    sheenTop: 'rgba(255,255,255,0.07)',
+    sheenBottom: 'rgba(255,255,255,0.00)',
+    specular: 'rgba(255,255,255,0.40)',
+    primaryGlass: 'rgba(255,138,102,0.92)',
+    buttonSheen: 'rgba(255,255,255,0.14)',
+    secondaryGlass: 'rgba(255,255,255,0.10)',
+    successGlass: 'rgba(76,195,143,0.92)',
+    shadowDeep: 'rgba(0,0,0,0.45)',
+    shadowContact: 'rgba(0,0,0,0.30)',
   },
   B: {
     id: 'B',
@@ -284,8 +324,24 @@ export const themes: Record<ThemeId, Theme> = {
     knob: '#FFFFFF',
     keyboardAppearance: 'light',
     radius: RADIUS,
+    glassV2: 'rgba(255,252,245,0.55)',
+    glassBarV2: 'rgba(255,252,245,0.64)',
+    rimTop: 'rgba(255,255,255,0.95)',
+    rimBottom: 'rgba(255,255,255,0.25)',
+    sheenTop: 'rgba(255,255,255,0.45)',
+    sheenBottom: 'rgba(255,255,255,0.00)',
+    specular: 'rgba(255,255,255,0.90)',
+    primaryGlass: 'rgba(160,60,41,0.94)',
+    buttonSheen: 'rgba(255,255,255,0.16)',
+    secondaryGlass: 'rgba(255,255,255,0.42)',
+    successGlass: 'rgba(29,96,66,0.94)',
+    shadowDeep: 'rgba(110,80,40,0.18)',
+    shadowContact: 'rgba(110,80,40,0.10)',
   },
 };
+
+/** 렌즈(Skia 굴절) 상수 — 세 테마 공통. 구성안 §3a. ior 허용 1.2~1.5, 휨 = (ior−1)×20px */
+export const lens = { ior: 1.3, edge: 12, blur: 5, highlight: 0.55, inner: 0.10, maxScale: 2 } as const;
 
 /** 설정 화면 카드 순서: 기본(C) 먼저 */
 export const THEME_ORDER: ThemeId[] = ['C', 'A', 'B'];

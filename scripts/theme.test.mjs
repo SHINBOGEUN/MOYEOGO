@@ -7,6 +7,7 @@ import {
   parseThemeId,
   photoOverlay,
   themes,
+  lens,
 } from '../src/theme/themes.ts';
 
 // ---- WCAG 대비: docs/02_디자인/글래스_시안/contrast.py 를 그대로 이식 ----
@@ -61,6 +62,14 @@ function contrastPairs(t) {
   const mapCard = mapTiles.map((m) => over(t.glassStrong, m));
   const photoScrim = [over('rgba(0,0,0,0.55)', '#FFFFFF'), over('rgba(0,0,0,0.55)', '#FFF3D6')];
   const on = (tok, base) => base.map((c) => over(t[tok], c));
+  // v2 리퀴드 글래스: 더 투명한 카드 + 위쪽 광택까지 겹친 최악값, 색 유리 버튼(글자 줄 = 광택 절반)
+  const [sr, sg, sb, sa] = parse(t.buttonSheen);
+  const halfSheen = [sr, sg, sb, sa * 0.5];
+  const cardV2Base = bg.map((b) => over(t.glassV2, b));
+  const cardV2 = [...cardV2Base, ...cardV2Base.map((c) => over(t.sheenTop, c))];
+  const btnP = [...cardV2.map((c) => over(halfSheen, over(t.primaryGlass, c))), ...cardV2.map((c) => over(t.primaryGlass, c))];
+  const btnS = [...cardV2.map((c) => over(halfSheen, over(t.successGlass, c))), ...cardV2.map((c) => over(t.successGlass, c))];
+  const btnSec = cardV2.map((c) => over(t.secondaryGlass, c));
   return [
     ['본문 ink / 카드', 'ink', card, 4.5], ['보조 muted / 카드', 'muted', card, 4.5], ['메타 faint / 카드', 'faint', card, 4.5],
     ['링크 link / 카드', 'link', card, 4.5],
@@ -88,6 +97,15 @@ function contrastPairs(t) {
     ['링크 / 지도 위 카드', 'link', mapCard, 4.5],
     ['흰 글자 / 사진 위 검정55%(흰 사진)', '#FFFFFF', photoScrim, 4.5],
     ['onDanger / danger 눌림', 'onDanger', solid(t.dangerPressed), 4.5],
+    ['v2 본문 ink / 카드(광택 포함)', 'ink', cardV2, 4.5], ['v2 보조 muted / 카드(광택 포함)', 'muted', cardV2, 4.5],
+    ['v2 메타 faint / 카드(광택 포함)', 'faint', cardV2, 4.5], ['v2 링크 / 카드(광택 포함)', 'link', cardV2, 4.5],
+    ['v2 칩 진행중 / 카드', 'primaryPaleText', on('primaryPale', cardV2), 4.5], ['v2 칩 정산완료 / 카드', 'successText', on('successPale', cardV2), 4.5],
+    ['v2 칩 정산대기 / 카드', 'warnText', on('warnPale', cardV2), 4.5],
+    ['v2 onPrimary / 색 유리 버튼(글자 줄 광택)', 'onPrimary', btnP, 4.5], ['v2 onSuccess / 정산 유리 버튼', 'onSuccess', btnS, 4.5],
+    ['v2 보조 유리 버튼 글자', 'secondaryText', btnSec, 4.5], ['v2 색 유리 버튼 면 / 카드', 'primaryGlass', cardV2, 3.0],
+    ['v2 맨 배경 위 ink(큰 글자)', 'ink', bg, 3.0],
+    ['v2 비활성 탭(지도) disabledText / 탭 렌즈', 'disabledText', cardBlur, 3.0],
+    ['v2 유리 효과 줄이기: muted / glassStrong', 'muted', strong, 4.5],
   ].map(([label, tok, bases, need]) => ({ label, ratio: worst(t[tok] ?? tok, bases), need }));
 }
 
@@ -128,10 +146,28 @@ test('three themes share the same keys (incl. nested radius) and value types', (
   assert.deepEqual(themes.C.radius, { card: 22, photo: 26, nav: 26, row: 18, field: 14, button: 16 });
 });
 
-test('all 43 contrast pairs pass in every theme (worst case over background extremes)', () => {
+const V2_KEYS = ['glassV2', 'glassBarV2', 'rimTop', 'rimBottom', 'sheenTop', 'sheenBottom', 'specular',
+  'primaryGlass', 'buttonSheen', 'secondaryGlass', 'successGlass', 'shadowDeep', 'shadowContact'];
+
+test('liquid glass v2: 13 tokens in every theme as rgba strings, A faint/warnText updated, lens constants', () => {
+  for (const id of THEME_ORDER) {
+    for (const key of V2_KEYS) {
+      assert.equal(typeof themes[id][key], 'string', `${id}.${key}`);
+      assert.match(themes[id][key], /^rgba\(/, `${id}.${key}`);
+    }
+  }
+  assert.equal(themes.C.glassV2, 'rgba(255,255,255,0.52)');
+  assert.equal(themes.A.primaryGlass, 'rgba(255,138,102,0.92)');
+  assert.equal(themes.B.shadowContact, 'rgba(110,80,40,0.10)');
+  assert.equal(themes.A.faint, '#C0B7D6');
+  assert.equal(themes.A.warnText, '#FFDDB0');
+  assert.deepEqual(lens, { ior: 1.3, edge: 12, blur: 5, highlight: 0.55, inner: 0.10, maxScale: 2 });
+});
+
+test('all 57 contrast pairs (incl. v2)  pass in every theme (worst case over background extremes)', () => {
   for (const id of THEME_ORDER) {
     const pairs = contrastPairs(themes[id]);
-    assert.equal(pairs.length, 43);
+    assert.equal(pairs.length, 57);
     for (const p of pairs) {
       assert.ok(p.ratio >= p.need, `${id} ${p.label}: ${p.ratio.toFixed(2)} < ${p.need}`);
     }
@@ -151,6 +187,12 @@ test('contrast numbers match contrast_result.md (2 decimals)', () => {
   assert.equal(pick('A', 'onPrimary / primary'), 7.51);
   assert.equal(pick('B', '본문 ink / 카드'), 13.73);
   assert.equal(pick('B', 'onPrimary / primary'), 5.27);
+  assert.equal(pick('C', 'v2 메타 faint / 카드(광택 포함)'), 4.72);
+  assert.equal(pick('C', 'v2 onPrimary / 색 유리 버튼(글자 줄 광택)'), 4.84);
+  assert.equal(pick('A', 'v2 칩 진행중 / 카드'), 4.53);
+  assert.equal(pick('A', 'v2 비활성 탭(지도) disabledText / 탭 렌즈'), 3.91);
+  assert.equal(pick('B', 'v2 onPrimary / 색 유리 버튼(글자 줄 광택)'), 5.01);
+  assert.equal(pick('B', 'v2 유리 효과 줄이기: muted / glassStrong'), 6.75);
 });
 
 test('parseThemeId falls back to the default C theme', () => {

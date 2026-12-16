@@ -7,6 +7,7 @@ import {
   AppState,
   BackHandler,
   Image,
+  ImageBackground,
   Keyboard,
   Linking,
   Platform,
@@ -45,7 +46,8 @@ import { parseTripDateRange, type EditableTripDetails } from './src/domain/tripE
 import { getExpenseMemberChoices, removeTripExpense, replaceTripExpense } from './src/domain/expenseEditing';
 import { createExpense } from './src/domain/expenseCreation';
 import { getExpenseCreatorName } from './src/domain/expenseAttribution';
-import { colors } from './src/theme/colors';
+import { makeStyleHook, ThemeProvider, useTheme } from './src/theme/ThemeContext';
+import { THEME_ORDER, themes, type Theme, type ThemeId } from './src/theme/themes';
 import { getTripPhase } from './src/domain/tripLifecycle';
 import { formatTripDday, getMillisecondsUntilNextSeoulDay, getTripDday } from './src/domain/tripDday';
 import { getSignupPasswordError, getSignupPasswordRequirements } from './src/domain/passwordPolicy';
@@ -100,6 +102,10 @@ import * as ImagePicker from 'expo-image-picker';
 import Storage from 'expo-sqlite/kv-store';
 
 WebBrowser.maybeCompleteAuthSession();
+
+// 지도 탭·3D 지도 실험 화면은 개발할 때 켠다 (승인2: 지금은 비활성)
+const ENABLE_MAP_TAB = false;
+const ENABLE_MAP_POC = false;
 
 const authRedirectUrl = () => ExpoLinking.createURL('auth/callback');
 
@@ -251,7 +257,9 @@ const getAccountNickname = (user: User | null) => {
   return nickname?.trim() || user.email?.split('@')[0] || '나';
 };
 
-export default function App() {
+function AppContent() {
+  const styles = useAppStyles();
+  const { theme } = useTheme();
   const [groups, setGroups] = useState<Group[]>([]);
   const latestPhotoGroups = useRef(groups);
   latestPhotoGroups.current = groups;
@@ -2302,7 +2310,6 @@ export default function App() {
 
   const renderFriendIntro = () => (
     <SafeAreaView style={styles.safeArea}>
-      <StatusBar style="dark" />
       <View style={styles.authGateHeader}><BrandLogo editorial />{renderBellButton(true)}</View>
       <View style={styles.friendIntroContent}>
         <Text style={styles.eyebrow}>TOGETHER</Text>
@@ -2320,7 +2327,6 @@ export default function App() {
 
   const renderNicknameSetup = () => (
     <SafeAreaView style={styles.safeArea}>
-      <StatusBar style="dark" />
       <View style={styles.authGateHeader}><BrandLogo editorial />{renderBellButton(true)}</View>
       <ScrollView contentContainerStyle={styles.authGateContent} keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets>
         <Text style={styles.screenTitle}>어떤 이름으로 불러드릴까요?</Text>
@@ -2397,7 +2403,7 @@ export default function App() {
 
   const renderLocalMigration = () => {
     if (migrationUser !== authUser?.id) return null;
-    if (!legacyMigration) return <ActivityIndicator color={colors.primary} />;
+    if (!legacyMigration) return <ActivityIndicator color={theme.primary} />;
     if (legacyMigration === 'error') return renderLegacyPreview();
     const { groups: originals, job } = legacyMigration;
     if (job && job.userId !== authUser?.id) {
@@ -2531,6 +2537,9 @@ export default function App() {
         {pushMessage ? <Text style={styles.accountFootnote} accessibilityLiveRegion="polite">{pushMessage}</Text> : null}
       </View>
 
+      <Text style={styles.accountSectionHeading}>화면 테마</Text>
+      <ThemePickerCard />
+
       {legacyMigration === 'error' || legacyMigration?.groups.length ? (
         <SecondaryButton title="이 휴대폰 기록 이전" onPress={openLocalMigration} />
       ) : null}
@@ -2545,7 +2554,7 @@ export default function App() {
     <>
       <Text style={styles.screenTitle}>알림</Text>
       <SectionTitle title="모임 알림" trailing={groupNotifications.length ? `${groupNotifications.length}개` : undefined} onRefresh={() => { void refreshGroupNotifications(); }} />
-      {groupNotificationState === 'loading' ? <ActivityIndicator color={colors.primary} style={{ marginVertical: 12 }} /> : null}
+      {groupNotificationState === 'loading' ? <ActivityIndicator color={theme.primary} style={{ marginVertical: 12 }} /> : null}
       {groupNotificationState === 'error' ? <View style={styles.accountCard}><Text style={styles.accountRowDescription}>모임 알림을 불러오지 못했어요.</Text><SecondaryButton title="다시 시도" compact onPress={() => { void refreshGroupNotifications(); }} /></View> : null}
       {groupNotificationState === 'ready' && groupNotifications.length === 0 ? <Text style={styles.groupInvitationEmpty}>새 모임 알림이 없어요.</Text> : null}
       {groupNotificationState === 'ready' && groupNotifications.map((notification) => {
@@ -2588,7 +2597,7 @@ export default function App() {
           {isTripStartPrompt ? <View style={styles.notificationActions}><PrimaryButton title="여행 시작" compact disabled={tripStartBusy} onPress={() => { void markGroupNotificationAsRead(notification.id); confirmStartTrip(notification.groupDbId, notification.groupId, notification.tripId); }} /></View> : null}
         </View>;
       })}
-      {notificationState === 'loading' ? <ActivityIndicator color={colors.primary} style={{ marginTop: 30 }} /> : null}
+      {notificationState === 'loading' ? <ActivityIndicator color={theme.primary} style={{ marginTop: 30 }} /> : null}
       {notificationState === 'error' ? <View style={styles.accountCard}>
         <Text style={styles.accountRowDescription}>{notificationMessage}</Text>
         <SecondaryButton title="다시 시도" compact onPress={() => { void refreshFriendNotifications(); }} />
@@ -2775,7 +2784,7 @@ export default function App() {
                     value={authEmailLocal}
                     onChangeText={(value) => setAuthEmailLocal(value.replace(/[@\s]/g, ''))}
                     placeholder="이메일 아이디"
-                    placeholderTextColor={colors.muted}
+                    placeholderTextColor={theme.placeholder} selectionColor={theme.focusEdge} cursorColor={theme.focusEdge} keyboardAppearance={theme.keyboardAppearance}
                     keyboardType="email-address"
                     autoCapitalize="none"
                     autoCorrect={false}
@@ -2795,7 +2804,7 @@ export default function App() {
                         value={authEmailCustomDomain}
                         onChangeText={(value) => setAuthEmailCustomDomain(value.replace(/[@\s]/g, ''))}
                         placeholder="직접 입력"
-                        placeholderTextColor={colors.muted}
+                        placeholderTextColor={theme.placeholder} selectionColor={theme.focusEdge} cursorColor={theme.focusEdge} keyboardAppearance={theme.keyboardAppearance}
                         keyboardType="email-address"
                         autoCapitalize="none"
                         autoCorrect={false}
@@ -2952,7 +2961,7 @@ export default function App() {
                 accessibilityLabel="카카오로 로그인"
               >
                 <View style={[styles.socialMark, styles.kakaoMark]}><Text style={styles.kakaoMarkText}>K</Text></View>
-                <Text style={styles.socialButtonText}>카카오로 시작하기</Text>
+                <Text style={[styles.socialButtonText, styles.kakaoButtonText]}>카카오로 시작하기</Text>
               </Pressable>
               <Pressable
                 onPress={() => { void signInWithSocial('google'); }}
@@ -2968,7 +2977,7 @@ export default function App() {
           </>
         )
       )}
-      {authBusy && !authDiagnostic ? <ActivityIndicator color={colors.primary} style={styles.authSpinner} /> : null}
+      {authBusy && !authDiagnostic ? <ActivityIndicator color={theme.primary} style={styles.authSpinner} /> : null}
       {authMessage && !authDiagnostic ? <Text style={styles.authMessage} accessibilityRole="alert">{authMessage}</Text> : null}
     </>
   );
@@ -4302,7 +4311,6 @@ export default function App() {
   if (authStatus === 'checking') {
     return (
       <SafeAreaView style={styles.safeArea}>
-        <StatusBar style="dark" />
         <View style={styles.storageGate}>
           {authInitError ? <>
             <Text style={styles.storageGateTitle} accessibilityRole="alert">{authInitError}</Text>
@@ -4312,7 +4320,7 @@ export default function App() {
               setAuthInitAttempt((current) => current + 1);
             }} />
           </> : <>
-            <ActivityIndicator size="large" color={colors.primary} />
+            <ActivityIndicator size="large" color={theme.primary} />
             <Text style={styles.storageGateTitle}>로그인 상태를 확인하고 있어요</Text>
           </>}
         </View>
@@ -4323,7 +4331,6 @@ export default function App() {
   if (authStatus !== 'signed-in') {
     return (
       <SafeAreaView style={styles.safeArea}>
-        <StatusBar style="dark" />
         <View style={styles.authGateHeader}><BrandLogo editorial /></View>
         {authDiagnostic ? (
           <View style={styles.authGateDiagnostic}>
@@ -4345,22 +4352,22 @@ export default function App() {
         >
           <Text style={styles.journalTripNote}>친구와 함께한 여행을 기록하는 곳</Text>
           {invitationLink?.kind === 'valid' ? <Text style={styles.cardDescription}>로그인하면 받은 모임 초대를 확인할 수 있어요.</Text> : null}
-          {legacyMigration === null ? <ActivityIndicator color={colors.primary} /> : renderAuthPanel()}
+          {legacyMigration === null ? <ActivityIndicator color={theme.primary} /> : renderAuthPanel()}
         </ScrollView>
       </SafeAreaView>
     );
   }
 
   if (socialState === 'loading') {
-    return <SafeAreaView style={styles.safeArea}><StatusBar style="dark" /><View style={styles.storageGate}>
-      <ActivityIndicator size="large" color={colors.primary} />
+    return <SafeAreaView style={styles.safeArea}><View style={styles.storageGate}>
+      <ActivityIndicator size="large" color={theme.primary} />
       <Text style={styles.storageGateTitle}>계정 프로필을 확인하고 있어요</Text>
       {authDiagnostic?.stage === 'profile' ? <AuthDiagnosticDetails diagnostic={authDiagnostic} /> : null}
     </View></SafeAreaView>;
   }
 
   if (socialState === 'error') {
-    return <SafeAreaView style={styles.safeArea}><StatusBar style="dark" /><View style={styles.storageGate}>
+    return <SafeAreaView style={styles.safeArea}><View style={styles.storageGate}>
       <Text style={styles.storageGateTitle}>계정 프로필을 불러오지 못했어요</Text>
       <Text style={styles.storageGateDescription} accessibilityRole="alert">{socialError}</Text>
       {authDiagnostic?.stage === 'profile' ? <AuthDiagnosticDetails diagnostic={authDiagnostic} /> : null}
@@ -4379,7 +4386,6 @@ export default function App() {
   if (storageState === 'error') {
     return (
       <SafeAreaView style={styles.safeArea}>
-        <StatusBar style="dark" />
         <View style={styles.storageGate}>
           <Text style={styles.storageGateTitle}>여행 기록을 열지 못했어요</Text>
           <Text style={styles.storageGateDescription}>{storageError}</Text>
@@ -4394,9 +4400,8 @@ export default function App() {
   if (storageState === 'loading' || storageUserId !== authUser?.id) {
     return (
       <SafeAreaView style={styles.safeArea}>
-        <StatusBar style="dark" />
         <View style={styles.storageGate}>
-          <ActivityIndicator size="large" color={colors.primary} />
+          <ActivityIndicator size="large" color={theme.primary} />
           <Text style={styles.storageGateTitle}>이 계정의 여행 기록을 불러오고 있어요</Text>
         </View>
       </SafeAreaView>
@@ -4411,11 +4416,10 @@ export default function App() {
       : preview && 'error' in preview ? preview.error : null;
     return (
       <SafeAreaView style={styles.safeArea}>
-        <StatusBar style="dark" />
         <ScrollView contentContainerStyle={styles.authGateContent}>
           <Text style={styles.pageTitle}>모임 초대</Text>
           {failure ? <Text style={styles.pageDescription} accessibilityLiveRegion="polite">{failure.message}</Text> : null}
-          {!details && !failure ? <ActivityIndicator color={colors.primary} accessibilityLabel="초대 확인 중" /> : null}
+          {!details && !failure ? <ActivityIndicator color={theme.primary} accessibilityLabel="초대 확인 중" /> : null}
           {details ? <>
             <Text style={styles.cardTitle}>{details.groupName}</Text>
             <Text style={styles.pageDescription}>{details.memberName} 이름으로 초대받았어요. 수락하면 이 계정으로 모임에 참여해요.</Text>
@@ -4433,7 +4437,6 @@ export default function App() {
 
   return (
     <SafeAreaView style={styles.safeArea}>
-      <StatusBar style="dark" />
       <View style={styles.header}>
         {isPrimaryTab ? (
           <BrandLogo editorial />
@@ -4564,7 +4567,7 @@ export default function App() {
               <PrimaryButton title="초대 확인" compact onPress={submitPastedInvitation} disabled={!invitationPasteDraft.trim()} />
               <SecondaryButton title="취소" compact onPress={() => setInvitationPasteDraft(null)} />
             </>}
-            {groupInvitationState === 'loading' ? <ActivityIndicator color={colors.primary} style={{ marginVertical: 14 }} /> : null}
+            {groupInvitationState === 'loading' ? <ActivityIndicator color={theme.primary} style={{ marginVertical: 14 }} /> : null}
             {groupInvitationState === 'error' ? <View style={styles.groupInvitationCard}>
               <Text style={styles.cardDescription}>초대함을 불러오지 못했어요.</Text>
             </View> : null}
@@ -4584,7 +4587,7 @@ export default function App() {
                   style={[styles.groupInvitationAccept, acceptingInvitationId !== null && styles.disabledButton]}
                 >
                   {acceptingInvitationId === invitation.invitationId
-                    ? <ActivityIndicator color={colors.primaryDark} />
+                    ? <ActivityIndicator color={theme.primary} />
                     : <Text style={styles.groupInvitationAcceptText}>수락</Text>}
                 </Pressable>
               </View>
@@ -4593,7 +4596,7 @@ export default function App() {
             <Text style={styles.pageDescription}>친구 모임을 나누어 여행과 지출을 관리해요.</Text>
             <PrimaryButton title="새 모임 만들기" onPress={startCreateGroup} />
             <SectionTitle title="모임 목록" trailing={`${groups.length}개`} />
-            {authUser && remoteGroupSnapshotState === 'loading' ? <View style={styles.groupInvitationCard} accessibilityRole="progressbar"><ActivityIndicator color={colors.primary} /><Text style={styles.cardDescription}>모임 멤버 정보를 확인하고 있어요.</Text></View> : null}
+            {authUser && remoteGroupSnapshotState === 'loading' ? <View style={styles.groupInvitationCard} accessibilityRole="progressbar"><ActivityIndicator color={theme.primary} /><Text style={styles.cardDescription}>모임 멤버 정보를 확인하고 있어요.</Text></View> : null}
             {authUser && remoteGroupSnapshotState === 'error' ? <View style={styles.groupInvitationCard}><Text style={styles.cardDescription}>모임 멤버 정보를 불러오지 못했어요. 인원수를 확인할 수 없습니다.</Text><SecondaryButton title="다시 시도" compact onPress={() => { if (authUser?.id) void refreshRemoteGroupData(authUser.id); }} /></View> : null}
             {groups.length === 0 ? (
               <EmptyCard title="아직 만든 모임이 없어요" description="친구 이름을 추가해 첫 모임을 만들어 보세요." />
@@ -4673,7 +4676,7 @@ export default function App() {
               ) : null}
             </View>
             <Text style={styles.mapPrivacyNote}>여행마다 대표 사진 하나로 위치를 표시해요. 위치 정보가 있는 사진만 표시하고, 위치가 없는 사진은 여행 사진에 남고 지도에는 나오지 않습니다.</Text>
-            {__DEV__ ? (
+            {__DEV__ && ENABLE_MAP_POC ? (
               mapPocOpen ? (
                 <MapMemoryPoc
                   photos={tripMapRepresentatives.map(({ group: photoGroup, trip: photoTrip, photo, geotaggedCount }) => ({
@@ -4786,7 +4789,7 @@ export default function App() {
                 onFocus={() => scrollFocusedInputIntoView(memberNameInput.current)}
                 inputAccessoryViewID="member-name-keyboard-action"
                 placeholder="친구 닉네임 또는 이름"
-                placeholderTextColor={colors.muted}
+                placeholderTextColor={theme.placeholder} selectionColor={theme.focusEdge} cursorColor={theme.focusEdge} keyboardAppearance={theme.keyboardAppearance}
                 returnKeyType="send"
                 style={[styles.input, styles.memberEntryInput]}
               />
@@ -4877,7 +4880,7 @@ export default function App() {
                 <Text style={styles.editTripButtonText}>수정</Text>
               </Pressable> : null}
             </View>
-            {authUser && remoteGroupSnapshotState === 'loading' ? <View style={styles.groupInvitationCard} accessibilityRole="progressbar"><ActivityIndicator color={colors.primary} /><Text style={styles.cardDescription}>멤버 상태를 확인하고 있어요.</Text></View> : null}
+            {authUser && remoteGroupSnapshotState === 'loading' ? <View style={styles.groupInvitationCard} accessibilityRole="progressbar"><ActivityIndicator color={theme.primary} /><Text style={styles.cardDescription}>멤버 상태를 확인하고 있어요.</Text></View> : null}
             {authUser && remoteGroupSnapshotState === 'error' ? <View style={styles.groupInvitationCard}><Text style={styles.cardDescription}>멤버 상태를 확인하지 못했어요. 수락 대기 여부와 인원수를 표시할 수 없습니다.</Text><SecondaryButton title="다시 시도" compact onPress={() => { if (authUser?.id) void refreshRemoteGroupData(authUser.id); }} /></View> : null}
             {(!authUser || remoteGroupSnapshotState === 'ready') ? <View accessibilityLabel="모임 구성원 상태">
               {group.members.some((member) => remoteMemberStatuses[group.id]?.[member.id] === 'pending') ? <>
@@ -4970,6 +4973,10 @@ export default function App() {
                     onFocus={() => scrollFocusedInputIntoView(editMemberInputs.current[member.id])}
                     returnKeyType="done"
                     style={[styles.input, styles.editMemberInput]}
+                    placeholderTextColor={theme.placeholder}
+                    selectionColor={theme.focusEdge}
+                    cursorColor={theme.focusEdge}
+                    keyboardAppearance={theme.keyboardAppearance}
                     accessibilityLabel={`${index + 2}번째 멤버 이름`}
                   />
                   {!isProtectedEditMember(member.id) ? <Pressable
@@ -5000,7 +5007,7 @@ export default function App() {
                 onFocus={() => scrollFocusedInputIntoView(editMemberNameInput.current)}
                 inputAccessoryViewID="edit-member-name-keyboard-action"
                 placeholder="친구 닉네임 또는 이름"
-                placeholderTextColor={colors.muted}
+                placeholderTextColor={theme.placeholder} selectionColor={theme.focusEdge} cursorColor={theme.focusEdge} keyboardAppearance={theme.keyboardAppearance}
                 returnKeyType="send"
                 style={[styles.input, styles.memberEntryInput]}
               />
@@ -5178,7 +5185,7 @@ export default function App() {
               <>
                 <SectionTitle title="활동 내역" />
                 {groupActivityUi?.key !== groupActivityKey || groupActivityUi.status === 'loading' ? (
-                  <View style={styles.groupActivityStatus} accessibilityRole="progressbar"><ActivityIndicator color={colors.primary} /><Text style={styles.cardDescription}>활동 내역을 불러오고 있어요.</Text></View>
+                  <View style={styles.groupActivityStatus} accessibilityRole="progressbar"><ActivityIndicator color={theme.primary} /><Text style={styles.cardDescription}>활동 내역을 불러오고 있어요.</Text></View>
                 ) : groupActivityUi.status === 'error' ? (
                   <View style={styles.groupActivityStatus}><Text style={styles.cardDescription}>활동 내역을 불러오지 못했어요. 잠시 후 다시 시도해 주세요.</Text><SecondaryButton title="다시 시도" compact onPress={() => setGroupActivityReload((value) => value + 1)} /></View>
                 ) : groupActivityUi.events.length === 0 ? (
@@ -5203,7 +5210,7 @@ export default function App() {
                   })}
                   {groupActivityUi.moreError ? <View style={styles.groupActivityStatus}><Text style={styles.cardDescription}>이전 활동 내역을 불러오지 못했어요.</Text></View> : null}
                   {groupActivityUi.nextCursor ? <Pressable style={styles.groupActivityMore} onPress={() => { void loadMoreGroupActivity(); }} disabled={groupActivityUi.loadingMore} accessibilityRole="button" accessibilityLabel={groupActivityUi.moreError ? '이전 활동 내역 다시 시도' : '활동 내역 더 보기'}>
-                    {groupActivityUi.loadingMore ? <ActivityIndicator color={colors.primary} /> : <Text style={styles.groupActivityMoreText}>{groupActivityUi.moreError ? '다시 시도' : '더 보기'}</Text>}
+                    {groupActivityUi.loadingMore ? <ActivityIndicator color={theme.primary} /> : <Text style={styles.groupActivityMoreText}>{groupActivityUi.moreError ? '다시 시도' : '더 보기'}</Text>}
                   </Pressable> : null}
                 </>}
               </>
@@ -5306,7 +5313,7 @@ export default function App() {
                   value={expenseAmount ? new Intl.NumberFormat('ko-KR').format(Number(expenseAmount)) : ''}
                   onChangeText={(value) => setExpenseAmount(value.replace(/[^0-9]/g, ''))}
                   placeholder="금액 입력"
-                  placeholderTextColor={colors.muted}
+                  placeholderTextColor={theme.placeholder} selectionColor={theme.focusEdge} cursorColor={theme.focusEdge} keyboardAppearance={theme.keyboardAppearance}
                   keyboardType="number-pad"
                   returnKeyType="done"
                   onSubmitEditing={Keyboard.dismiss}
@@ -5485,14 +5492,17 @@ export default function App() {
         <View style={styles.bottomNavigation} accessibilityRole="tablist">
           {primaryTabs.map((tab) => {
             const selected = activeTab === tab.id;
+            // 지도 탭은 개발 전까지 보이되 눌리지 않게 둔다 (ENABLE_MAP_TAB)
+            const tabDisabled = tab.id === 'map' && !ENABLE_MAP_TAB;
             return (
               <Pressable
                 key={tab.id}
                 onPress={() => openTab(tab.id)}
-                style={styles.tabItem}
+                disabled={tabDisabled}
+                style={[styles.tabItem, tabDisabled && styles.tabItemDisabled]}
                 accessibilityRole="tab"
-                accessibilityLabel={tab.label}
-                accessibilityState={{ selected }}
+                accessibilityLabel={tabDisabled ? `${tab.label}, 준비 중` : tab.label}
+                accessibilityState={tabDisabled ? { selected, disabled: true } : { selected }}
               >
                 <View style={[styles.tabIconWrap, selected && styles.activeTabIconWrap]}>
                   <NavigationIcon tab={tab.id} active={selected} />
@@ -5532,6 +5542,7 @@ const AUTH_BROWSER_RESULT_LABELS: Record<NonNullable<AuthDiagnostic['browserResu
 };
 
 function AuthDiagnosticDetails({ diagnostic }: { diagnostic: AuthDiagnostic }) {
+  const styles = useAppStyles();
   const { stage, status, startedAt, elapsedMs, browserResult, callbackSource } = diagnostic;
   const [now, setNow] = useState(Date.now);
   useEffect(() => {
@@ -5553,6 +5564,7 @@ function AuthDiagnosticDetails({ diagnostic }: { diagnostic: AuthDiagnostic }) {
 }
 
 function ScreenBackButton({ onPress, disabled = false }: { onPress: () => void; disabled?: boolean }) {
+  const styles = useAppStyles();
   const goBack = useEffectEvent(onPress);
   useEffect(() => {
     if (Platform.OS !== 'android') return;
@@ -5579,6 +5591,7 @@ function ScreenBackButton({ onPress, disabled = false }: { onPress: () => void; 
 }
 
 function BrandLogo({ editorial = false }: { editorial?: boolean }) {
+  const styles = useAppStyles();
   if (editorial) {
     return (
       <View style={styles.editorialBrandLockup} accessibilityLabel="모여Go">
@@ -5599,6 +5612,7 @@ function BrandLogo({ editorial = false }: { editorial?: boolean }) {
 }
 
 function NavigationIcon({ tab, active }: { tab: PrimaryTab; active: boolean }) {
+  const styles = useAppStyles();
   return <Image source={navigationIconSources[tab]} style={[styles.navIcon, active && styles.activeNavIcon]} resizeMode="contain" accessible={false} />;
 }
 
@@ -5641,6 +5655,8 @@ function Field({
   autoCapitalize?: 'none' | 'sentences' | 'words' | 'characters';
   editable?: boolean;
 }) {
+  const styles = useAppStyles();
+  const { theme } = useTheme();
   return (
     <View style={styles.field}>
       <Text style={styles.fieldLabel}>{label}</Text>
@@ -5651,7 +5667,7 @@ function Field({
           editable={editable}
           onChangeText={onChangeText}
           placeholder={placeholder}
-          placeholderTextColor={colors.muted}
+          placeholderTextColor={theme.placeholder} selectionColor={theme.focusEdge} cursorColor={theme.focusEdge} keyboardAppearance={theme.keyboardAppearance}
           secureTextEntry={secureTextEntry}
           keyboardType={keyboardType}
           autoCapitalize={autoCapitalize}
@@ -5690,6 +5706,7 @@ function Field({
 }
 
 function PrimaryButton({ title, onPress, compact = false, accountCompact = false, disabled = false }: { title: string; onPress: () => void; compact?: boolean; accountCompact?: boolean; disabled?: boolean }) {
+  const styles = useAppStyles();
   return (
     <Pressable onPress={onPress} disabled={disabled} style={[styles.primaryButton, compact && styles.compactButton, accountCompact && styles.accountCompactButton, disabled && styles.disabledButton]} accessibilityRole="button" accessibilityState={{ disabled }}>
       <Text style={styles.primaryButtonText}>{title}</Text>
@@ -5710,6 +5727,7 @@ function SecondaryButton({
   compact?: boolean;
   accountCompact?: boolean;
 }) {
+  const styles = useAppStyles();
   return (
     <Pressable
       onPress={onPress}
@@ -5733,6 +5751,7 @@ function ChoiceChip({
   onPress: () => void;
   checkable?: boolean;
 }) {
+  const styles = useAppStyles();
   return (
     <Pressable onPress={onPress} style={[styles.chip, selected && styles.selectedChip]} accessibilityRole="button">
       <Text style={[styles.chipText, selected && styles.selectedChipText]}>
@@ -5753,6 +5772,7 @@ function GroupMemberChip({
   owner: boolean;
   registered: boolean;
 }) {
+  const styles = useAppStyles();
   const memberType = status === 'pending' ? '회원 초대' : status === 'removed' ? '이전 구성원' : registered ? '회원' : '비회원';
   const memberState = status === 'pending' ? '수락 대기' : status === 'removed' ? '탈퇴/제외' : '활성';
   const description = member.name + ', ' + (owner ? '모임장, ' : '') + memberType + ', ' + memberState;
@@ -5765,6 +5785,7 @@ function GroupMemberChip({
 }
 
 function SectionTitle({ title, trailing, onRefresh }: { title: string; trailing?: string; onRefresh?: () => void }) {
+  const styles = useAppStyles();
   return (
     <View style={styles.sectionTitleRow}>
       <Text style={styles.sectionTitle}>{title}</Text>
@@ -5775,6 +5796,7 @@ function SectionTitle({ title, trailing, onRefresh }: { title: string; trailing?
 }
 
 function EmptyCard({ title, description }: { title: string; description: string }) {
+  const styles = useAppStyles();
   return (
     <View style={styles.emptyCard}>
       <Text style={styles.emptyTitle}>{title}</Text>
@@ -5784,6 +5806,7 @@ function EmptyCard({ title, description }: { title: string; description: string 
 }
 
 function DashboardStat({ label, value, unit, compact = false }: { label: string; value: string; unit?: string; compact?: boolean }) {
+  const styles = useAppStyles();
   return (
     <View style={styles.dashboardStat}>
       <Text style={styles.dashboardStatLabel}>{label}</Text>
@@ -5795,6 +5818,7 @@ function DashboardStat({ label, value, unit, compact = false }: { label: string;
 }
 
 function TripRecordCard({ group, trip, onPress }: { group: Group; trip: Trip; onPress: () => void }) {
+  const styles = useAppStyles();
   const total = trip.expenses.reduce((sum, expense) => sum + expense.amount, 0);
   return (
     <Pressable style={styles.tripRecordCard} onPress={onPress} accessibilityRole="button">
@@ -5821,6 +5845,7 @@ function TripRecordCard({ group, trip, onPress }: { group: Group; trip: Trip; on
 }
 
 function JournalTripRow({ group, trip, fallbackOption, onPress }: { group: Group; trip: Trip; fallbackOption: number; onPress: () => void }) {
+  const styles = useAppStyles();
   const total = trip.expenses.reduce((sum, expense) => sum + expense.amount, 0);
   const status = getJournalTripStatus(trip);
   const coverPhoto = getTripCoverPhoto(trip.photos, trip.coverPhotoId);
@@ -5859,6 +5884,7 @@ function JournalTripRow({ group, trip, fallbackOption, onPress }: { group: Group
 }
 
 function SettlementStatusBadge({ completed }: { completed: boolean }) {
+  const styles = useAppStyles();
   return (
     <View style={[styles.settlementStatusBadge, completed ? styles.completedBadge : styles.openBadge]}>
       <View style={[styles.settlementStatusDot, completed ? styles.completedDot : styles.openDot]} />
@@ -5870,6 +5896,7 @@ function SettlementStatusBadge({ completed }: { completed: boolean }) {
 }
 
 function TripPhaseBadge({ phase }: { phase: 'planned' | 'inProgress' | 'ended' }) {
+  const styles = useAppStyles();
   const label = phase === 'planned' ? '여행 예정' : phase === 'inProgress' ? '여행 중' : '여행 종료';
   const phaseStyle = phase === 'planned' ? styles.tripPhasePlanned : phase === 'inProgress' ? styles.tripPhaseActive : styles.tripPhaseEnded;
   return <View style={[styles.tripPhaseBadge, phaseStyle]}><Text style={styles.tripPhaseBadgeText}>{label}</Text></View>;
@@ -5878,6 +5905,7 @@ function TripPhaseBadge({ phase }: { phase: 'planned' | 'inProgress' | 'ended' }
 const photoFadeOpacities = Array.from({ length: 18 }, (_, index) => Number((0.9 * (1 - index / 18) ** 1.7).toFixed(2)));
 
 function PhotoCloudFade({ edge }: { edge: 'top' | 'bottom' }) {
+  const styles = useAppStyles();
   const puffs: { left: `${number}%`; width: `${number}%`; height: number; offset: number; opacity: number }[] = [
     { left: '-8%', width: '32%', height: 25, offset: 16, opacity: 0.34 },
     { left: '18%', width: '28%', height: 20, offset: 23, opacity: 0.28 },
@@ -5899,10 +5927,94 @@ function PhotoCloudFade({ edge }: { edge: 'top' | 'bottom' }) {
   );
 }
 
-const styles = StyleSheet.create({
+// 설정 > 화면 테마. 미리보기는 현재 테마와 무관하게 각 테마 자기 토큰으로 그린다.
+function ThemePickerCard() {
+  const styles = useAppStyles();
+  const { themeId, setThemeId } = useTheme();
+  return (
+    <View style={styles.accountSettingsCard}>
+      <Text style={styles.accountRowDescription}>누르면 바로 바뀌어요. 이 휴대폰에만 저장돼요.</Text>
+      <View style={styles.themeOptions} accessibilityRole="radiogroup">
+        {THEME_ORDER.map((id) => {
+          const option = themes[id];
+          const checked = id === themeId;
+          const note = option.default ? '기본' : option.isDark ? '다크' : '';
+          return (
+            <Pressable
+              key={id}
+              onPress={() => setThemeId(id)}
+              style={[styles.themeOption, checked && styles.themeOptionSelected]}
+              accessibilityRole="radio"
+              accessibilityState={{ checked }}
+              accessibilityLabel={`화면 테마 ${option.name}${note ? `, ${note}` : ''}`}
+            >
+              <ImageBackground
+                source={themeBackgrounds[id]}
+                resizeMode="cover"
+                style={[styles.themePreview, { backgroundColor: option.pageBg }]}
+                imageStyle={styles.themePreviewImage}
+              >
+                <View style={[styles.themePreviewCard, { backgroundColor: option.glass, borderColor: option.glassEdge }]}>
+                  <View style={[styles.themePreviewTitleBar, { backgroundColor: option.ink }]} />
+                  <View style={[styles.themePreviewTextBar, { backgroundColor: option.muted }]} />
+                </View>
+                <View style={[styles.themePreviewButton, { backgroundColor: option.primary }]} />
+              </ImageBackground>
+              <Text style={styles.themeOptionName} maxFontSizeMultiplier={1.3}>{option.name}</Text>
+              <Text style={styles.themeOptionNote} maxFontSizeMultiplier={1.3}>{note}</Text>
+              {checked ? <View style={styles.themeOptionCheck}><Text style={styles.themeOptionCheckMark}>✓</Text></View> : null}
+            </Pressable>
+          );
+        })}
+      </View>
+    </View>
+  );
+}
+
+const themeBackgrounds: Record<ThemeId, number> = {
+  A: require('./assets/theme/bg-A.png'),
+  B: require('./assets/theme/bg-B.png'),
+  C: require('./assets/theme/bg-C.png'),
+};
+
+// 루트에 테마 배경 이미지 1장 + 상태바 1개만 둔다. 화면 바탕(safeArea)은 투명이라 배경이 비친다.
+function ThemedRoot() {
+  const styles = useAppStyles();
+  const { theme } = useTheme();
+  return (
+    <ImageBackground source={themeBackgrounds[theme.id]} resizeMode="cover" style={styles.themeRoot}>
+      <StatusBar style={theme.statusBar} />
+      <AppContent />
+    </ImageBackground>
+  );
+}
+
+export default function App() {
+  return (
+    <ThemeProvider>
+      <ThemedRoot />
+    </ThemeProvider>
+  );
+}
+
+const createAppStyles = (t: Theme) => StyleSheet.create({
+  themeRoot: { flex: 1, backgroundColor: t.pageBg },
+  themeOptions: { flexDirection: 'row', gap: 10, marginTop: 12 },
+  themeOption: { flex: 1, minHeight: 150, borderRadius: 16, borderWidth: 2.5, borderColor: 'transparent', padding: 4, paddingBottom: 8 },
+  themeOptionSelected: { borderColor: t.navSelectedRing },
+  themePreview: { height: 96, borderRadius: 12, overflow: 'hidden', padding: 8, justifyContent: 'space-between' },
+  themePreviewImage: { borderRadius: 12 },
+  themePreviewCard: { borderRadius: 8, borderWidth: 1, padding: 6, gap: 4 },
+  themePreviewTitleBar: { width: '70%', height: 6, borderRadius: 3 },
+  themePreviewTextBar: { width: '45%', height: 4, borderRadius: 2, opacity: 0.8 },
+  themePreviewButton: { height: 12, borderRadius: 6 },
+  themeOptionName: { color: t.ink, fontSize: 14, fontWeight: '700', marginTop: 8, marginHorizontal: 2 },
+  themeOptionNote: { color: t.muted, fontSize: 12, minHeight: 16, marginTop: 2, marginHorizontal: 2 },
+  themeOptionCheck: { position: 'absolute', top: -8, right: -8, width: 24, height: 24, borderRadius: 12, backgroundColor: t.navSelectedRing, alignItems: 'center', justifyContent: 'center' },
+  themeOptionCheckMark: { color: t.onPrimary, fontSize: 13, fontWeight: '800' },
   safeArea: {
     flex: 1,
-    backgroundColor: colors.background,
+    backgroundColor: 'transparent',
     paddingTop: Platform.OS === 'android' ? (NativeStatusBar.currentHeight ?? 0) : 0,
   },
   header: { height: 64, flexDirection: 'row', alignItems: 'center', paddingHorizontal: 22 },
@@ -5911,439 +6023,443 @@ const styles = StyleSheet.create({
   authGateDiagnostic: { paddingHorizontal: 26 },
   authGateContent: { flexGrow: 1, paddingHorizontal: 26, paddingTop: 26, paddingBottom: 30, justifyContent: 'center' },
   friendIntroContent: { flex: 1, justifyContent: 'center', paddingHorizontal: 26, paddingBottom: 60, gap: 10 },
-  friendIntroHint: { color: colors.muted, fontSize: 12, lineHeight: 18, textAlign: 'center', marginTop: 16 },
-  authHeadline: { color: colors.ink, fontFamily: 'serif', fontSize: 29, lineHeight: 39, letterSpacing: -0.5, marginBottom: 10 },
-  authDescription: { color: colors.muted, fontSize: 14, lineHeight: 21, marginBottom: 26 },
+  friendIntroHint: { color: t.muted, fontSize: 12, lineHeight: 18, textAlign: 'center', marginTop: 16 },
+  authHeadline: { color: t.ink, fontFamily: t.headingFamily, fontWeight: t.headingWeight, fontSize: 29, lineHeight: 39, letterSpacing: -0.5, marginBottom: 10 },
+  authDescription: { color: t.muted, fontSize: 14, lineHeight: 21, marginBottom: 26 },
   headerAccountButton: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
   headerBellButton: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
   introBellButton: { marginLeft: 'auto' },
-  headerBellBadge: { position: 'absolute', top: 2, right: 0, minWidth: 17, height: 17, paddingHorizontal: 3, borderRadius: 9, backgroundColor: '#B74D42', alignItems: 'center', justifyContent: 'center' },
-  headerBellBadgeText: { color: '#FFFFFF', fontSize: 10, fontWeight: '800' },
-  headerAvatar: { width: 36, height: 36, borderRadius: 18, overflow: 'hidden', backgroundColor: colors.primaryPale, alignItems: 'center', justifyContent: 'center' },
+  headerBellBadge: { position: 'absolute', top: 2, right: 0, minWidth: 17, height: 17, paddingHorizontal: 3, borderRadius: 9, backgroundColor: t.danger, alignItems: 'center', justifyContent: 'center' },
+  headerBellBadgeText: { color: t.onDanger, fontSize: 10, fontWeight: '800' },
+  headerAvatar: { width: 36, height: 36, borderRadius: 18, overflow: 'hidden', backgroundColor: t.primaryPale, alignItems: 'center', justifyContent: 'center' },
   headerAvatarImage: { width: 36, height: 36 },
-  headerAvatarText: { color: colors.primaryDark, fontSize: 13, fontWeight: '800' },
+  headerAvatarText: { color: t.primaryPaleText, fontSize: 13, fontWeight: '800' },
   bellIcon: { width: 20, height: 25, alignItems: 'center', justifyContent: 'center' },
-  bellBody: { width: 14, height: 15, borderWidth: 1.5, borderColor: colors.ink, borderTopLeftRadius: 8, borderTopRightRadius: 8, borderBottomLeftRadius: 3, borderBottomRightRadius: 3 },
-  bellClapper: { position: 'absolute', width: 4, height: 3, borderRadius: 2, bottom: 2, backgroundColor: colors.ink },
-  notificationCard: { backgroundColor: colors.surface, borderRadius: 14, paddingHorizontal: 16, paddingVertical: 12, marginTop: 10 },
+  bellBody: { width: 14, height: 15, borderWidth: 1.5, borderColor: t.ink, borderTopLeftRadius: 8, borderTopRightRadius: 8, borderBottomLeftRadius: 3, borderBottomRightRadius: 3 },
+  bellClapper: { position: 'absolute', width: 4, height: 3, borderRadius: 2, bottom: 2, backgroundColor: t.ink },
+  notificationCard: { backgroundColor: t.glass, borderWidth: 1, borderColor: t.glassEdge, borderRadius: 14, paddingHorizontal: 16, paddingVertical: 12, marginTop: 10 },
   notificationEntry: { minHeight: 70, flexDirection: 'row', alignItems: 'center', gap: 10 },
   notificationCopy: { flex: 1, gap: 4 },
   notificationTitleRow: { flexDirection: 'row', alignItems: 'center', gap: 7 },
-  notificationTitle: { color: colors.ink, fontSize: 14, fontWeight: '800' },
-  notificationUnreadDot: { width: 7, height: 7, borderRadius: 4, backgroundColor: '#B74D42' },
-  notificationBody: { color: colors.ink, fontSize: 13, lineHeight: 20 },
-  notificationDate: { color: colors.muted, fontSize: 11 },
+  notificationTitle: { color: t.ink, fontSize: 14, fontWeight: '800' },
+  notificationUnreadDot: { width: 7, height: 7, borderRadius: 4, backgroundColor: t.accentRust },
+  notificationBody: { color: t.ink, fontSize: 13, lineHeight: 20 },
+  notificationDate: { color: t.muted, fontSize: 11 },
   notificationActions: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingTop: 9 },
-  notificationStatus: { color: colors.muted, fontSize: 12, paddingTop: 6 },
+  notificationStatus: { color: t.muted, fontSize: 12, paddingTop: 6 },
   editorialBrandLockup: { flexDirection: 'row', alignItems: 'center', gap: 5 },
-  editorialBrand: { color: colors.ink, fontFamily: Platform.select({ ios: 'AvenirNext-DemiBold', android: 'sans-serif-condensed', default: 'sans-serif' }), fontSize: 27, lineHeight: 35, fontWeight: '700', letterSpacing: -1.15 },
+  editorialBrand: { color: t.ink, fontFamily: Platform.select({ ios: 'AvenirNext-DemiBold', android: 'sans-serif-condensed', default: 'sans-serif' }), fontSize: 27, lineHeight: 35, fontWeight: '700', letterSpacing: -1.15 },
   editorialBrandEmblem: { width: 33, height: 33 },
-  wordmarkAccent: { color: '#527B7D', fontWeight: '800', letterSpacing: -0.8 },
+  wordmarkAccent: { color: t.accentTeal, fontWeight: '800', letterSpacing: -0.8 },
   brandLockup: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   brandMarkImage: { width: 34, height: 34 },
-  headerBrand: { color: colors.ink, fontFamily: Platform.select({ ios: 'AvenirNext-DemiBold', android: 'sans-serif-condensed', default: 'sans-serif' }), fontSize: 20, lineHeight: 24, fontWeight: '800', letterSpacing: -0.8 },
-  brandTagline: { color: colors.muted, fontSize: 8, lineHeight: 12, fontWeight: '700', letterSpacing: 1.05 },
-  headerContext: { color: colors.ink, fontSize: 14, fontWeight: '700', marginLeft: 10, maxWidth: '55%' },
-  backButton: { width: 34, height: 34, alignItems: 'center', justifyContent: 'center', borderRadius: 17, backgroundColor: colors.surface },
+  headerBrand: { color: t.ink, fontFamily: Platform.select({ ios: 'AvenirNext-DemiBold', android: 'sans-serif-condensed', default: 'sans-serif' }), fontSize: 20, lineHeight: 24, fontWeight: '800', letterSpacing: -0.8 },
+  brandTagline: { color: t.muted, fontSize: 8, lineHeight: 12, fontWeight: '700', letterSpacing: 1.05 },
+  headerContext: { color: t.ink, fontSize: 14, fontWeight: '700', marginLeft: 10, maxWidth: '55%' },
+  backButton: { width: 34, height: 34, alignItems: 'center', justifyContent: 'center', borderRadius: 17, backgroundColor: t.glass, borderWidth: 1, borderColor: t.glassEdge },
   backButtonDisabled: { opacity: 0.45 },
-  backText: { color: colors.ink, fontSize: 28, lineHeight: 30, marginTop: -3 },
+  backText: { color: t.ink, fontSize: 28, lineHeight: 30, marginTop: -3 },
   content: { paddingHorizontal: 22, paddingTop: 14, paddingBottom: 32 },
-  screenTitle: { color: colors.ink, fontFamily: 'serif', fontSize: 25, lineHeight: 33, marginBottom: 9 },
-  screenDescription: { color: colors.muted, fontSize: 13, lineHeight: 20, marginBottom: 22 },
-  tripSettlementShortcut: { minHeight: 65, flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 14, paddingVertical: 9, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.line, borderRadius: 10, marginBottom: 18 },
-  tripSettlementShortcutTitle: { color: colors.ink, fontSize: 15, fontWeight: '700' },
-  tripSettlementShortcutDescription: { color: colors.muted, fontSize: 11, lineHeight: 17, marginTop: 3 },
-  accountProfileCard: { minHeight: 96, flexDirection: 'row', alignItems: 'center', gap: 13, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.line, borderRadius: 14, padding: 15, marginBottom: 20 },
-  accountAvatar: { width: 58, height: 58, borderRadius: 29, overflow: 'hidden', alignItems: 'center', justifyContent: 'center', backgroundColor: colors.primaryPale },
+  screenTitle: { color: t.ink, fontFamily: t.headingFamily, fontWeight: t.headingWeight, fontSize: 25, lineHeight: 33, marginBottom: 9 },
+  screenDescription: { color: t.muted, fontSize: 13, lineHeight: 20, marginBottom: 22 },
+  tripSettlementShortcut: { minHeight: 65, flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 14, paddingVertical: 9, backgroundColor: t.glass, borderWidth: 1, borderColor: t.glassEdge, borderRadius: 10, marginBottom: 18 },
+  tripSettlementShortcutTitle: { color: t.ink, fontSize: 15, fontWeight: '700' },
+  tripSettlementShortcutDescription: { color: t.muted, fontSize: 11, lineHeight: 17, marginTop: 3 },
+  accountProfileCard: { minHeight: 96, flexDirection: 'row', alignItems: 'center', gap: 13, backgroundColor: t.glass, borderWidth: 1, borderColor: t.glassEdge, borderRadius: 14, padding: 15, marginBottom: 20 },
+  accountAvatar: { width: 58, height: 58, borderRadius: 29, overflow: 'hidden', alignItems: 'center', justifyContent: 'center', backgroundColor: t.primaryPale },
   accountAvatarImage: { width: 58, height: 58 },
-  accountAvatarEditBadge: { position: 'absolute', right: 0, bottom: 0, width: 20, height: 20, borderRadius: 10, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.primary, borderWidth: 1.5, borderColor: colors.surface },
-  accountAvatarEditText: { color: '#FFFFFF', fontSize: 14, lineHeight: 16, fontWeight: '700', marginTop: -1 },
-  accountAvatarText: { color: colors.primaryDark, fontFamily: 'serif', fontSize: 25, fontWeight: '700' },
+  accountAvatarEditBadge: { position: 'absolute', right: 0, bottom: 0, width: 20, height: 20, borderRadius: 10, alignItems: 'center', justifyContent: 'center', backgroundColor: t.primary, borderWidth: 1.5, borderColor: t.pageBg },
+  accountAvatarEditText: { color: t.onPrimary, fontSize: 14, lineHeight: 16, fontWeight: '700', marginTop: -1 },
+  accountAvatarText: { color: t.primaryPaleText, fontFamily: t.headingFamily, fontSize: 25, fontWeight: t.headingWeight },
   accountIdentity: { flex: 1, minWidth: 0 },
-  accountProfileName: { color: colors.ink, fontSize: 19, fontWeight: '700', marginBottom: 4 },
-  accountEmail: { color: colors.muted, fontSize: 12 },
+  accountProfileName: { color: t.ink, fontSize: 19, fontWeight: '700', marginBottom: 4 },
+  accountEmail: { color: t.muted, fontSize: 12 },
   accountPhotoActions: { flexDirection: 'row', alignItems: 'center', gap: 12, marginTop: 5 },
   accountPhotoAction: { minHeight: 48, justifyContent: 'center' },
-  accountPhotoActionText: { color: colors.primaryDark, fontSize: 11, fontWeight: '700' },
-  accountPhotoRemoveText: { color: colors.muted, fontSize: 11 },
-  accountPhotoHint: { color: colors.muted, fontSize: 10, marginTop: 2 },
-  accountSectionHeading: { color: colors.ink, fontSize: 14, fontWeight: '700', marginBottom: 8, marginLeft: 2 },
-  accountSettingsCard: { backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.line, borderRadius: 13, padding: 14, marginBottom: 17 },
+  accountPhotoActionText: { color: t.link, fontSize: 11, fontWeight: '700' },
+  accountPhotoRemoveText: { color: t.muted, fontSize: 11 },
+  accountPhotoHint: { color: t.muted, fontSize: 10, marginTop: 2 },
+  accountSectionHeading: { color: t.ink, fontSize: 14, fontWeight: '700', marginBottom: 8, marginLeft: 2 },
+  accountSettingsCard: { backgroundColor: t.glass, borderWidth: 1, borderColor: t.glassEdge, borderRadius: 13, padding: 14, marginBottom: 17 },
   accountButtonRow: { flexDirection: 'row', gap: 8, marginTop: 0 },
   accountButtonHalf: { flex: 1 },
-  accountRowTitle: { color: colors.ink, fontSize: 14, fontWeight: '700' },
-  accountRowDescription: { color: colors.muted, fontSize: 12, lineHeight: 18, marginTop: 4 },
+  accountRowTitle: { color: t.ink, fontSize: 14, fontWeight: '700' },
+  accountRowDescription: { color: t.muted, fontSize: 12, lineHeight: 18, marginTop: 4 },
   friendCodeShareRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10, marginTop: 12 },
-  friendCodeValue: { backgroundColor: '#F6F2E8', borderRadius: 8, paddingHorizontal: 9, paddingVertical: 6 },
-  accountDivider: { height: StyleSheet.hairlineWidth, backgroundColor: colors.line, marginTop: 15, marginBottom: 2 },
+  friendCodeValue: { backgroundColor: t.neutralPale, borderRadius: 8, paddingHorizontal: 9, paddingVertical: 6 },
+  accountDivider: { height: StyleSheet.hairlineWidth, backgroundColor: t.line, marginTop: 15, marginBottom: 2 },
   accountNavigationRow: { minHeight: 48, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  accountChevron: { color: colors.muted, fontSize: 24, marginRight: 5 },
+  accountChevron: { color: t.muted, fontSize: 24, marginRight: 5 },
   accountToggleRow: { minHeight: 48, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12 },
   accountToggleCopy: { flex: 1 },
-  logoutButton: { minHeight: 48, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.line, borderRadius: 12, marginTop: 1 },
-  logoutButtonText: { color: colors.primaryDark, fontSize: 14, fontWeight: '700' },
-  accountCard: { backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.line, borderRadius: 8, padding: 16, marginBottom: 14 },
+  logoutButton: { minHeight: 48, alignItems: 'center', justifyContent: 'center', backgroundColor: t.glass, borderWidth: 1, borderColor: t.glassEdge, borderRadius: 12, marginTop: 1 },
+  logoutButtonText: { color: t.link, fontSize: 14, fontWeight: '700' },
+  accountCard: { backgroundColor: t.glass, borderWidth: 1, borderColor: t.glassEdge, borderRadius: 8, padding: 16, marginBottom: 14 },
   friendCodeRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12, marginTop: 8, marginBottom: 2 },
-  friendCodeText: { color: colors.primaryDark, fontSize: 13, fontWeight: '700', letterSpacing: 0.55 },
-  helperText: { color: colors.muted, fontSize: 12, lineHeight: 18, marginTop: 5, marginBottom: 10 },
-  formError: { color: colors.coral, fontSize: 12, lineHeight: 18, marginTop: -7, marginBottom: 12 },
-  formSuccess: { color: '#4E755E', fontSize: 12, lineHeight: 18, marginTop: 2, marginBottom: 12 },
-  nicknameCheckPending: { color: colors.muted, fontSize: 12, lineHeight: 18, marginTop: 2, marginBottom: 12 },
-  nicknameCheckError: { color: colors.coral, fontSize: 12, lineHeight: 18, marginTop: 7, marginBottom: 12 },
+  friendCodeText: { color: t.link, fontSize: 13, fontWeight: '700', letterSpacing: 0.55 },
+  helperText: { color: t.muted, fontSize: 12, lineHeight: 18, marginTop: 5, marginBottom: 10 },
+  formError: { color: t.dangerText, fontSize: 12, lineHeight: 18, marginTop: -7, marginBottom: 12 },
+  formSuccess: { color: t.successText, fontSize: 12, lineHeight: 18, marginTop: 2, marginBottom: 12 },
+  nicknameCheckPending: { color: t.muted, fontSize: 12, lineHeight: 18, marginTop: 2, marginBottom: 12 },
+  nicknameCheckError: { color: t.dangerText, fontSize: 12, lineHeight: 18, marginTop: 7, marginBottom: 12 },
   settingToggleRow: { minHeight: 48, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 5 },
-  settingToggleLabel: { color: colors.ink, fontSize: 14, fontWeight: '600' },
-  settingToggle: { width: 46, height: 27, borderRadius: 14, backgroundColor: '#D9D3C8', padding: 3, justifyContent: 'center' },
-  settingToggleOn: { backgroundColor: colors.primary },
-  settingToggleKnob: { width: 21, height: 21, borderRadius: 11, backgroundColor: '#FFFFFF' },
+  settingToggleLabel: { color: t.ink, fontSize: 14, fontWeight: '600' },
+  settingToggle: { width: 46, height: 27, borderRadius: 14, backgroundColor: t.toggleOff, padding: 3, justifyContent: 'center' },
+  settingToggleOn: { backgroundColor: t.toggleOn },
+  settingToggleKnob: { width: 21, height: 21, borderRadius: 11, backgroundColor: t.knob },
   settingToggleKnobOn: { alignSelf: 'flex-end' },
-  friendResultCard: { minHeight: 58, flexDirection: 'row', alignItems: 'center', gap: 10, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.line, paddingVertical: 8 },
-  friendAddAction: { minHeight: 48, alignItems: 'center', justifyContent: 'center', borderRadius: 10, backgroundColor: colors.primaryPale, marginBottom: 15 },
-  friendAddActionText: { color: colors.primaryDark, fontSize: 14, fontWeight: '700' },
-  friendMyIdRow: { minHeight: 48, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 10, marginBottom: 12, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.line },
-  friendMyIdText: { color: colors.muted, fontSize: 12, fontWeight: '600' },
-  friendMyIdShare: { color: colors.primaryDark, fontSize: 12, fontWeight: '700' },
+  friendResultCard: { minHeight: 58, flexDirection: 'row', alignItems: 'center', gap: 10, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: t.line, paddingVertical: 8 },
+  friendAddAction: { minHeight: 48, alignItems: 'center', justifyContent: 'center', borderRadius: 10, backgroundColor: t.primaryPale, marginBottom: 15 },
+  friendAddActionText: { color: t.primaryPaleText, fontSize: 14, fontWeight: '700' },
+  friendMyIdRow: { minHeight: 48, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 10, marginBottom: 12, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: t.line },
+  friendMyIdText: { color: t.muted, fontSize: 12, fontWeight: '600' },
+  friendMyIdShare: { color: t.link, fontSize: 12, fontWeight: '700' },
   friendTabs: { flexDirection: 'row', gap: 5, marginBottom: 13 },
-  friendTab: { flex: 1, minHeight: 48, justifyContent: 'center', alignItems: 'center', borderBottomWidth: 2, borderBottomColor: colors.line },
-  friendTabSelected: { borderBottomColor: colors.primary },
-  friendTabText: { color: colors.muted, fontSize: 12, fontWeight: '600' },
-  friendTabTextSelected: { color: colors.primaryDark, fontWeight: '800' },
-  friendEmptyTitle: { color: colors.ink, fontSize: 16, fontWeight: '700', marginBottom: 6 },
-  friendFeedback: { color: colors.primaryDark, fontSize: 12, lineHeight: 18, marginBottom: 10 },
-  friendName: { color: colors.ink, fontSize: 15, fontWeight: '700' },
-  requestStatus: { color: colors.muted, fontSize: 11 },
+  friendTab: { flex: 1, minHeight: 48, justifyContent: 'center', alignItems: 'center', borderBottomWidth: 2, borderBottomColor: t.line },
+  friendTabSelected: { borderBottomColor: t.primary },
+  friendTabText: { color: t.muted, fontSize: 12, fontWeight: '600' },
+  friendTabTextSelected: { color: t.link, fontWeight: '800' },
+  friendEmptyTitle: { color: t.ink, fontSize: 16, fontWeight: '700', marginBottom: 6 },
+  friendFeedback: { color: t.link, fontSize: 12, lineHeight: 18, marginBottom: 10 },
+  friendName: { color: t.ink, fontSize: 15, fontWeight: '700' },
+  requestStatus: { color: t.muted, fontSize: 11 },
   rejectAction: { minHeight: 48, justifyContent: 'center', paddingHorizontal: 8 },
-  rejectActionText: { color: colors.muted, fontSize: 12 },
+  rejectActionText: { color: t.muted, fontSize: 12 },
   authModeSwitch: { minHeight: 48, flexDirection: 'row', justifyContent: 'center', alignItems: 'center', marginTop: 2 },
-  authModeSwitchLabel: { color: colors.muted, fontSize: 13 },
-  authModeSwitchAction: { color: colors.primaryDark, fontSize: 13, fontWeight: '700' },
+  authModeSwitchLabel: { color: t.muted, fontSize: 13 },
+  authModeSwitchAction: { color: t.link, fontSize: 13, fontWeight: '700' },
   disabledText: { opacity: 0.45 },
-  emailComposer: { minHeight: 48, flexDirection: 'row', alignItems: 'center', borderRadius: 5, borderWidth: 1, borderColor: colors.line, backgroundColor: colors.surface, paddingHorizontal: 15 },
-  emailLocalInput: { minWidth: 40, flex: 1, height: 48, color: colors.ink, fontSize: 14, paddingVertical: 0 },
-  emailAtSign: { color: colors.muted, fontSize: 15, marginHorizontal: 6 },
+  emailComposer: { minHeight: 48, flexDirection: 'row', alignItems: 'center', borderRadius: 5, borderWidth: 1, borderColor: t.fieldEdge, backgroundColor: t.fieldBg, paddingHorizontal: 15 },
+  emailLocalInput: { minWidth: 40, flex: 1, height: 48, color: t.ink, fontSize: 14, paddingVertical: 0 },
+  emailAtSign: { color: t.muted, fontSize: 15, marginHorizontal: 6 },
   emailDomainButton: { minHeight: 48, flexDirection: 'row', alignItems: 'center', gap: 5, paddingLeft: 4 },
-  emailDomainText: { color: colors.ink, fontSize: 13 },
-  emailDomainChevron: { color: colors.muted, fontSize: 16 },
-  emailCustomDomainInput: { width: 112, height: 48, color: colors.ink, fontSize: 14, paddingVertical: 0 },
+  emailDomainText: { color: t.ink, fontSize: 13 },
+  emailDomainChevron: { color: t.muted, fontSize: 16 },
+  emailCustomDomainInput: { width: 112, height: 48, color: t.ink, fontSize: 14, paddingVertical: 0 },
   emailDomainOptions: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 9 },
-  emailDomainOption: { minHeight: 48, justifyContent: 'center', borderRadius: 24, borderWidth: 1, borderColor: colors.line, paddingHorizontal: 11, backgroundColor: colors.surface },
-  emailDomainOptionSelected: { backgroundColor: '#EEE5D5', borderColor: colors.primary },
-  emailDomainOptionText: { color: colors.muted, fontSize: 12 },
-  emailDomainOptionTextSelected: { color: colors.primaryDark, fontWeight: '700' },
+  emailDomainOption: { minHeight: 48, justifyContent: 'center', borderRadius: 24, borderWidth: 1, borderColor: t.line, paddingHorizontal: 11, backgroundColor: t.glass },
+  emailDomainOptionSelected: { backgroundColor: t.primaryPale, borderColor: t.primary },
+  emailDomainOptionText: { color: t.muted, fontSize: 12 },
+  emailDomainOptionTextSelected: { color: t.primaryPaleText, fontWeight: '700' },
   passwordRequirements: { gap: 6, marginTop: -6, marginBottom: 14 },
   compactPasswordRequirements: { gap: 4, marginTop: -5, marginBottom: 10 },
   passwordRequirementRow: { flexDirection: 'row', alignItems: 'center', gap: 7 },
-  passwordRequirementMark: { width: 16, color: colors.muted, fontSize: 13, textAlign: 'center' },
-  passwordRequirementText: { color: colors.muted, fontSize: 12 },
-  passwordRequirementMet: { color: colors.primaryDark, fontWeight: '700' },
-  passwordMatchHint: { color: colors.coral, fontSize: 12, marginTop: -7, marginBottom: 12 },
-  authOtpHint: { color: colors.muted, fontSize: 12, lineHeight: 18, textAlign: 'center', marginTop: 3, marginBottom: 14 },
+  passwordRequirementMark: { width: 16, color: t.muted, fontSize: 13, textAlign: 'center' },
+  passwordRequirementText: { color: t.muted, fontSize: 12 },
+  passwordRequirementMet: { color: t.link, fontWeight: '700' },
+  passwordMatchHint: { color: t.dangerText, fontSize: 12, marginTop: -7, marginBottom: 12 },
+  authOtpHint: { color: t.muted, fontSize: 12, lineHeight: 18, textAlign: 'center', marginTop: 3, marginBottom: 14 },
   socialButtonRow: { flexDirection: 'column', gap: 10 },
-  socialButton: { width: '100%', minHeight: 48, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: colors.line, borderRadius: 8, paddingHorizontal: 16 },
+  socialButton: { width: '100%', minHeight: 48, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: t.line, borderRadius: 8, paddingHorizontal: 16 },
   kakaoButton: { backgroundColor: '#FEE500', borderColor: '#FEE500' },
-  googleButton: { backgroundColor: colors.surface },
+  googleButton: { backgroundColor: t.glass },
   socialMark: { position: 'absolute', left: 18, width: 24, height: 24, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
   kakaoMark: { backgroundColor: 'rgba(57, 32, 32, 0.10)' },
+  kakaoButtonText: { color: '#392020' },
   kakaoMarkText: { color: '#392020', fontSize: 15, fontWeight: '900' },
-  googleMark: { backgroundColor: '#FFFFFF', borderWidth: 1, borderColor: '#E6E0D5' },
+  googleMark: { backgroundColor: '#FFFFFF', borderWidth: 1, borderColor: t.line },
   googleMarkText: { color: '#4285F4', fontSize: 16, fontWeight: '800' },
-  socialButtonText: { color: colors.ink, fontSize: 14, fontWeight: '700', textAlign: 'center' },
+  socialButtonText: { color: t.ink, fontSize: 14, fontWeight: '700', textAlign: 'center' },
   disabledSocialButton: { opacity: 0.55 },
   authDivider: { flexDirection: 'row', alignItems: 'center', gap: 12, marginTop: 16, marginBottom: 14 },
-  authDividerLine: { flex: 1, height: StyleSheet.hairlineWidth, backgroundColor: colors.line },
-  authDividerLabel: { color: colors.muted, fontSize: 12 },
+  authDividerLine: { flex: 1, height: StyleSheet.hairlineWidth, backgroundColor: t.line },
+  authDividerLabel: { color: t.muted, fontSize: 12 },
   authSpinner: { marginTop: 12, marginBottom: 14 },
-  authMessage: { color: colors.primaryDark, fontSize: 13, lineHeight: 19, marginTop: 10, marginBottom: 15 },
-  authDiagnostic: { alignSelf: 'stretch', padding: 12, borderWidth: 1, borderColor: colors.line, borderRadius: 10, marginVertical: 8 },
-  authDiagnosticTitle: { color: colors.ink, fontSize: 14, fontWeight: '700', lineHeight: 21 },
-  authDiagnosticText: { color: colors.muted, fontSize: 13, lineHeight: 19 },
-  accountFootnote: { color: colors.muted, fontSize: 11, textAlign: 'center', marginTop: 8 },
+  authMessage: { color: t.link, fontSize: 13, lineHeight: 19, marginTop: 10, marginBottom: 15 },
+  authDiagnostic: { alignSelf: 'stretch', padding: 12, borderWidth: 1, borderColor: t.line, borderRadius: 10, marginVertical: 8 },
+  authDiagnosticTitle: { color: t.ink, fontSize: 14, fontWeight: '700', lineHeight: 21 },
+  authDiagnosticText: { color: t.muted, fontSize: 13, lineHeight: 19 },
+  accountFootnote: { color: t.muted, fontSize: 11, textAlign: 'center', marginTop: 8 },
   journalContent: { paddingHorizontal: 24, paddingTop: 10, paddingBottom: 28 },
   journalIntro: { marginBottom: 14 },
   journalHeadline: {
-    color: '#20221F',
+    color: t.ink,
     fontFamily: Platform.select({ ios: 'AvenirNext-DemiBold', android: 'sans-serif-condensed', default: 'sans-serif' }),
     fontSize: 27,
     fontWeight: '700',
     lineHeight: 35,
     letterSpacing: -0.8,
   },
-  journalHeadlineAccent: { color: '#527B7D', fontWeight: '800', letterSpacing: -0.5 },
+  journalHeadlineAccent: { color: t.accentTeal, fontWeight: '800', letterSpacing: -0.5 },
   journalIntroFooter: { minHeight: 54, flexDirection: 'row', alignItems: 'flex-end', justifyContent: 'space-between', marginTop: 4 },
-  journalCaption: { color: '#625E56', fontFamily: 'serif', fontSize: 12, lineHeight: 17 },
-  journalTripStamp: { maxWidth: '52%', alignItems: 'flex-end', borderRightWidth: 2, borderRightColor: '#B84731', paddingRight: 8, paddingBottom: 2 },
-  journalTripStampDate: { color: colors.muted, fontSize: 9 },
-  journalTripStampPlace: { color: colors.primaryDark, fontFamily: Platform.select({ ios: 'Snell Roundhand', android: 'cursive', default: 'serif' }), fontSize: 23, fontStyle: 'italic', letterSpacing: 0.3, marginTop: 1 },
-  journalHero: { height: 210, overflow: 'hidden', position: 'relative', marginHorizontal: -24, marginBottom: 15, backgroundColor: '#D8E2DF' },
+  journalCaption: { color: t.muted, fontFamily: t.headingFamily, fontSize: 12, lineHeight: 17 },
+  journalTripStamp: { maxWidth: '52%', alignItems: 'flex-end', borderRightWidth: 2, borderRightColor: t.accentRust, paddingRight: 8, paddingBottom: 2 },
+  journalTripStampDate: { color: t.muted, fontSize: 9 },
+  journalTripStampPlace: { color: t.link, fontFamily: Platform.select({ ios: 'Snell Roundhand', android: 'cursive', default: 'serif' }), fontSize: 23, fontStyle: 'italic', letterSpacing: 0.3, marginTop: 1 },
+  journalHero: { height: 210, overflow: 'hidden', position: 'relative', marginHorizontal: -24, marginBottom: 15, backgroundColor: t.skeleton },
   journalHeroImage: { ...StyleSheet.absoluteFill, width: undefined, height: undefined },
   photoCloudFade: { position: 'absolute', left: 0, right: 0, height: 42, overflow: 'hidden', zIndex: 3 },
   photoCloudTop: { top: 0 },
   photoCloudBottom: { bottom: 0 },
-  photoCloudBand: { position: 'absolute', left: 0, right: 0, height: 2.5, backgroundColor: colors.background },
-  photoCloudPuff: { position: 'absolute', borderRadius: 100, backgroundColor: colors.background },
+  photoCloudBand: { position: 'absolute', left: 0, right: 0, height: 2.5, backgroundColor: t.pageBg },
+  photoCloudPuff: { position: 'absolute', borderRadius: 100, backgroundColor: t.pageBg },
   journalHeroActionRow: { minHeight: 48, flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-end', gap: 8, marginTop: -9, marginBottom: 12, paddingRight: 3 },
-  journalHeroActionText: { color: colors.primaryDark, fontSize: 12, fontWeight: '700' },
-  journalHeroActionArrow: { color: colors.primary, fontSize: 17 },
+  journalHeroActionText: { color: t.link, fontSize: 12, fontWeight: '700' },
+  journalHeroActionArrow: { color: t.link, fontSize: 17 },
   journalSectionHeader: { minHeight: 35, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 1, marginBottom: 2 },
-  journalSectionTitle: { color: '#20221F', fontFamily: 'serif', fontSize: 17 },
-  journalSeeAll: { color: colors.muted, fontSize: 11 },
-  journalTripRow: { minHeight: 76, flexDirection: 'row', alignItems: 'center', borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: '#D8D0C3', paddingVertical: 6 },
+  journalSectionTitle: { color: t.ink, fontFamily: t.headingFamily, fontWeight: t.headingWeight, fontSize: 17 },
+  journalSeeAll: { color: t.muted, fontSize: 11 },
+  journalTripRow: { minHeight: 76, flexDirection: 'row', alignItems: 'center', borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: t.line, paddingVertical: 6 },
   journalTimeline: { width: 92, minHeight: 62, justifyContent: 'center', paddingLeft: 18, marginRight: 9 },
-  journalTimelineRail: { position: 'absolute', left: 5, top: 0, bottom: 0, width: 1, backgroundColor: '#B84731' },
-  journalTimelineDot: { position: 'absolute', left: 2, top: 28, width: 8, height: 8, borderRadius: 4, borderWidth: 1.5, borderColor: '#B84731', backgroundColor: colors.background, zIndex: 1 },
+  journalTimelineRail: { position: 'absolute', left: 5, top: 0, bottom: 0, width: 1, backgroundColor: t.accentRust },
+  journalTimelineDot: { position: 'absolute', left: 2, top: 28, width: 8, height: 8, borderRadius: 4, borderWidth: 1.5, borderColor: t.accentRust, backgroundColor: t.pageBg, zIndex: 1 },
   journalTripThumbnail: { width: 72, height: 60, borderRadius: 5, overflow: 'hidden', position: 'relative' },
   journalTripCopy: { flex: 1, minWidth: 0, paddingVertical: 3 },
   journalTripTopline: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 5 },
-  journalTripDate: { color: colors.muted, fontSize: 9, flex: 1 },
+  journalTripDate: { color: t.muted, fontSize: 9, flex: 1 },
   journalTripStatus: { fontSize: 9, fontWeight: '700' },
-  journalStatusSettled: { color: '#27634D' },
-  journalStatusInProgress: { color: '#B84731' },
-  journalStatusEnded: { color: '#625E56' },
-  journalStatusPending: { color: '#A36A30' },
+  journalStatusSettled: { color: t.successText },
+  journalStatusInProgress: { color: t.primaryPaleText },
+  journalStatusEnded: { color: t.muted },
+  journalStatusPending: { color: t.warnText },
   journalTripMainline: { flexDirection: 'row', alignItems: 'flex-end', justifyContent: 'space-between', marginTop: 3 },
   journalTripTitleBlock: { flex: 1, minWidth: 0, marginRight: 8 },
-  journalTripName: { color: '#20221F', fontFamily: 'serif', fontSize: 18, lineHeight: 22 },
-  journalTripNote: { color: colors.muted, fontSize: 10, marginTop: 1 },
+  journalTripName: { color: t.ink, fontFamily: t.headingFamily, fontWeight: t.headingWeight, fontSize: 18, lineHeight: 22 },
+  journalTripNote: { color: t.muted, fontSize: 10, marginTop: 1 },
   journalTripAmountBlock: { alignItems: 'flex-end' },
-  journalTripAmount: { color: '#292923', fontFamily: 'serif', fontSize: 12 },
-  journalTripPeople: { color: colors.muted, fontSize: 10, marginTop: 2 },
-  journalLocalNote: { color: colors.muted, fontSize: 10, textAlign: 'center', marginTop: 18 },
-  bottomNavigation: { minHeight: 78, flexDirection: 'row', alignItems: 'center', backgroundColor: colors.surface, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.line, paddingHorizontal: 5, paddingTop: 5, paddingBottom: Platform.OS === 'ios' ? 12 : 6 },
+  journalTripAmount: { color: t.ink, fontFamily: t.headingFamily, fontSize: 12 },
+  journalTripPeople: { color: t.muted, fontSize: 10, marginTop: 2 },
+  journalLocalNote: { color: t.muted, fontSize: 10, textAlign: 'center', marginTop: 18 },
+  bottomNavigation: { minHeight: 78, flexDirection: 'row', alignItems: 'center', backgroundColor: t.glassStrong, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: t.line, paddingHorizontal: 5, paddingTop: 5, paddingBottom: Platform.OS === 'ios' ? 12 : 6 },
   tabItem: { flex: 1, minHeight: 60, alignItems: 'center', justifyContent: 'center' },
   tabIconWrap: { width: 38, height: 38, borderRadius: 19, alignItems: 'center', justifyContent: 'center' },
-  activeTabIconWrap: { borderWidth: 2, borderColor: '#527B7D' },
-  activeTabRouteDot: { position: 'absolute', width: 10, height: 10, borderRadius: 5, top: -3, right: -3, backgroundColor: colors.primary, borderWidth: 2, borderColor: colors.surface },
-  navIcon: { width: 25, height: 25, tintColor: '#527B7D' },
-  activeNavIcon: { width: 21, height: 21, tintColor: colors.primary },
-  navFriendBadge: { position: 'absolute', width: 8, height: 8, borderRadius: 4, top: -1, right: -1, backgroundColor: colors.primary, borderWidth: 1, borderColor: colors.surface },
+  activeTabIconWrap: { borderWidth: 2, borderColor: t.navSelectedRing },
+  activeTabRouteDot: { position: 'absolute', width: 10, height: 10, borderRadius: 5, top: -3, right: -3, backgroundColor: t.navSelectedDot, borderWidth: 2, borderColor: t.pageBg },
+  navIcon: { width: 25, height: 25, tintColor: t.navIcon },
+  activeNavIcon: { width: 21, height: 21, tintColor: t.navSelectedRing },
+  navFriendBadge: { position: 'absolute', width: 8, height: 8, borderRadius: 4, top: -1, right: -1, backgroundColor: t.navSelectedDot, borderWidth: 1, borderColor: t.pageBg },
   navFriendBadgeSelected: { left: -2, right: undefined },
-  tabLabel: { color: '#527B7D', fontSize: 11, fontWeight: '500', marginTop: 2 },
-  activeTabLabel: { color: colors.primary, fontWeight: '700' },
-  eyebrow: { color: colors.primary, fontSize: 10, fontWeight: '700', letterSpacing: 1.8, marginBottom: 10 },
-  pageTitle: { color: '#20221F', fontFamily: 'serif', fontSize: 29, lineHeight: 38, fontWeight: '400', letterSpacing: -0.3 },
-  pageDescription: { color: colors.muted, fontSize: 14, lineHeight: 21, marginTop: 9, marginBottom: 22 },
-  primaryButton: { minHeight: 48, backgroundColor: colors.primary, borderRadius: 6, alignItems: 'center', justifyContent: 'center', marginTop: 4, marginBottom: 20, paddingHorizontal: 18 },
-  primaryButtonText: { color: '#FFFFFF', fontSize: 14, fontWeight: '700' },
-  secondaryButton: { minHeight: 48, borderColor: colors.primary, borderWidth: 1, borderRadius: 6, alignItems: 'center', justifyContent: 'center', marginTop: 4, marginBottom: 20, paddingHorizontal: 18 },
-  secondaryButtonText: { color: colors.primaryDark, fontSize: 14, fontWeight: '700' },
+  tabItemDisabled: { opacity: 0.4 },
+  tabLabel: { color: t.navIcon, fontSize: 11, fontWeight: '500', marginTop: 2 },
+  activeTabLabel: { color: t.navSelectedRing, fontWeight: '700' },
+  eyebrow: { color: t.link, fontSize: 10, fontWeight: '700', letterSpacing: 1.8, marginBottom: 10 },
+  pageTitle: { color: t.ink, fontFamily: t.headingFamily, fontSize: 29, lineHeight: 38, fontWeight: t.headingWeight, letterSpacing: -0.3 },
+  pageDescription: { color: t.muted, fontSize: 14, lineHeight: 21, marginTop: 9, marginBottom: 22 },
+  primaryButton: { minHeight: 48, backgroundColor: t.primary, borderRadius: 6, alignItems: 'center', justifyContent: 'center', marginTop: 4, marginBottom: 20, paddingHorizontal: 18 },
+  primaryButtonText: { color: t.onPrimary, fontSize: 14, fontWeight: '700' },
+  secondaryButton: { minHeight: 48, borderColor: t.primary, borderWidth: 1, borderRadius: 6, alignItems: 'center', justifyContent: 'center', marginTop: 4, marginBottom: 20, paddingHorizontal: 18 },
+  secondaryButtonText: { color: t.link, fontSize: 14, fontWeight: '700' },
   compactButton: { flex: 1, marginBottom: 0 },
   accountCompactButton: { flex: 0, marginTop: 0, marginBottom: 0 },
-  disabledButton: { borderColor: colors.line, backgroundColor: '#F0F1EC' },
-  disabledButtonText: { color: '#A7ADA4' },
-  sectionTitleRow: { flexDirection: 'row', alignItems: 'center', marginTop: 4, marginBottom: 12, paddingBottom: 8, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.line },
-  sectionTitle: { color: '#20221F', fontFamily: 'serif', fontSize: 18, fontWeight: '400' },
-  sectionTrailing: { color: colors.muted, fontSize: 12, marginLeft: 8 },
-  groupCard: { flexDirection: 'row', alignItems: 'center', backgroundColor: 'transparent', borderRadius: 0, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.line, paddingHorizontal: 3, paddingVertical: 13, marginBottom: 2 },
+  disabledButton: { borderColor: t.disabledBg, backgroundColor: t.disabledBg },
+  disabledButtonText: { color: t.disabledText },
+  sectionTitleRow: { flexDirection: 'row', alignItems: 'center', marginTop: 4, marginBottom: 12, paddingBottom: 8, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: t.line },
+  sectionTitle: { color: t.ink, fontFamily: t.headingFamily, fontSize: 18, fontWeight: t.headingWeight },
+  sectionTrailing: { color: t.muted, fontSize: 12, marginLeft: 8 },
+  groupCard: { flexDirection: 'row', alignItems: 'center', backgroundColor: 'transparent', borderRadius: 0, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: t.line, paddingHorizontal: 3, paddingVertical: 13, marginBottom: 2 },
   groupInvitationRefreshButton: { width: 44, height: 44, marginLeft: 'auto', alignItems: 'center', justifyContent: 'center', borderRadius: 22 },
-  groupInvitationRefreshIcon: { color: colors.muted, fontSize: 21, lineHeight: 26 },
-  groupInvitationCard: { minHeight: 66, flexDirection: 'row', alignItems: 'center', gap: 12, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.line, paddingVertical: 12 },
-  groupInvitationEmpty: { color: colors.muted, fontSize: 12, paddingVertical: 11 },
+  groupInvitationRefreshIcon: { color: t.muted, fontSize: 21, lineHeight: 26 },
+  groupInvitationCard: { minHeight: 66, flexDirection: 'row', alignItems: 'center', gap: 12, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: t.line, paddingVertical: 12 },
+  groupInvitationEmpty: { color: t.muted, fontSize: 12, paddingVertical: 11 },
   groupActivityStatus: { minHeight: 54, flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 10 },
-  groupActivityEmpty: { color: colors.muted, fontSize: 13, paddingVertical: 13 },
-  groupActivityRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 11, paddingVertical: 12, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.line },
-  groupActivityDot: { width: 8, height: 8, borderRadius: 4, marginTop: 5, backgroundColor: colors.primary },
+  groupActivityEmpty: { color: t.muted, fontSize: 13, paddingVertical: 13 },
+  groupActivityRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 11, paddingVertical: 12, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: t.line },
+  groupActivityDot: { width: 8, height: 8, borderRadius: 4, marginTop: 5, backgroundColor: t.primary },
   groupActivityContent: { flex: 1 },
-  groupActivityLabel: { color: colors.ink, fontSize: 13, fontWeight: '600' },
-  groupActivityExpense: { color: colors.ink, fontSize: 13, lineHeight: 19, marginTop: 4 },
-  groupActivityMeta: { color: colors.muted, fontSize: 11, marginTop: 5 },
+  groupActivityLabel: { color: t.ink, fontSize: 13, fontWeight: '600' },
+  groupActivityExpense: { color: t.ink, fontSize: 13, lineHeight: 19, marginTop: 4 },
+  groupActivityMeta: { color: t.muted, fontSize: 11, marginTop: 5 },
   groupActivityMore: { minHeight: 46, alignItems: 'center', justifyContent: 'center', marginTop: 6 },
-  groupActivityMoreText: { color: colors.primaryDark, fontSize: 13, fontWeight: '700' },
-  groupInvitationAccept: { minWidth: 72, minHeight: 44, borderWidth: 1, borderColor: colors.primary, borderRadius: 6, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 12 },
-  groupInvitationAcceptText: { color: colors.primaryDark, fontSize: 13, fontWeight: '700' },
+  groupActivityMoreText: { color: t.link, fontSize: 13, fontWeight: '700' },
+  groupInvitationAccept: { minWidth: 72, minHeight: 44, borderWidth: 1, borderColor: t.primary, borderRadius: 6, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 12 },
+  groupInvitationAcceptText: { color: t.link, fontSize: 13, fontWeight: '700' },
   memberChipFlow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 18 },
-  memberChip: { maxWidth: '100%', minHeight: 38, flexDirection: 'row', alignItems: 'center', gap: 6, borderWidth: 1, borderColor: colors.line, borderRadius: 20, backgroundColor: colors.surface, paddingHorizontal: 10, paddingVertical: 6 },
-  memberChipPending: { borderColor: colors.primary, backgroundColor: colors.primaryPale },
-  memberChipRemoved: { borderColor: colors.line, backgroundColor: colors.background },
-  memberChipName: { maxWidth: 150, color: colors.ink, fontSize: 12, fontWeight: '700', flexShrink: 1 },
-  memberChipBadge: { color: colors.primaryDark, fontSize: 10, fontWeight: '800' },
-  memberChipMeta: { color: colors.muted, fontSize: 10, fontWeight: '600' },
-  memberChipPendingText: { color: colors.primaryDark, fontWeight: '800' },
-  memberChipRemovedText: { color: colors.muted, fontWeight: '800' },
+  memberChip: { maxWidth: '100%', minHeight: 38, flexDirection: 'row', alignItems: 'center', gap: 6, borderWidth: 1, borderColor: t.line, borderRadius: 20, backgroundColor: t.glass, paddingHorizontal: 10, paddingVertical: 6 },
+  memberChipPending: { borderColor: t.primary, backgroundColor: t.primaryPale },
+  memberChipRemoved: { borderColor: t.line, backgroundColor: t.neutralPale },
+  memberChipName: { maxWidth: 150, color: t.ink, fontSize: 12, fontWeight: '700', flexShrink: 1 },
+  memberChipBadge: { color: t.primaryPaleText, fontSize: 10, fontWeight: '800' },
+  memberChipMeta: { color: t.muted, fontSize: 10, fontWeight: '600' },
+  memberChipPendingText: { color: t.primaryPaleText, fontWeight: '800' },
+  memberChipRemovedText: { color: t.muted, fontWeight: '800' },
   homeStatsRow: { flexDirection: 'row', gap: 10, marginBottom: 14 },
-  homeStat: { flex: 1, minWidth: 0, minHeight: 76, borderRadius: 5, backgroundColor: colors.primaryPale, paddingHorizontal: 15, paddingVertical: 13, justifyContent: 'center' },
-  homeStatLabel: { color: colors.muted, fontSize: 11, fontWeight: '600' },
-  homeStatValue: { color: colors.primaryDark, fontSize: 18, fontWeight: '800', marginTop: 7 },
+  homeStat: { flex: 1, minWidth: 0, minHeight: 76, borderRadius: 5, backgroundColor: t.primaryPale, paddingHorizontal: 15, paddingVertical: 13, justifyContent: 'center' },
+  homeStatLabel: { color: t.muted, fontSize: 11, fontWeight: '600' },
+  homeStatValue: { color: t.primaryPaleText, fontSize: 18, fontWeight: '800', marginTop: 7 },
   dashboardStatsRow: { flexDirection: 'row', gap: 8, marginBottom: 18 },
-  dashboardStat: { flex: 1, minWidth: 0, minHeight: 80, borderRadius: 5, backgroundColor: colors.primaryPale, paddingHorizontal: 12, paddingVertical: 13, justifyContent: 'center' },
-  dashboardStatLabel: { color: colors.muted, fontSize: 11, fontWeight: '600' },
-  dashboardStatValue: { color: colors.primaryDark, fontSize: 19, fontWeight: '800', marginTop: 8 },
+  dashboardStat: { flex: 1, minWidth: 0, minHeight: 80, borderRadius: 5, backgroundColor: t.primaryPale, paddingHorizontal: 12, paddingVertical: 13, justifyContent: 'center' },
+  dashboardStatLabel: { color: t.muted, fontSize: 11, fontWeight: '600' },
+  dashboardStatValue: { color: t.primaryPaleText, fontSize: 19, fontWeight: '800', marginTop: 8 },
   dashboardStatValueCompact: { fontSize: 15 },
-  dashboardStatUnit: { color: colors.muted, fontSize: 11, fontWeight: '600' },
-  homeExpenseRow: { flexDirection: 'row', alignItems: 'center', gap: 11, backgroundColor: 'transparent', borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.line, borderRadius: 0, paddingVertical: 12, marginBottom: 1 },
-  homeExpenseIcon: { width: 40, height: 40, borderRadius: 20, backgroundColor: colors.primaryPale, alignItems: 'center', justifyContent: 'center' },
-  homeExpenseIconText: { color: colors.primaryDark, fontSize: 15, fontWeight: '800' },
-  homeExpenseAmount: { color: colors.ink, fontSize: 12, fontWeight: '800' },
-  groupIcon: { width: 46, height: 46, borderRadius: 23, backgroundColor: colors.primaryPale, alignItems: 'center', justifyContent: 'center', marginRight: 13 },
-  groupIconText: { color: colors.primaryDark, fontFamily: 'serif', fontSize: 19, fontWeight: '400' },
+  dashboardStatUnit: { color: t.muted, fontSize: 11, fontWeight: '600' },
+  homeExpenseRow: { flexDirection: 'row', alignItems: 'center', gap: 11, backgroundColor: 'transparent', borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: t.line, borderRadius: 0, paddingVertical: 12, marginBottom: 1 },
+  homeExpenseIcon: { width: 40, height: 40, borderRadius: 20, backgroundColor: t.primaryPale, alignItems: 'center', justifyContent: 'center' },
+  homeExpenseIconText: { color: t.primaryPaleText, fontSize: 15, fontWeight: '800' },
+  homeExpenseAmount: { color: t.ink, fontSize: 12, fontWeight: '800' },
+  groupIcon: { width: 46, height: 46, borderRadius: 23, backgroundColor: t.primaryPale, alignItems: 'center', justifyContent: 'center', marginRight: 13 },
+  groupIconText: { color: t.primaryPaleText, fontFamily: t.headingFamily, fontSize: 19, fontWeight: t.headingWeight },
   cardMain: { flex: 1 },
-  cardTitle: { color: colors.ink, fontFamily: 'serif', fontSize: 17, fontWeight: '400' },
-  cardDescription: { color: colors.muted, fontSize: 12, lineHeight: 18, marginTop: 5 },
-  chevron: { color: '#A1A89F', fontSize: 24, marginLeft: 10 },
-  tripCard: { backgroundColor: 'transparent', borderRadius: 0, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.line, paddingHorizontal: 3, paddingVertical: 14, marginBottom: 2 },
-  tripRecordCard: { backgroundColor: 'transparent', borderRadius: 0, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.line, paddingHorizontal: 3, paddingVertical: 14, marginBottom: 2 },
+  cardTitle: { color: t.ink, fontFamily: t.headingFamily, fontSize: 17, fontWeight: t.headingWeight },
+  cardDescription: { color: t.muted, fontSize: 12, lineHeight: 18, marginTop: 5 },
+  chevron: { color: t.muted, fontSize: 24, marginLeft: 10 },
+  tripCard: { backgroundColor: 'transparent', borderRadius: 0, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: t.line, paddingHorizontal: 3, paddingVertical: 14, marginBottom: 2 },
+  tripRecordCard: { backgroundColor: 'transparent', borderRadius: 0, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: t.line, paddingHorizontal: 3, paddingVertical: 14, marginBottom: 2 },
   tripRecordTop: { flexDirection: 'row', alignItems: 'center' },
-  tripRecordGroupIcon: { width: 34, height: 34, borderRadius: 17, backgroundColor: colors.primaryPale, alignItems: 'center', justifyContent: 'center', marginRight: 10 },
-  tripRecordGroupIconText: { color: colors.primaryDark, fontFamily: 'serif', fontSize: 14, fontWeight: '400' },
-  tripRecordGroupName: { color: colors.ink, fontSize: 12, fontWeight: '700' },
-  tripRecordMemberCount: { color: colors.muted, fontSize: 10, marginTop: 2 },
-  tripRecordName: { color: colors.ink, fontFamily: 'serif', fontSize: 20, fontWeight: '400', marginTop: 14 },
-  tripRecordDate: { color: colors.muted, fontSize: 11, marginTop: 5 },
-  tripRecordFooter: { minHeight: 38, flexDirection: 'row', alignItems: 'flex-end', justifyContent: 'space-between', borderTopWidth: 1, borderTopColor: colors.line, marginTop: 13, paddingTop: 10 },
-  tripRecordExpenseCount: { color: colors.muted, fontSize: 11, fontWeight: '600' },
-  tripRecordTotal: { color: colors.ink, fontFamily: 'serif', fontSize: 14, fontWeight: '400' },
+  tripRecordGroupIcon: { width: 34, height: 34, borderRadius: 17, backgroundColor: t.primaryPale, alignItems: 'center', justifyContent: 'center', marginRight: 10 },
+  tripRecordGroupIconText: { color: t.primaryPaleText, fontFamily: t.headingFamily, fontSize: 14, fontWeight: t.headingWeight },
+  tripRecordGroupName: { color: t.ink, fontSize: 12, fontWeight: '700' },
+  tripRecordMemberCount: { color: t.muted, fontSize: 10, marginTop: 2 },
+  tripRecordName: { color: t.ink, fontFamily: t.headingFamily, fontSize: 20, fontWeight: t.headingWeight, marginTop: 14 },
+  tripRecordDate: { color: t.muted, fontSize: 11, marginTop: 5 },
+  tripRecordFooter: { minHeight: 38, flexDirection: 'row', alignItems: 'flex-end', justifyContent: 'space-between', borderTopWidth: 1, borderTopColor: t.line, marginTop: 13, paddingTop: 10 },
+  tripRecordExpenseCount: { color: t.muted, fontSize: 11, fontWeight: '600' },
+  tripRecordTotal: { color: t.ink, fontFamily: t.headingFamily, fontSize: 14, fontWeight: '400' },
   settlementStatusBadge: { minHeight: 24, flexDirection: 'row', alignItems: 'center', alignSelf: 'flex-start', borderRadius: 3, paddingHorizontal: 9, gap: 5 },
-  completedBadge: { backgroundColor: colors.greenPale },
-  openBadge: { backgroundColor: '#FFF0E8' },
+  completedBadge: { backgroundColor: t.successPale },
+  openBadge: { backgroundColor: t.warnPale },
   settlementStatusDot: { width: 6, height: 6, borderRadius: 3 },
-  completedDot: { backgroundColor: colors.green },
-  openDot: { backgroundColor: colors.orange },
+  completedDot: { backgroundColor: t.success },
+  openDot: { backgroundColor: t.warnText },
   settlementStatusBadgeText: { fontSize: 10, fontWeight: '700' },
-  completedBadgeText: { color: colors.greenDark },
-  openBadgeText: { color: colors.orange },
+  completedBadgeText: { color: t.successText },
+  openBadgeText: { color: t.warnText },
   tripRecordTrailing: { flexDirection: 'row', alignItems: 'center' },
   settlementTripTitle: { flex: 1, marginRight: 8 },
   tripCardTop: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  tripDday: { alignSelf: 'flex-start', color: colors.primaryDark, fontSize: 11, fontWeight: '700', marginTop: 6 },
-  tripAmount: { color: colors.primaryDark, fontSize: 12, fontWeight: '700', marginTop: 13 },
-  mapFeatureCard: { alignItems: 'center', backgroundColor: '#EFE8DA', borderRadius: 5, paddingHorizontal: 22, paddingVertical: 27, marginBottom: 20 },
-  mapFeatureIcon: { width: 62, height: 62, borderRadius: 31, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.primaryPale, marginBottom: 14 },
-  mapFeatureIconText: { color: colors.primaryDark, fontSize: 34, fontWeight: '700' },
-  mapFeatureTitle: { color: colors.ink, fontFamily: 'serif', fontSize: 19, fontWeight: '400', textAlign: 'center' },
-  mapFeatureDescription: { color: colors.muted, fontSize: 12, lineHeight: 19, textAlign: 'center', marginTop: 8 },
-  mapCanvas: { height: 290, overflow: 'hidden', borderRadius: 10, backgroundColor: '#E7E3D9', marginBottom: 10, position: 'relative' },
+  tripDday: { alignSelf: 'flex-start', color: t.link, fontSize: 11, fontWeight: '700', marginTop: 6 },
+  tripAmount: { color: t.link, fontSize: 12, fontWeight: '700', marginTop: 13 },
+  mapFeatureCard: { alignItems: 'center', backgroundColor: t.glass, borderWidth: 1, borderColor: t.glassEdge, borderRadius: 5, paddingHorizontal: 22, paddingVertical: 27, marginBottom: 20 },
+  mapFeatureIcon: { width: 62, height: 62, borderRadius: 31, alignItems: 'center', justifyContent: 'center', backgroundColor: t.primaryPale, marginBottom: 14 },
+  mapFeatureIconText: { color: t.primaryPaleText, fontSize: 34, fontWeight: '700' },
+  mapFeatureTitle: { color: t.ink, fontFamily: t.headingFamily, fontSize: 19, fontWeight: t.headingWeight, textAlign: 'center' },
+  mapFeatureDescription: { color: t.muted, fontSize: 12, lineHeight: 19, textAlign: 'center', marginTop: 8 },
+  mapCanvas: { height: 290, overflow: 'hidden', borderRadius: 10, backgroundColor: t.skeleton, marginBottom: 10, position: 'relative' },
   mapView: { flex: 1 },
-  mapEmptyOverlay: { position: 'absolute', alignSelf: 'center', top: '42%', maxWidth: '78%', paddingHorizontal: 15, paddingVertical: 11, borderRadius: 10, backgroundColor: 'rgba(255,252,245,0.94)', alignItems: 'center' },
-  mapEmptyOverlayTitle: { color: colors.ink, fontSize: 12, fontWeight: '700' },
-  mapEmptyOverlayText: { color: colors.muted, fontSize: 10, textAlign: 'center', marginTop: 3 },
-  mapPrivacyNote: { color: colors.muted, fontSize: 10, lineHeight: 15, marginBottom: 12 },
-  mapPhotoThumb: { width: 46, height: 46, borderRadius: 6, backgroundColor: colors.line, marginRight: 10 },
-  mapPhotoCoordinates: { color: colors.primaryDark, fontSize: 10, marginTop: 3 },
-  comingSoonBadge: { backgroundColor: colors.primaryPale, borderRadius: 3, paddingHorizontal: 12, paddingVertical: 7, marginTop: 15 },
-  comingSoonText: { color: colors.primaryDark, fontSize: 11, fontWeight: '700' },
-  destinationRow: { minHeight: 72, flexDirection: 'row', alignItems: 'center', backgroundColor: 'transparent', borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.line, paddingHorizontal: 3, paddingVertical: 11, marginBottom: 2 },
-  destinationPin: { width: 38, height: 38, borderRadius: 19, backgroundColor: colors.primaryPale, alignItems: 'center', justifyContent: 'center', marginRight: 11 },
-  destinationPinText: { color: colors.primaryDark, fontSize: 21, fontWeight: '700' },
-  settlementRecordCard: { backgroundColor: 'transparent', borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.line, paddingHorizontal: 3, paddingVertical: 14, marginBottom: 2 },
+  mapEmptyOverlay: { position: 'absolute', alignSelf: 'center', top: '42%', maxWidth: '78%', paddingHorizontal: 15, paddingVertical: 11, borderRadius: 10, backgroundColor: t.glassStrong, alignItems: 'center' },
+  mapEmptyOverlayTitle: { color: t.ink, fontSize: 12, fontWeight: '700' },
+  mapEmptyOverlayText: { color: t.muted, fontSize: 10, textAlign: 'center', marginTop: 3 },
+  mapPrivacyNote: { color: t.muted, fontSize: 10, lineHeight: 15, marginBottom: 12 },
+  mapPhotoThumb: { width: 46, height: 46, borderRadius: 6, backgroundColor: t.skeleton, marginRight: 10 },
+  mapPhotoCoordinates: { color: t.link, fontSize: 10, marginTop: 3 },
+  comingSoonBadge: { backgroundColor: t.primaryPale, borderRadius: 3, paddingHorizontal: 12, paddingVertical: 7, marginTop: 15 },
+  comingSoonText: { color: t.primaryPaleText, fontSize: 11, fontWeight: '700' },
+  destinationRow: { minHeight: 72, flexDirection: 'row', alignItems: 'center', backgroundColor: 'transparent', borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: t.line, paddingHorizontal: 3, paddingVertical: 11, marginBottom: 2 },
+  destinationPin: { width: 38, height: 38, borderRadius: 19, backgroundColor: t.primaryPale, alignItems: 'center', justifyContent: 'center', marginRight: 11 },
+  destinationPinText: { color: t.primaryPaleText, fontSize: 21, fontWeight: '700' },
+  settlementRecordCard: { backgroundColor: 'transparent', borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: t.line, paddingHorizontal: 3, paddingVertical: 14, marginBottom: 2 },
   settlementRecordSummary: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 3 },
-  emptyCard: { backgroundColor: '#EFE8DA', borderWidth: 1, borderColor: '#E1D7C6', borderRadius: 5, paddingVertical: 25, paddingHorizontal: 20, alignItems: 'center', marginBottom: 16 },
-  emptyTitle: { color: colors.ink, fontSize: 14, fontWeight: '700', textAlign: 'center' },
-  emptyDescription: { color: colors.muted, fontSize: 12, lineHeight: 18, textAlign: 'center', marginTop: 7 },
+  emptyCard: { backgroundColor: t.glass, borderWidth: 1, borderColor: t.glassEdge, borderRadius: 5, paddingVertical: 25, paddingHorizontal: 20, alignItems: 'center', marginBottom: 16 },
+  emptyTitle: { color: t.ink, fontSize: 14, fontWeight: '700', textAlign: 'center' },
+  emptyDescription: { color: t.muted, fontSize: 12, lineHeight: 18, textAlign: 'center', marginTop: 7 },
   field: { marginBottom: 12 },
-  fieldLabel: { color: colors.ink, fontSize: 13, fontWeight: '700', marginBottom: 6, marginTop: 2 },
-  fieldHint: { color: colors.muted, fontSize: 12, lineHeight: 18, marginTop: -3, marginBottom: 10 },
-  input: { minHeight: 48, borderRadius: 5, borderWidth: 1, borderColor: colors.line, backgroundColor: colors.surface, paddingHorizontal: 15, color: colors.ink, fontSize: 14 },
+  fieldLabel: { color: t.ink, fontSize: 13, fontWeight: '700', marginBottom: 6, marginTop: 2 },
+  fieldHint: { color: t.muted, fontSize: 12, lineHeight: 18, marginTop: -3, marginBottom: 10 },
+  input: { minHeight: 48, borderRadius: 5, borderWidth: 1, borderColor: t.fieldEdge, backgroundColor: t.fieldBg, paddingHorizontal: 15, color: t.ink, fontSize: 14 },
   inputWithAction: { position: 'relative', justifyContent: 'center' },
   inputWithActionInput: { paddingRight: 68 },
   inputTrailingAction: { position: 'absolute', right: 1, top: 1, bottom: 1, width: 46, alignItems: 'center', justifyContent: 'center' },
-  passwordEyeIcon: { width: 20, height: 14, borderWidth: 1.5, borderColor: colors.muted, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
-  passwordEyePupil: { width: 5, height: 5, borderRadius: 3, backgroundColor: colors.muted },
-  passwordEyeSlash: { position: 'absolute', width: 24, height: 1.5, backgroundColor: colors.muted, transform: [{ rotate: '45deg' }] },
-  amountInputRow: { minHeight: 48, borderRadius: 5, borderWidth: 1, borderColor: colors.line, backgroundColor: colors.surface, paddingHorizontal: 15, flexDirection: 'row', alignItems: 'center' },
-  amountInput: { flex: 1, minHeight: 48, paddingVertical: 0, color: colors.ink, fontSize: 17, fontWeight: '700' },
-  amountCurrency: { color: colors.ink, fontSize: 15, fontWeight: '700', marginLeft: 8 },
+  passwordEyeIcon: { width: 20, height: 14, borderWidth: 1.5, borderColor: t.muted, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
+  passwordEyePupil: { width: 5, height: 5, borderRadius: 3, backgroundColor: t.muted },
+  passwordEyeSlash: { position: 'absolute', width: 24, height: 1.5, backgroundColor: t.muted, transform: [{ rotate: '45deg' }] },
+  amountInputRow: { minHeight: 48, borderRadius: 5, borderWidth: 1, borderColor: t.fieldEdge, backgroundColor: t.fieldBg, paddingHorizontal: 15, flexDirection: 'row', alignItems: 'center' },
+  amountInput: { flex: 1, minHeight: 48, paddingVertical: 0, color: t.ink, fontSize: 17, fontWeight: '700' },
+  amountCurrency: { color: t.ink, fontSize: 15, fontWeight: '700', marginLeft: 8 },
   inlineKeyboardDone: { minHeight: 48, paddingHorizontal: 8, justifyContent: 'center' },
-  inlineKeyboardDoneText: { color: colors.primaryDark, fontSize: 13, fontWeight: '700' },
+  inlineKeyboardDoneText: { color: t.link, fontSize: 13, fontWeight: '700' },
   quickAmountWrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 10 },
-  quickAmountButton: { minWidth: '30%', minHeight: 48, flexGrow: 1, alignItems: 'center', justifyContent: 'center', borderRadius: 12, borderWidth: 1, borderColor: colors.line, backgroundColor: colors.surface, paddingHorizontal: 9 },
-  quickAmountText: { color: colors.primaryDark, fontSize: 12, fontWeight: '700' },
+  quickAmountButton: { minWidth: '30%', minHeight: 48, flexGrow: 1, alignItems: 'center', justifyContent: 'center', borderRadius: 12, borderWidth: 1, borderColor: t.line, backgroundColor: t.glass, paddingHorizontal: 9 },
+  quickAmountText: { color: t.link, fontSize: 12, fontWeight: '700' },
   multilineInput: { minHeight: 100, paddingTop: 14 },
   memberEntryRow: { flexDirection: 'row', alignItems: 'center', gap: 9, marginBottom: 15 },
-  groupFriendPicker: { backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.line, borderRadius: 10, paddingHorizontal: 11, paddingVertical: 5, marginBottom: 16 },
-  groupFriendChoiceRow: { minHeight: 48, flexDirection: 'row', alignItems: 'center', gap: 10, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.line },
-  groupFriendChoiceRowSelected: { backgroundColor: colors.primaryPale },
-  groupFriendCheckbox: { width: 20, height: 20, borderRadius: 6, borderWidth: 1, borderColor: colors.line, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.surface },
-  groupFriendCheckboxSelected: { backgroundColor: colors.primary, borderColor: colors.primary },
-  groupFriendCheckboxMark: { color: '#FFFFFF', fontSize: 13, lineHeight: 16, fontWeight: '800' },
-  groupFriendChoiceName: { flex: 1, color: colors.ink, fontSize: 13, fontWeight: '600' },
-  groupFriendAddedLabel: { color: colors.primaryDark, fontSize: 11, fontWeight: '700' },
-  groupFriendPickerHint: { color: colors.muted, fontSize: 10, lineHeight: 15, marginTop: 8, marginBottom: 8 },
-  groupFriendAddButton: { minHeight: 48, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.primaryPale, borderRadius: 7, marginBottom: 6, paddingHorizontal: 12 },
-  groupFriendAddButtonText: { color: colors.primaryDark, fontSize: 14, fontWeight: '700' },
-  groupOwnerMemberPreview: { minHeight: 48, flexDirection: 'row', alignItems: 'center', paddingHorizontal: 12, marginTop: -4, marginBottom: 20, borderRadius: 12, backgroundColor: colors.primaryPale },
-  groupOwnerBadge: { width: 25, height: 25, borderRadius: 13, alignItems: 'center', justifyContent: 'center', marginRight: 10, backgroundColor: colors.primary },
-  groupOwnerBadgeText: { color: '#FFFFFF', fontSize: 11, fontWeight: '800' },
-  groupOwnerMemberName: { flex: 1, color: colors.ink, fontSize: 14, fontWeight: '700' },
-  groupOwnerMemberHint: { color: colors.primaryDark, fontSize: 11, fontWeight: '700' },
+  groupFriendPicker: { backgroundColor: t.glass, borderWidth: 1, borderColor: t.glassEdge, borderRadius: 10, paddingHorizontal: 11, paddingVertical: 5, marginBottom: 16 },
+  groupFriendChoiceRow: { minHeight: 48, flexDirection: 'row', alignItems: 'center', gap: 10, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: t.line },
+  groupFriendChoiceRowSelected: { backgroundColor: t.primaryPale },
+  groupFriendCheckbox: { width: 20, height: 20, borderRadius: 6, borderWidth: 1, borderColor: t.fieldEdge, alignItems: 'center', justifyContent: 'center', backgroundColor: t.fieldBg },
+  groupFriendCheckboxSelected: { backgroundColor: t.primary, borderColor: t.primary },
+  groupFriendCheckboxMark: { color: t.onPrimary, fontSize: 13, lineHeight: 16, fontWeight: '800' },
+  groupFriendChoiceName: { flex: 1, color: t.ink, fontSize: 13, fontWeight: '600' },
+  groupFriendAddedLabel: { color: t.link, fontSize: 11, fontWeight: '700' },
+  groupFriendPickerHint: { color: t.muted, fontSize: 10, lineHeight: 15, marginTop: 8, marginBottom: 8 },
+  groupFriendAddButton: { minHeight: 48, alignItems: 'center', justifyContent: 'center', backgroundColor: t.primaryPale, borderRadius: 7, marginBottom: 6, paddingHorizontal: 12 },
+  groupFriendAddButtonText: { color: t.primaryPaleText, fontSize: 14, fontWeight: '700' },
+  groupOwnerMemberPreview: { minHeight: 48, flexDirection: 'row', alignItems: 'center', paddingHorizontal: 12, marginTop: -4, marginBottom: 20, borderRadius: 12, backgroundColor: t.primaryPale },
+  groupOwnerBadge: { width: 25, height: 25, borderRadius: 13, alignItems: 'center', justifyContent: 'center', marginRight: 10, backgroundColor: t.primary },
+  groupOwnerBadgeText: { color: t.onPrimary, fontSize: 11, fontWeight: '800' },
+  groupOwnerMemberName: { flex: 1, color: t.ink, fontSize: 14, fontWeight: '700' },
+  groupOwnerMemberHint: { color: t.primaryPaleText, fontSize: 11, fontWeight: '700' },
   groupTitleRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   groupTitleText: { flex: 1 },
   memberEntryInput: { flex: 1 },
   editMemberInput: { flex: 1, marginVertical: 4, minWidth: 0 },
-  memberAddButton: { minWidth: 56, minHeight: 48, borderRadius: 7, backgroundColor: colors.primaryPale, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 12 },
-  memberAddButtonText: { color: colors.primaryDark, fontSize: 14, fontWeight: '800' },
-  memberList: { backgroundColor: 'transparent', borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.line, borderRadius: 0, paddingHorizontal: 4, marginBottom: 19 },
-  memberListItem: { minHeight: 54, flexDirection: 'row', alignItems: 'center', borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.line },
-  memberListNumber: { width: 27, height: 27, borderRadius: 14, backgroundColor: colors.primaryPale, alignItems: 'center', justifyContent: 'center', marginRight: 11 },
-  memberListNumberText: { color: colors.primaryDark, fontSize: 11, fontWeight: '800' },
-  memberListName: { flex: 1, color: colors.ink, fontSize: 14, fontWeight: '700' },
+  memberAddButton: { minWidth: 56, minHeight: 48, borderRadius: 7, backgroundColor: t.primaryPale, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 12 },
+  memberAddButtonText: { color: t.primaryPaleText, fontSize: 14, fontWeight: '800' },
+  memberList: { backgroundColor: 'transparent', borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: t.line, borderRadius: 0, paddingHorizontal: 4, marginBottom: 19 },
+  memberListItem: { minHeight: 54, flexDirection: 'row', alignItems: 'center', borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: t.line },
+  memberListNumber: { width: 27, height: 27, borderRadius: 14, backgroundColor: t.primaryPale, alignItems: 'center', justifyContent: 'center', marginRight: 11 },
+  memberListNumberText: { color: t.primaryPaleText, fontSize: 11, fontWeight: '800' },
+  memberListName: { flex: 1, color: t.ink, fontSize: 14, fontWeight: '700' },
   memberRemoveButton: { width: 34, height: 34, alignItems: 'center', justifyContent: 'center', borderRadius: 17 },
-  memberRemoveText: { color: colors.muted, fontSize: 23, lineHeight: 26 },
-  memberHint: { color: colors.muted, fontSize: 12, lineHeight: 18, marginTop: -3, marginBottom: 19 },
+  memberRemoveText: { color: t.muted, fontSize: 23, lineHeight: 26 },
+  memberHint: { color: t.muted, fontSize: 12, lineHeight: 18, marginTop: -3, marginBottom: 19 },
   chipWrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 20 },
-  chip: { minHeight: 48, alignItems: 'center', justifyContent: 'center', borderRadius: 4, paddingHorizontal: 15, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.line },
-  selectedChip: { backgroundColor: colors.primaryPale, borderColor: colors.primary },
-  chipText: { color: colors.ink, fontSize: 13, fontWeight: '600' },
-  selectedChipText: { color: colors.primaryDark },
-  tripHero: { backgroundColor: 'transparent', borderRadius: 0, paddingHorizontal: 0, paddingVertical: 10, marginBottom: 14, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.line },
+  chip: { minHeight: 48, alignItems: 'center', justifyContent: 'center', borderRadius: 4, paddingHorizontal: 15, backgroundColor: t.glass, borderWidth: 1, borderColor: t.line },
+  selectedChip: { backgroundColor: t.primaryPale, borderColor: t.primary },
+  chipText: { color: t.ink, fontSize: 13, fontWeight: '600' },
+  selectedChipText: { color: t.primaryPaleText },
+  tripHero: { backgroundColor: 'transparent', borderRadius: 0, paddingHorizontal: 0, paddingVertical: 10, marginBottom: 14, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: t.line },
   tripHeadingRow: { flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between', gap: 12 },
   tripHeadingText: { flex: 1 },
-  editTripButton: { minWidth: 52, minHeight: 48, marginTop: 2, paddingHorizontal: 12, borderRadius: 24, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.line, alignItems: 'center', justifyContent: 'center' },
-  editTripButtonText: { color: colors.primaryDark, fontSize: 12, fontWeight: '700' },
+  editTripButton: { minWidth: 52, minHeight: 48, marginTop: 2, paddingHorizontal: 12, borderRadius: 24, backgroundColor: t.glass, borderWidth: 1, borderColor: t.line, alignItems: 'center', justifyContent: 'center' },
+  editTripButtonText: { color: t.link, fontSize: 12, fontWeight: '700' },
   deleteGroupAction: { minHeight: 48, marginTop: 10, alignItems: 'center', justifyContent: 'center' },
-  deleteGroupActionText: { color: '#B84731', fontSize: 13, fontWeight: '700' },
-  heroDivider: { height: 1, backgroundColor: colors.line, marginVertical: 17 },
+  deleteGroupActionText: { color: t.dangerText, fontSize: 13, fontWeight: '700' },
+  heroDivider: { height: 1, backgroundColor: t.line, marginVertical: 17 },
   summaryRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-  summaryLabel: { color: colors.muted, fontSize: 13 },
-  summaryAmount: { color: colors.ink, fontSize: 20, fontWeight: '800' },
-  treasurerText: { color: colors.muted, fontSize: 12, marginTop: 10 },
+  summaryLabel: { color: t.muted, fontSize: 13 },
+  summaryAmount: { color: t.ink, fontSize: 20, fontWeight: '800' },
+  treasurerText: { color: t.muted, fontSize: 12, marginTop: 10 },
   tripStatusRow: { flexDirection: 'row', alignItems: 'center', marginTop: 12, gap: 6, flexWrap: 'wrap' },
   tripPhaseBadge: { paddingHorizontal: 9, paddingVertical: 5, borderRadius: 12 },
-  tripPhasePlanned: { backgroundColor: '#EFE8DA' },
-  tripPhaseActive: { backgroundColor: colors.primaryPale },
-  tripPhaseEnded: { backgroundColor: '#E9E5DD' },
-  tripPhaseBadgeText: { color: colors.ink, fontSize: 10, fontWeight: '700' },
-  settledDate: { color: colors.muted, fontSize: 11 },
+  tripPhasePlanned: { backgroundColor: t.neutralPale },
+  tripPhaseActive: { backgroundColor: t.primaryPale },
+  tripPhaseEnded: { backgroundColor: t.neutralPale },
+  tripPhaseBadgeText: { color: t.ink, fontSize: 10, fontWeight: '700' },
+  settledDate: { color: t.muted, fontSize: 11 },
   actionRow: { flexDirection: 'row', gap: 10, marginBottom: 25 },
-  expenseCard: { backgroundColor: 'transparent', borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.line, borderRadius: 0, paddingHorizontal: 3, paddingVertical: 13, marginBottom: 1 },
+  expenseCard: { backgroundColor: 'transparent', borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: t.line, borderRadius: 0, paddingHorizontal: 3, paddingVertical: 13, marginBottom: 1 },
   expenseTop: { flexDirection: 'row', alignItems: 'center' },
   expenseActions: { flexDirection: 'row', justifyContent: 'flex-end', gap: 8, marginTop: 8 },
-  expenseActionButton: { minWidth: 48, minHeight: 48, paddingHorizontal: 10, borderRadius: 24, borderWidth: 1, borderColor: colors.line, backgroundColor: colors.surface, alignItems: 'center', justifyContent: 'center' },
-  expenseActionText: { color: colors.primaryDark, fontSize: 11, fontWeight: '700' },
-  expenseDeleteText: { color: colors.orange, fontSize: 11, fontWeight: '700' },
-  expenseAmount: { color: colors.ink, fontSize: 14, fontWeight: '800', marginLeft: 10 },
-  settlementTotal: { backgroundColor: colors.primaryPale, borderRadius: 5, padding: 18, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 23 },
-  settlementStatusCard: { backgroundColor: '#EFE8DA', borderWidth: 1, borderColor: '#E1D7C6', borderRadius: 5, padding: 16, marginBottom: 20 },
+  expenseActionButton: { minWidth: 48, minHeight: 48, paddingHorizontal: 10, borderRadius: 24, borderWidth: 1, borderColor: t.line, backgroundColor: t.glass, alignItems: 'center', justifyContent: 'center' },
+  expenseActionText: { color: t.link, fontSize: 11, fontWeight: '700' },
+  expenseDeleteText: { color: t.warnText, fontSize: 11, fontWeight: '700' },
+  expenseAmount: { color: t.ink, fontSize: 14, fontWeight: '800', marginLeft: 10 },
+  settlementTotal: { backgroundColor: t.primaryPale, borderRadius: 5, padding: 18, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 23 },
+  settlementStatusCard: { backgroundColor: t.glass, borderWidth: 1, borderColor: t.glassEdge, borderRadius: 5, padding: 16, marginBottom: 20 },
   settlementStatusCopy: { flexDirection: 'row', alignItems: 'center', gap: 10 },
-  settlementStatusDescription: { flex: 1, color: colors.muted, fontSize: 12, lineHeight: 18 },
-  settlementStatusAction: { width: '100%', minHeight: 48, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.greenAction, borderRadius: 6, marginTop: 16, paddingHorizontal: 16 },
-  reopenSettlementAction: { backgroundColor: colors.greenPale, borderWidth: 1, borderColor: colors.green, minHeight: 48 },
-  settlementStatusActionText: { color: colors.surface, fontSize: 15, fontWeight: '800', letterSpacing: 0.2 },
-  reopenSettlementActionText: { color: colors.greenDark, fontSize: 14 },
+  settlementStatusDescription: { flex: 1, color: t.muted, fontSize: 12, lineHeight: 18 },
+  settlementStatusAction: { width: '100%', minHeight: 48, alignItems: 'center', justifyContent: 'center', backgroundColor: t.success, borderRadius: 6, marginTop: 16, paddingHorizontal: 16 },
+  reopenSettlementAction: { backgroundColor: t.successPale, borderWidth: 1, borderColor: t.success, minHeight: 48 },
+  settlementStatusActionText: { color: t.onSuccess, fontSize: 15, fontWeight: '800', letterSpacing: 0.2 },
+  reopenSettlementActionText: { color: t.successText, fontSize: 14 },
   balanceCard: { backgroundColor: 'transparent', borderRadius: 0, paddingHorizontal: 3, marginBottom: 21 },
-  balanceRow: { minHeight: 55, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.line },
+  balanceRow: { minHeight: 55, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: t.line },
   lastRow: { borderBottomWidth: 0 },
-  balanceName: { color: colors.ink, fontSize: 14, fontWeight: '700' },
+  balanceName: { color: t.ink, fontSize: 14, fontWeight: '700' },
   balanceAmount: { fontSize: 13, fontWeight: '700' },
-  receive: { color: colors.greenDark },
-  pay: { color: colors.orange },
-  even: { color: colors.muted },
+  receive: { color: t.successText },
+  pay: { color: t.warnText },
+  even: { color: t.muted },
   transferCard: { backgroundColor: 'transparent', borderRadius: 0, paddingHorizontal: 3, marginBottom: 14 },
-  transferRow: { minHeight: 66, flexDirection: 'row', alignItems: 'center', borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.line },
-  transferNumber: { width: 25, height: 25, borderRadius: 13, backgroundColor: colors.primaryPale, alignItems: 'center', justifyContent: 'center', marginRight: 10 },
-  transferNumberText: { color: colors.primaryDark, fontSize: 11, fontWeight: '800' },
-  transferText: { flex: 1, color: colors.muted, fontSize: 12 },
-  transferName: { color: colors.ink, fontWeight: '700' },
-  transferAmount: { color: colors.ink, fontSize: 13, fontWeight: '800', marginLeft: 6 },
-  transferConfirm: { minHeight: 40, justifyContent: 'center', paddingHorizontal: 10, borderWidth: 1, borderColor: colors.green, borderRadius: 5, marginLeft: 8 },
-  transferConfirmed: { backgroundColor: colors.greenPale },
-  transferConfirmText: { color: colors.greenDark, fontSize: 11, fontWeight: '700' },
-  emptyTransfer: { color: colors.muted, fontSize: 13, textAlign: 'center', paddingVertical: 20 },
-  settlementNote: { color: colors.muted, fontSize: 11, lineHeight: 17, textAlign: 'center', marginBottom: 12 },
-  localNote: { color: colors.muted, fontSize: 11, textAlign: 'center', marginTop: 24 },
+  transferRow: { minHeight: 66, flexDirection: 'row', alignItems: 'center', borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: t.line },
+  transferNumber: { width: 25, height: 25, borderRadius: 13, backgroundColor: t.primaryPale, alignItems: 'center', justifyContent: 'center', marginRight: 10 },
+  transferNumberText: { color: t.primaryPaleText, fontSize: 11, fontWeight: '800' },
+  transferText: { flex: 1, color: t.muted, fontSize: 12 },
+  transferName: { color: t.ink, fontWeight: '700' },
+  transferAmount: { color: t.ink, fontSize: 13, fontWeight: '800', marginLeft: 6 },
+  transferConfirm: { minHeight: 40, justifyContent: 'center', paddingHorizontal: 10, borderWidth: 1, borderColor: t.success, borderRadius: 5, marginLeft: 8 },
+  transferConfirmed: { backgroundColor: t.successPale },
+  transferConfirmText: { color: t.successText, fontSize: 11, fontWeight: '700' },
+  emptyTransfer: { color: t.muted, fontSize: 13, textAlign: 'center', paddingVertical: 20 },
+  settlementNote: { color: t.muted, fontSize: 11, lineHeight: 17, textAlign: 'center', marginBottom: 12 },
+  localNote: { color: t.muted, fontSize: 11, textAlign: 'center', marginTop: 24 },
   storageGate: { flex: 1, justifyContent: 'center', alignItems: 'center', paddingHorizontal: 28 },
-  storageGateTitle: { color: colors.ink, fontSize: 17, fontWeight: '800', textAlign: 'center', marginTop: 16 },
-  storageGateDescription: { color: colors.muted, fontSize: 13, lineHeight: 20, textAlign: 'center', marginTop: 10, marginBottom: 12 },
-  storageWarning: { backgroundColor: '#FFF2E8', borderRadius: 12, padding: 12, marginBottom: 14 },
-  storageWarningText: { color: colors.ink, fontSize: 12, lineHeight: 18 },
+  storageGateTitle: { color: t.ink, fontSize: 17, fontWeight: '800', textAlign: 'center', marginTop: 16 },
+  storageGateDescription: { color: t.muted, fontSize: 13, lineHeight: 20, textAlign: 'center', marginTop: 10, marginBottom: 12 },
+  storageWarning: { backgroundColor: t.warnPale, borderRadius: 12, padding: 12, marginBottom: 14 },
+  storageWarningText: { color: t.ink, fontSize: 12, lineHeight: 18 },
 });
+
+const useAppStyles = makeStyleHook(createAppStyles);
 
 
 

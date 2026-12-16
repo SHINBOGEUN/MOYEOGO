@@ -5,7 +5,7 @@
     "scheme": "moyeogo",
     "version": "1.0.0",
     "orientation": "portrait",
-    "icon": "./assets/brand/app-icon-C.png",
+    "icon": "./assets/brand/app-icon.png",
     "userInterfaceStyle": "light",
     "plugins": [
       [
@@ -26,7 +26,7 @@
       [
         "expo-splash-screen",
         {
-          "image": "./assets/brand/app-icon-C.png",
+          "image": "./assets/brand/splash-mark.png",
           "imageWidth": 200,
           "resizeMode": "contain",
           "backgroundColor": "#E8F4FA"
@@ -39,14 +39,15 @@
     "android": {
       "googleServicesFile": "./google-services.json",
       "adaptiveIcon": {
-        "backgroundColor": "#4FD1DF",
-        "foregroundImage": "./assets/brand/brand-mark-C.png"
+        "backgroundColor": "#5FD0E0",
+        "foregroundImage": "./assets/brand/adaptive-foreground.png",
+        "backgroundImage": "./assets/brand/adaptive-background.png"
       },
       "predictiveBackGestureEnabled": false,
       "package": "com.shinbogeun.moyeogo"
     },
     "web": {
-      "favicon": "./assets/brand/app-icon-C.png"
+      "favicon": "./assets/brand/app-icon.png"
     },
     "extra": {
       "eas": {

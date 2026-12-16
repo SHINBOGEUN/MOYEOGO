@@ -6319,16 +6319,11 @@ function ScreenBackButton({ onPress, disabled = false, bare = false }: { onPress
   );
 }
 
-// 로고 마크 = 테마별 그림 (이미지 v2: 테두리 accentTeal·경로 점 accentRust)
-const brandMarks: Record<ThemeId, number> = {
-  A: require('./assets/brand/brand-mark-A.png'),
-  B: require('./assets/brand/brand-mark-B.png'),
-  C: require('./assets/brand/brand-mark-C.png'),
-};
+// 로고 마크 = L1 접힌 지도 1장 (이미지 v3, 세 테마 공용)
+const brandMark = require('./assets/brand/brand-mark.png');
 
 function BrandMark({ style }: { style: StyleProp<ImageStyle> }) {
-  const { themeId } = useTheme();
-  return <Image source={brandMarks[themeId]} style={style} resizeMode="contain" />;
+  return <Image source={brandMark} style={style} resizeMode="contain" />;
 }
 
 function BrandLogo({ editorial = false }: { editorial?: boolean }) {

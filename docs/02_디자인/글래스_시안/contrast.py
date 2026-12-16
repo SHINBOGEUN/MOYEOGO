@@ -31,12 +31,41 @@ def ratio(fg, bg):
 def worst(fg, bgs):
     return min(ratio(over(fg, b) if parse(fg)[3] < 1 else parse(fg), b) for b in bgs)
 
+BG_FILES = {k: pathlib.Path(__file__).parent / "이미지v2" / f"bg-{k}.jpg" for k in "ABC"}
+HEAD_BAND = 0.22
+
+def _pixels(k):
+    f = BG_FILES[k]
+    if not f.exists():
+        return None
+    from PIL import Image
+    im = Image.open(f).convert("RGB").resize((108, 234))
+    return [im.getpixel((x, y)) + (1.0,) for y in range(234) for x in range(108)], 234
+
+def real_extremes(k):
+    px = _pixels(k)
+    if not px:
+        return []
+    pts = px[0]
+    return [min(pts, key=lum), max(pts, key=lum)]
+
+def real_bare_checks(k, t):
+    """맨 배경 위 글자: 전 영역 ink 4.5, 위 머리 띠 muted 4.5 (실제 그림 픽셀 최악값)"""
+    px = _pixels(k)
+    if not px:
+        return []
+    pts, h = px
+    head = pts[: int(h * HEAD_BAND) * 108]
+    return [("실제 배경 그림: ink / 전 영역", min(ratio(parse(t["ink"]), p) for p in pts), 4.5),
+            ("실제 배경 그림: muted / 위 머리 띠", min(ratio(parse(t["muted"]), p) for p in head), 4.5)]
+
 def run():
     fails, out = 0, []
     for k in ORDER:
         t = TOKENS[k]
         mid = t["bgBase"][1]
         bg = [parse(c) for c in t["bgBase"]] + [over(b[:3] + (t["blobAlpha"],), mid) for b in [parse(x) for x in t["blobs"]]]
+        bg += real_extremes(k)  # 실제 배경 그림의 가장 밝은/어두운 픽셀(있으면)
         card = [over(t["glass"], b) for b in bg]
         cardBlur = [over(t["glassOnBlur"], b) for b in bg]
         strong = [over(t["glassStrong"], b) for b in bg]
@@ -91,6 +120,9 @@ def run():
          ("v2 유리 효과 줄이기: muted / glassStrong", "muted", strong, 4.5),
         ]
         out.append(f"\n### {k} {t['name']}\n\n| 쌍 | 최저 대비 | 기준 | 결과 |\n|---|---|---|---|")
+        for label, r, need in real_bare_checks(k, t):
+            ok = r >= need; fails += 0 if ok else 1
+            out.append(f"| {label} | {r:.2f} | {need} | {'통과' if ok else '**실패**'} |")
         for label, tok, bases, need in pairs:
             r = worst(t.get(tok, tok), bases)
             ok = r >= need

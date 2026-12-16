@@ -1,0 +1,89 @@
+# WCAG 대비 계산: 유리색을 배경 이미지의 가장 밝은/어두운 지점(바탕 3색 + 색덩어리 정점)에 겹친 최악값.
+# 실행: python contrast.py  → 표(markdown) 출력, 실패가 있으면 종료코드 1
+import re, sys, pathlib
+sys.path.insert(0, str(pathlib.Path(__file__).parent))
+from tokens import TOKENS, ORDER
+
+def parse(c):
+    c = c.strip()
+    if c.startswith("#"):
+        h = c[1:]
+        return (int(h[0:2], 16), int(h[2:4], 16), int(h[4:6], 16), 1.0)
+    r, g, b, a = [float(x) for x in re.findall(r"[\d.]+", c)]
+    return (r, g, b, a)
+
+def over(top, under):
+    r, g, b, a = parse(top) if isinstance(top, str) else top
+    R, G, B, _ = parse(under) if isinstance(under, str) else under
+    return (r * a + R * (1 - a), g * a + G * (1 - a), b * a + B * (1 - a), 1.0)
+
+def lum(c):
+    def ch(v):
+        v /= 255
+        return v / 12.92 if v <= 0.03928 else ((v + 0.055) / 1.055) ** 2.4
+    r, g, b, _ = c
+    return 0.2126 * ch(r) + 0.7152 * ch(g) + 0.0722 * ch(b)
+
+def ratio(fg, bg):
+    a, b = lum(fg), lum(bg)
+    return (max(a, b) + 0.05) / (min(a, b) + 0.05)
+
+def worst(fg, bgs):
+    return min(ratio(over(fg, b) if parse(fg)[3] < 1 else parse(fg), b) for b in bgs)
+
+def run():
+    fails, out = 0, []
+    for k in ORDER:
+        t = TOKENS[k]
+        mid = t["bgBase"][1]
+        bg = [parse(c) for c in t["bgBase"]] + [over(b[:3] + (t["blobAlpha"],), mid) for b in [parse(x) for x in t["blobs"]]]
+        card = [over(t["glass"], b) for b in bg]
+        cardBlur = [over(t["glassOnBlur"], b) for b in bg]
+        strong = [over(t["glassStrong"], b) for b in bg]
+        field = [over(t["fieldBg"], c) for c in card]
+        solid = lambda c: [parse(c)]
+        mapTiles = [parse("#FFFFFF"), parse("#F2EFE9"), parse("#AADAFF"), parse("#C8E6C9")]  # 밝은 기본 지도: 흰 길·바탕·물·공원
+        mapCard = [over(t["glassStrong"], m) for m in mapTiles]
+        photoScrim = [over("rgba(0,0,0,0.55)", parse("#FFFFFF")), over("rgba(0,0,0,0.55)", parse("#FFF3D6"))]
+        on = lambda tok, base: [over(t[tok], c) for c in base]
+        pairs = [
+         ("본문 ink / 카드", "ink", card, 4.5), ("보조 muted / 카드", "muted", card, 4.5), ("메타 faint / 카드", "faint", card, 4.5),
+         ("링크 link / 카드", "link", card, 4.5),
+         ("본문 ink / 흐림 카드(최악)", "ink", cardBlur, 4.5), ("보조 muted / 흐림 카드(최악)", "muted", cardBlur, 4.5),
+         ("보조 muted / 모달·탭", "muted", strong, 4.5), ("제목 ink / 맨 배경(큰 글자)", "ink", bg, 3.0),
+         ("입력 글자 ink / 입력칸", "ink", field, 4.5), ("placeholder / 입력칸", "placeholder", field, 4.5),
+         ("입력 테두리 fieldEdge / 카드", "fieldEdge", card, 3.0), ("보조버튼 테두리 / 카드", "secondaryEdge", card, 3.0),
+         ("onPrimary / primary", "onPrimary", solid(t["primary"]), 4.5), ("onPrimary / 눌림", "onPrimary", solid(t["primaryPressed"]), 4.5),
+         ("onSuccess / success(정산 완료)", "onSuccess", solid(t["success"]), 4.5), ("onDanger / danger", "onDanger", solid(t["danger"]), 4.5),
+         ("보조버튼 글자 / 보조버튼", "secondaryText", on("secondaryBg", card), 4.5),
+         ("비활성 글자 / 비활성 바탕", "disabledText", on("disabledBg", card), 3.0),
+         ("오류 글자 dangerText / 카드", "dangerText", card, 4.5),
+         ("칩 진행중", "primaryPaleText", on("primaryPale", card), 4.5), ("칩 정산완료", "successText", on("successPale", card), 4.5),
+         ("칩 정산대기", "warnText", on("warnPale", card), 4.5), ("칩 예정", "neutralText", on("neutralPale", card), 4.5),
+         ("탭 아이콘 navIcon / 탭바", "navIcon", strong, 3.0), ("탭 선택 링 / 탭바", "navSelectedRing", strong, 3.0),
+         ("토글 켜짐 / 카드", "toggleOn", card, 3.0), ("토글 꺼짐 트랙 / 카드", "toggleOff", card, 3.0),
+         ("primary 버튼 면 / 카드", "primary", card, 3.0),
+         ("링크 link / 흐림 카드(최악)", "link", cardBlur, 4.5), ("메타 faint / 흐림 카드(최악)", "faint", cardBlur, 4.5),
+         ("오류 dangerText / 흐림 카드(최악)", "dangerText", cardBlur, 4.5), ("successText / 흐림 카드(최악)", "successText", cardBlur, 4.5),
+         ("링크 link / 모달·탭", "link", strong, 4.5), ("오류 dangerText / 모달·탭", "dangerText", strong, 4.5),
+         ("successText / 모달·탭", "successText", strong, 4.5), ("메타 faint / 모달·탭", "faint", strong, 4.5),
+         ("칩 진행중 / 흐림 카드", "primaryPaleText", on("primaryPale", cardBlur), 4.5),
+         ("내 송금 줄 ink / primaryPale", "ink", on("primaryPale", card), 4.5),
+         ("ink / 지도 위 카드(밝은 지도)", "ink", mapCard, 4.5), ("muted / 지도 위 카드(밝은 지도)", "muted", mapCard, 4.5),
+         ("링크 / 지도 위 카드", "link", mapCard, 4.5),
+         ("흰 글자 / 사진 위 검정55%(흰 사진)", "#FFFFFF", photoScrim, 4.5),
+         ("onDanger / danger 눌림", "onDanger", solid(t["dangerPressed"]), 4.5),
+        ]
+        out.append(f"\n### {k} {t['name']}\n\n| 쌍 | 최저 대비 | 기준 | 결과 |\n|---|---|---|---|")
+        for label, tok, bases, need in pairs:
+            r = worst(t.get(tok, tok), bases)
+            ok = r >= need
+            fails += 0 if ok else 1
+            out.append(f"| {label} | {r:.2f} | {need} | {'통과' if ok else '**실패**'} |")
+    print("\n".join(out))
+    return fails
+
+if __name__ == "__main__":
+    f = run()
+    print(f"\n실패 {f}건")
+    sys.exit(1 if f else 0)

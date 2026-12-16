@@ -1,8 +1,8 @@
 // 테마 배경 한 장 (리퀴드 글래스 v2, 구성안 §3·§3a). POC(유리 실험실, 261216_10에서 삭제) `drawLabBackground`를 옮김.
-// Skia로 테마 이미지 + 무늬(등고선·선명한 원·점선 경로)를 SkImage 한 장으로 그려
+// Skia로 테마 이미지(이미지 v2 — 가장자리·경로가 그림에 이미 있음)를 SkImage 한 장으로 그려
 //  ① RN Image(Android 흐림 대상 BlurTargetView 안)와 ② 렌즈 셰이더가 같은 그림을 쓴다.
 // 테마 변경·화면 크기 변경(폴드 접힘↔펼침·회전) 때만 다시 그리고, 그 사이에는 이전 그림을 유지한다.
-// 그리기 실패·준비 전에는 기존 assets/theme/bg-*.png를 그대로 깐다(빈 배경 없음).
+// 그리기 실패·준비 전에는 assets/theme/bg-*.jpg를 그대로 깐다(빈 배경 없음).
 import { ImageFormat, PaintStyle, Skia, StrokeCap, useImage, type SkImage } from '@shopify/react-native-skia';
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Image, PixelRatio, StyleSheet } from 'react-native';
@@ -10,13 +10,13 @@ import { lens, type Theme, type ThemeId } from '../theme/themes';
 import { useTheme } from '../theme/ThemeContext';
 
 export const themeBackgroundAssets: Record<ThemeId, number> = {
-  A: require('../../assets/theme/bg-A.png'),
-  B: require('../../assets/theme/bg-B.png'),
-  C: require('../../assets/theme/bg-C.png'),
+  A: require('../../assets/theme/bg-A.jpg'),
+  B: require('../../assets/theme/bg-B.jpg'),
+  C: require('../../assets/theme/bg-C.jpg'),
 };
 
-/** 배경 무늬 기본 켬 — 무늬가 없으면 렌즈·흐림이 티가 안 난다 */
-const BACKGROUND_PATTERN = true;
+/** Skia 덧그림 무늬(등고선·원·경로). 이미지 v2 배경에 이미 들어 있어 끔 (261216_11) */
+const DRAW_BG_PATTERN = false;
 
 export type GlassBackgroundValue = {
   /** 렌즈 셰이더가 읽는 배경 그림 (scale 배 해상도, 루트 좌표 기준) */
@@ -139,14 +139,14 @@ export function GlassBackgroundProvider({ width, height, children }: { width: nu
   useEffect(() => {
     if (!themeImage || width < 1 || height < 1) return;
     try {
-      const image = drawThemeBackground(theme, themeImage, BACKGROUND_PATTERN, width, height, scale);
+      const image = drawThemeBackground(theme, themeImage, DRAW_BG_PATTERN, width, height, scale);
       if (!image) {
         setDrawn(null);
         return;
       }
       setDrawn({ image, uri: `data:image/jpeg;base64,${image.encodeToBase64(ImageFormat.JPEG, 92)}`, width, height, themeId: theme.id });
     } catch {
-      // 그리기 실패 → 기존 PNG 배경으로 (렌즈는 흐림으로 내려감)
+      // 그리기 실패 → 테마 JPG 배경으로 (렌즈는 흐림으로 내려감)
       setDrawn(null);
     }
   }, [theme, themeImage, width, height, scale]);
@@ -159,7 +159,7 @@ export function GlassBackgroundProvider({ width, height, children }: { width: nu
     stale: !drawn || drawn.themeId !== theme.id || Math.abs(drawn.width - width) > 0.5 || Math.abs(drawn.height - height) > 0.5,
   }), [drawn, scale, theme.id, width, height]);
 
-  // 다시 그리는 동안(크기 변경) 이전 그림 유지. 테마가 다른 옛 그림은 쓰지 않고 새 테마 PNG로.
+  // 다시 그리는 동안(크기 변경) 이전 그림 유지. 테마가 다른 옛 그림은 쓰지 않고 새 테마 JPG로.
   const layer = useMemo(() => ({ uri: drawn && drawn.themeId === theme.id ? drawn.uri : null, themeId: theme.id }), [drawn, theme.id]);
 
   return (
@@ -169,7 +169,7 @@ export function GlassBackgroundProvider({ width, height, children }: { width: nu
   );
 }
 
-/** 루트 배경 층. Android 흐림 대상(BlurTargetView) 안에 넣는다. 그린 그림이 없으면 테마 PNG. */
+/** 루트 배경 층. Android 흐림 대상(BlurTargetView) 안에 넣는다. 그린 그림이 없으면 테마 JPG. */
 export function GlassBackgroundLayer() {
   const { uri, themeId } = useContext(LayerUriContext);
   if (uri) return <Image source={{ uri }} style={styles.fill} fadeDuration={0} />;

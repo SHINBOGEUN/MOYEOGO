@@ -20,4 +20,4 @@
 
 짙은 잉크색 바에 밝은 아이콘과 이름을 두고, 선택된 탭만 녹슨 주황색 원으로 강조한다. 여행은 기록을 뜻하는 열린 책 아이콘을 사용한다. 한 번 적용해 보았으나 현재는 후보로 보관한다.
 
-이 시안의 아이콘은 Lucide 원본을 바탕으로 만든 앱 내 이미지 자산이며, 라이선스는 [`assets/navigation/LUCIDE_LICENSE.txt`](../assets/navigation/LUCIDE_LICENSE.txt)에 보관한다. 다른 시안을 선택하면 이 문서의 이미지를 참고해 `App.tsx`의 하단 메뉴를 변경한다.
+이 시안의 아이콘은 Lucide 원본을 바탕으로 만든 이미지이며(2·4번용 옛 앱 내 아이콘 파일 `assets/navigation/{friends,groups,home,map,trips}.png`는 2026-12-16 사용자 결정으로 삭제 — 다시 쓰려면 Lucide 원본에서 새로 만든다), 라이선스는 [`assets/navigation/LUCIDE_LICENSE.txt`](../assets/navigation/LUCIDE_LICENSE.txt)에 보관한다. 다른 시안을 선택하면 이 문서의 이미지를 참고해 `App.tsx`의 하단 메뉴를 변경한다.

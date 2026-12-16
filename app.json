@@ -5,7 +5,7 @@
     "scheme": "moyeogo",
     "version": "1.0.0",
     "orientation": "portrait",
-    "icon": "./assets/moyeogo-route-app-icon.png",
+    "icon": "./assets/brand/app-icon-C.png",
     "userInterfaceStyle": "light",
     "plugins": [
       [
@@ -22,6 +22,15 @@
         {
           "defaultChannel": "friend-updates"
         }
+      ],
+      [
+        "expo-splash-screen",
+        {
+          "image": "./assets/brand/app-icon-C.png",
+          "imageWidth": 200,
+          "resizeMode": "contain",
+          "backgroundColor": "#E8F4FA"
+        }
       ]
     ],
     "ios": {
@@ -30,14 +39,14 @@
     "android": {
       "googleServicesFile": "./google-services.json",
       "adaptiveIcon": {
-        "backgroundColor": "#F6F2E8",
-        "foregroundImage": "./assets/moyeogo-route-mark.png"
+        "backgroundColor": "#4FD1DF",
+        "foregroundImage": "./assets/brand/brand-mark-C.png"
       },
       "predictiveBackGestureEnabled": false,
       "package": "com.shinbogeun.moyeogo"
     },
     "web": {
-      "favicon": "./assets/moyeogo-route-app-icon.png"
+      "favicon": "./assets/brand/app-icon-C.png"
     },
     "extra": {
       "eas": {

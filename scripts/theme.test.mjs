@@ -47,11 +47,21 @@ function worst(fg, bgs) {
   return Math.min(...bgs.map((b) => ratio(parse(fg)[3] < 1 ? over(fg, b) : parse(fg), b)));
 }
 
+// 실제 배경 그림(이미지v2/bg-*.jpg, 108×234로 줄여 잰) 가장 어두운·밝은 픽셀 — contrast.py real_extremes 결과를 상수로.
+// head = 위 머리 띠(위 22%). 대비는 휘도만으로 정해지므로 극값 두 점이 전 픽셀 최악값과 같다(글자 휘도가 범위 밖일 때).
+const BG_PIXELS = {
+  A: { full: ['#161230', '#9B5D4E'], head: ['#161230', '#6A4A7B'] },
+  B: { full: ['#D28F7E', '#FEFDF9'], head: ['#DDD4C1', '#FEFDF9'] },
+  C: { full: ['#E19384', '#F9FDFF'], head: ['#88C8F2', '#F9FDFF'] },
+};
+
 function contrastPairs(t) {
   const mid = t.bgBase[1];
+  const real = BG_PIXELS[t.id];
   const bg = [
     ...t.bgBase.map(parse),
     ...t.blobs.map(parse).map((b) => over([b[0], b[1], b[2], t.blobAlpha], mid)),
+    ...real.full.map(parse),
   ];
   const card = bg.map((b) => over(t.glass, b));
   const cardBlur = bg.map((b) => over(t.glassOnBlur, b));
@@ -71,6 +81,8 @@ function contrastPairs(t) {
   const btnS = [...cardV2.map((c) => over(halfSheen, over(t.successGlass, c))), ...cardV2.map((c) => over(t.successGlass, c))];
   const btnSec = cardV2.map((c) => over(t.secondaryGlass, c));
   return [
+    ['실제 배경 그림: ink / 전 영역', 'ink', real.full.map(parse), 4.5],
+    ['실제 배경 그림: muted / 위 머리 띠', 'muted', real.head.map(parse), 4.5],
     ['본문 ink / 카드', 'ink', card, 4.5], ['보조 muted / 카드', 'muted', card, 4.5], ['메타 faint / 카드', 'faint', card, 4.5],
     ['링크 link / 카드', 'link', card, 4.5],
     ['본문 ink / 흐림 카드(최악)', 'ink', cardBlur, 4.5], ['보조 muted / 흐림 카드(최악)', 'muted', cardBlur, 4.5],
@@ -160,14 +172,19 @@ test('liquid glass v2: 13 tokens in every theme as rgba strings, A faint/warnTex
   assert.equal(themes.A.primaryGlass, 'rgba(255,138,102,0.92)');
   assert.equal(themes.B.shadowContact, 'rgba(110,80,40,0.10)');
   assert.equal(themes.A.faint, '#C0B7D6');
+  // 이미지 v2 실제 배경 픽셀에 맞춘 토큰 5개 (261216_11)
+  assert.equal(themes.C.faint, '#3F5A68');
+  assert.equal(themes.C.link, '#085E67');
+  assert.equal(themes.B.faint, '#5D564B');
+  for (const k of ['fieldEdge', 'secondaryEdge', 'toggleOff']) assert.equal(themes.B[k], '#7E7668');
   assert.equal(themes.A.warnText, '#FFDDB0');
   assert.deepEqual(lens, { ior: 1.3, edge: 12, blur: 5, highlight: 0.55, inner: 0.10, maxScale: 2 });
 });
 
-test('all 57 contrast pairs (incl. v2)  pass in every theme (worst case over background extremes)', () => {
+test('all 59 contrast pairs (incl. v2 + real background pixels) pass in every theme (worst case over background extremes)', () => {
   for (const id of THEME_ORDER) {
     const pairs = contrastPairs(themes[id]);
-    assert.equal(pairs.length, 57);
+    assert.equal(pairs.length, 59);
     for (const p of pairs) {
       assert.ok(p.ratio >= p.need, `${id} ${p.label}: ${p.ratio.toFixed(2)} < ${p.need}`);
     }
@@ -176,23 +193,26 @@ test('all 57 contrast pairs (incl. v2)  pass in every theme (worst case over bac
 
 test('contrast numbers match contrast_result.md (2 decimals)', () => {
   const pick = (id, label) => round2(contrastPairs(themes[id]).find((p) => p.label === label).ratio);
-  assert.equal(pick('C', '본문 ink / 카드'), 12.14);
-  assert.equal(pick('C', '보조 muted / 카드'), 6.8);
-  assert.equal(pick('C', '제목 ink / 맨 배경(큰 글자)'), 7.22);
-  assert.equal(pick('C', 'placeholder / 입력칸'), 5.04);
-  assert.equal(pick('C', '보조버튼 글자 / 보조버튼'), 14.23);
-  assert.equal(pick('C', '탭 선택 링 / 탭바'), 4.39);
+  assert.equal(pick('C', '실제 배경 그림: ink / 전 영역'), 6.16);
+  assert.equal(pick('A', '실제 배경 그림: muted / 위 머리 띠'), 4.7);
+  assert.equal(pick('B', '실제 배경 그림: ink / 전 영역'), 6.08);
+  assert.equal(pick('C', '본문 ink / 카드'), 11.64);
+  assert.equal(pick('C', '보조 muted / 카드'), 6.52);
+  assert.equal(pick('C', '제목 ink / 맨 배경(큰 글자)'), 6.16);
+  assert.equal(pick('C', 'placeholder / 입력칸'), 5);
+  assert.equal(pick('C', '보조버튼 글자 / 보조버튼'), 14.11);
+  assert.equal(pick('C', '탭 선택 링 / 탭바'), 4.28);
   assert.equal(pick('C', '흰 글자 / 사진 위 검정55%(흰 사진)'), 4.76);
   assert.equal(pick('A', '본문 ink / 카드'), 10.91);
   assert.equal(pick('A', 'onPrimary / primary'), 7.51);
-  assert.equal(pick('B', '본문 ink / 카드'), 13.73);
+  assert.equal(pick('B', '본문 ink / 카드'), 12.31);
   assert.equal(pick('B', 'onPrimary / primary'), 5.27);
-  assert.equal(pick('C', 'v2 메타 faint / 카드(광택 포함)'), 4.72);
-  assert.equal(pick('C', 'v2 onPrimary / 색 유리 버튼(글자 줄 광택)'), 4.84);
+  assert.equal(pick('C', 'v2 메타 faint / 카드(광택 포함)'), 4.9);
+  assert.equal(pick('C', 'v2 onPrimary / 색 유리 버튼(글자 줄 광택)'), 4.83);
   assert.equal(pick('A', 'v2 칩 진행중 / 카드'), 4.53);
   assert.equal(pick('A', 'v2 비활성 탭(지도) disabledText / 탭 렌즈'), 3.91);
-  assert.equal(pick('B', 'v2 onPrimary / 색 유리 버튼(글자 줄 광택)'), 5.01);
-  assert.equal(pick('B', 'v2 유리 효과 줄이기: muted / glassStrong'), 6.75);
+  assert.equal(pick('B', 'v2 onPrimary / 색 유리 버튼(글자 줄 광택)'), 5);
+  assert.equal(pick('B', 'v2 유리 효과 줄이기: muted / glassStrong'), 6.4);
 });
 
 test('parseThemeId falls back to the default C theme', () => {

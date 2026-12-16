@@ -131,6 +131,8 @@ WebBrowser.maybeCompleteAuthSession();
 // 지도 탭·3D 지도 실험 화면은 개발할 때 켠다 (승인2: 지금은 비활성)
 const ENABLE_MAP_TAB = false;
 const ENABLE_MAP_POC = false;
+// 유리 버튼 실험 화면 (개발 전용, 작업지시 261216_13). 내 계정 맨 아래 "개발" 묶음에서 연다
+const ENABLE_BUTTON_LAB = true;
 
 // 떠 있는 하단 탭 알약 (구성안 §6): 좌우 14 · 아래 18 · 높이 64
 const BOTTOM_NAV_SIDE = 14;
@@ -322,6 +324,7 @@ function AppContent() {
   const [storageState, setStorageState] = useState<'loading' | 'ready' | 'error'>('loading');
   const [storageError, setStorageError] = useState<string | null>(null);
   const [mapPocOpen, setMapPocOpen] = useState(false);
+  const [buttonLabOpen, setButtonLabOpen] = useState(false);
   const [storageLoadAttempt, setStorageLoadAttempt] = useState(0);
   const [storageUserId, setStorageUserId] = useState<string | null>(null);
   const [legacyMigration, setLegacyMigration] = useState<{ groups: Group[]; job: LocalMigrationJob | null } | 'error' | null>(null);
@@ -2888,6 +2891,17 @@ function AppContent() {
         <Text style={styles.logoutButtonText}>{authBusy ? '로그아웃 중…' : '로그아웃'}</Text>
       </GlassButton>
       <Text style={[styles.accountFootnote, styles.onBareInk]}>여행 기록은 현재 이 기기에 저장돼요.</Text>
+      {__DEV__ && ENABLE_BUTTON_LAB ? (
+        <>
+          <Text style={styles.accountSectionHeading}>개발</Text>
+          <SecondaryButton title="유리 버튼 실험" onPress={() => setButtonLabOpen(true)} />
+          {buttonLabOpen ? (() => {
+            // 지연 require: 출시 번들(__DEV__ = false)에는 들어가지 않는다
+            const { ButtonGlassLab } = require('./src/components/ButtonGlassLab') as typeof import('./src/components/ButtonGlassLab');
+            return <ButtonGlassLab onClose={() => setButtonLabOpen(false)} />;
+          })() : null}
+        </>
+      ) : null}
     </>
   );
 

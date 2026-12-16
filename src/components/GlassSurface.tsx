@@ -21,11 +21,16 @@ export const BlurTargetContext = createContext<RefObject<BlurTargetRef | null> |
 export const ContentBlurTargetContext = createContext<RefObject<BlurTargetRef | null> | null>(null);
 
 /** Modal 안(별도 창): 흐림 대상이 다른 창에 있으므로 비워 둔다 → Android는 resolve가 그림으로 내림, iOS는 대상 없이 흐림 */
+// 그림 바탕은 glassV2 대신 glassStrong (glassV2 대비는 테마 배경 위에서만 계산됨 — 어두운 scrim 위는 미검증)
+const ModalScopeContext = createContext(false);
+
 export function ModalGlassScope({ children }: { children: ReactNode }) {
   return (
-    <BlurTargetContext.Provider value={null}>
-      <ContentBlurTargetContext.Provider value={null}>{children}</ContentBlurTargetContext.Provider>
-    </BlurTargetContext.Provider>
+    <ModalScopeContext.Provider value>
+      <BlurTargetContext.Provider value={null}>
+        <ContentBlurTargetContext.Provider value={null}>{children}</ContentBlurTargetContext.Provider>
+      </BlurTargetContext.Provider>
+    </ModalScopeContext.Provider>
   );
 }
 
@@ -214,6 +219,8 @@ function GlassSurfaceV2({
   const backgroundTarget = useContext(BlurTargetContext);
   const contentTarget = useContext(ContentBlurTargetContext);
   const target = blurTarget === 'content' ? contentTarget : backgroundTarget;
+  const inModal = useContext(ModalScopeContext);
+  const paintBg = inModal ? theme.glassStrong : theme.glassV2;
 
   const viewRef = useRef<ComponentRef<typeof View>>(null);
   const [size, setSize] = useState<{ width: number; height: number } | null>(null);
@@ -265,7 +272,7 @@ function GlassSurfaceV2({
     >
       {resolved === 'flat' ? null : (
         <>
-          <View pointerEvents="none" style={[StyleSheet.absoluteFill, radiusStyle, { overflow: 'hidden', backgroundColor: resolved === 'paint' ? theme.glassV2 : 'transparent' }]}>
+          <View pointerEvents="none" style={[StyleSheet.absoluteFill, radiusStyle, { overflow: 'hidden', backgroundColor: resolved === 'paint' ? paintBg : 'transparent' }]}>
             {resolved === 'lens' && background.image && size ? (
               <LensCanvas
                 image={background.image}

@@ -31,3 +31,6 @@ coverage/
 .ui-*.png
 moyeogo-screen.png
 __pycache__/
+
+# 글래스모피즘 조사 참고 이미지 (외부 저작물, 커밋 금지)
+docs/02_디자인/참고/조사_글래스모피즘/

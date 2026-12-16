@@ -31,7 +31,7 @@ def ratio(fg, bg):
 def worst(fg, bgs):
     return min(ratio(over(fg, b) if parse(fg)[3] < 1 else parse(fg), b) for b in bgs)
 
-BG_FILES = {k: pathlib.Path(__file__).parent / ("이미지v3" if k == "A" else "이미지v2") / f"bg-{k}.jpg" for k in "ABC"}  # A = 밤 글래스(261216)
+BG_FILES = {k: pathlib.Path(__file__).parent / "이미지v2" / f"bg-{k}.jpg" for k in "ABC"}
 HEAD_BAND = 0.22
 
 def _pixels(k):

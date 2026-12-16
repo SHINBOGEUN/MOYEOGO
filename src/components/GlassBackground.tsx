@@ -1,4 +1,4 @@
-// 테마 배경 한 장 (리퀴드 글래스 v2, 구성안 §3·§3a). POC GlassLab.tsx `drawLabBackground`를 옮김.
+// 테마 배경 한 장 (리퀴드 글래스 v2, 구성안 §3·§3a). POC(유리 실험실, 261216_10에서 삭제) `drawLabBackground`를 옮김.
 // Skia로 테마 이미지 + 무늬(등고선·선명한 원·점선 경로)를 SkImage 한 장으로 그려
 //  ① RN Image(Android 흐림 대상 BlurTargetView 안)와 ② 렌즈 셰이더가 같은 그림을 쓴다.
 // 테마 변경·화면 크기 변경(폴드 접힘↔펼침·회전) 때만 다시 그리고, 그 사이에는 이전 그림을 유지한다.

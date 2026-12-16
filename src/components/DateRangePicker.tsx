@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Keyboard, Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { GlassSurface } from './GlassSurface';
+import { GlassButton } from './GlassButton';
+import { GLASS_SHEET_RADIUS, GlassSurface, ModalGlassScope } from './GlassSurface';
 import { makeStyleHook } from '../theme/ThemeContext';
 import type { Theme } from '../theme/themes';
 
@@ -138,9 +139,10 @@ function CalendarRangeModal({
 
   return (
     <Modal visible={visible} transparent animationType="slide" onRequestClose={onCancel}>
+      <ModalGlassScope>
       <View style={styles.backdrop}>
         <Pressable style={StyleSheet.absoluteFill} onPress={onCancel} accessibilityLabel="닫기" />
-        <GlassSurface blur variant="strong" style={styles.calendarSheet}>
+        <GlassSurface surface="blur" blurTarget="content" kind="card" radius={GLASS_SHEET_RADIUS} style={styles.calendarSheet}>
           <View style={styles.calendarHeader}>
             <View>
               <Text style={styles.calendarTitle}>여행 날짜</Text>
@@ -210,20 +212,16 @@ function CalendarRangeModal({
             {draftStart ? formatDate(draftStart) : '시작일'}  -  {draftEnd ? formatDate(draftEnd) : '종료일'}
           </Text>
           <View style={styles.calendarActions}>
-            <Pressable onPress={onCancel} style={styles.cancelButton} accessibilityRole="button">
+            <GlassButton tone="secondary" onPress={onCancel} style={styles.cancelButton}>
               <Text style={styles.cancelButtonText}>취소</Text>
-            </Pressable>
-            <Pressable
-              onPress={confirm}
-              disabled={!draftStart || !draftEnd}
-              style={[styles.confirmButton, (!draftStart || !draftEnd) && styles.disabledConfirmButton]}
-              accessibilityRole="button"
-            >
+            </GlassButton>
+            <GlassButton tone="primary" onPress={confirm} disabled={!draftStart || !draftEnd} style={styles.confirmButton}>
               <Text style={[styles.confirmButtonText, (!draftStart || !draftEnd) && styles.disabledConfirmText]}>이 기간으로 선택</Text>
-            </Pressable>
+            </GlassButton>
           </View>
         </GlassSurface>
       </View>
+      </ModalGlassScope>
     </Modal>
   );
 }
@@ -239,8 +237,9 @@ const useDateRangeStyles = makeStyleHook((t: Theme) => StyleSheet.create({
   dateRangeValue: { color: t.link, fontSize: 12, fontWeight: '600', marginTop: 5 },
   dateRangeChevron: { color: t.muted, fontSize: 25, marginLeft: 8 },
   placeholder: { color: t.muted },
-  backdrop: { flex: 1, justifyContent: 'flex-end', backgroundColor: t.scrim },
-  calendarSheet: { maxHeight: '90%', borderRadius: 0, borderTopLeftRadius: t.radius.nav, borderTopRightRadius: t.radius.nav, paddingHorizontal: 20, paddingTop: 20, paddingBottom: 26 },
+  // 떠 있는 시트: 좌우 8 · 아래 8, 모서리 34 (GlassSurface radius)
+  backdrop: { flex: 1, justifyContent: 'flex-end', backgroundColor: t.scrim, paddingHorizontal: 8, paddingBottom: 8 },
+  calendarSheet: { maxHeight: '90%', paddingHorizontal: 20, paddingTop: 20, paddingBottom: 22 },
   calendarHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
   calendarTitle: { color: t.ink, fontSize: 19, fontWeight: '800' },
   calendarHint: { color: t.muted, fontSize: 12, marginTop: 4 },
@@ -264,10 +263,9 @@ const useDateRangeStyles = makeStyleHook((t: Theme) => StyleSheet.create({
   selectedDayText: { color: t.onPrimary, fontWeight: '800' },
   rangeSummary: { color: t.link, fontSize: 12, fontWeight: '700', textAlign: 'center', marginTop: 10 },
   calendarActions: { flexDirection: 'row', gap: 9, marginTop: 15 },
-  cancelButton: { minHeight: 48, flex: 1, borderRadius: 14, backgroundColor: t.secondaryBg, borderWidth: 1, borderColor: t.secondaryEdge, alignItems: 'center', justifyContent: 'center' },
+  cancelButton: { minHeight: 48, flex: 1 },
   cancelButtonText: { color: t.secondaryText, fontSize: 13, fontWeight: '700' },
-  confirmButton: { minHeight: 48, flex: 2, borderRadius: 5, backgroundColor: t.primary, alignItems: 'center', justifyContent: 'center' },
-  disabledConfirmButton: { backgroundColor: t.disabledBg },
+  confirmButton: { minHeight: 48, flex: 2 },
   disabledConfirmText: { color: t.disabledText },
   confirmButtonText: { color: t.onPrimary, fontSize: 13, fontWeight: '800' },
 }));

@@ -25,7 +25,8 @@ export function Toast({ message, onHide, style }: { message: string; onHide: () 
 
   return (
     <Animated.View pointerEvents="none" style={[styles.wrap, style, { opacity }]}>
-      <GlassSurface blur variant="strong" style={styles.surface} accessibilityLiveRegion="polite" accessibilityRole="alert">
+      {/* 콘텐츠 흐림(구성안 §3) + 광택. 렌즈 금지(움직이는 요소) */}
+      <GlassSurface surface="blur" blurTarget="content" kind="bar" radius={24} style={styles.surface} accessibilityLiveRegion="polite" accessibilityRole="alert">
         <Text style={[styles.text, { color: theme.ink }]} numberOfLines={1}>{message}</Text>
       </GlassSurface>
     </Animated.View>
@@ -34,6 +35,6 @@ export function Toast({ message, onHide, style }: { message: string; onHide: () 
 
 const styles = StyleSheet.create({
   wrap: { position: 'absolute', left: 0, right: 0, alignItems: 'center' },
-  surface: { height: 48, borderRadius: 24, paddingHorizontal: 22, alignItems: 'center', justifyContent: 'center' },
+  surface: { height: 48, paddingHorizontal: 22, alignItems: 'center', justifyContent: 'center' },
   text: { fontSize: 14, fontWeight: '700' },
 });

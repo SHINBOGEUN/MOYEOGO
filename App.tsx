@@ -1,5 +1,5 @@
 import { StatusBar } from 'expo-status-bar';
-import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type ComponentRef, type RefObject } from 'react';
+import { createContext, useCallback, useContext, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type ComponentRef, type RefObject } from 'react';
 import MapView, { PROVIDER_GOOGLE } from 'react-native-maps';
 import {
   ActivityIndicator,
@@ -48,7 +48,8 @@ import { TripFallbackCover } from './src/components/TripFallbackCover';
 import { Toast } from './src/components/Toast';
 import { BlurTargetContext, ContentBlurTargetContext, GlassSurface, type BlurTargetRef } from './src/components/GlassSurface';
 import { GlassBackgroundLayer, GlassBackgroundProvider } from './src/components/GlassBackground';
-import { GLASS_LENS_LOGIN } from './src/components/glassConfig';
+import { GlassButton, GlassToggle } from './src/components/GlassButton';
+import { GLASS_CARD_BLUR, GLASS_LENS_LOGIN } from './src/components/glassConfig';
 import { GlassPrefsProvider, useGlassPrefs } from './src/theme/GlassPrefs';
 import { BlurTargetView } from 'expo-blur';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -129,8 +130,6 @@ WebBrowser.maybeCompleteAuthSession();
 // 지도 탭·3D 지도 실험 화면은 개발할 때 켠다 (승인2: 지금은 비활성)
 const ENABLE_MAP_TAB = false;
 const ENABLE_MAP_POC = false;
-// 유리 실험실(리퀴드 글래스 POC): 개발 모드에서만 내 계정 맨 아래에 보인다. Skia·Reanimated는 열 때만 불러온다.
-const ENABLE_GLASS_LAB = __DEV__;
 
 // 떠 있는 하단 탭 알약 (구성안 §6): 좌우 14 · 아래 18 · 높이 64
 const BOTTOM_NAV_SIDE = 14;
@@ -145,6 +144,8 @@ const ADD_EXPENSE_NARROW_SIZE = 56;
 const ADD_EXPENSE_WIDE_GAP = 10;
 // 홈 대표 카드 렌즈 모서리
 const HOME_HERO_RADIUS = 30;
+const GLASS_CARD_RADIUS = 24;
+const GLASS_ROW_RADIUS = 22;
 // 떠 있는 헤더(2단계 화면): 위 8 · 원 44. 콘텐츠 위 여백 = 8 + 44 + 16 (구성안 108은 상태바 포함 시안 기준, 여기 몸통은 상태바 아래에서 시작)
 const FLOATING_HEADER_TOP = 8;
 const FLOATING_HEADER_SIZE = 44;
@@ -320,7 +321,6 @@ function AppContent() {
   const [storageState, setStorageState] = useState<'loading' | 'ready' | 'error'>('loading');
   const [storageError, setStorageError] = useState<string | null>(null);
   const [mapPocOpen, setMapPocOpen] = useState(false);
-  const [glassLabOpen, setGlassLabOpen] = useState(false);
   const [storageLoadAttempt, setStorageLoadAttempt] = useState(0);
   const [storageUserId, setStorageUserId] = useState<string | null>(null);
   const [legacyMigration, setLegacyMigration] = useState<{ groups: Group[]; job: LocalMigrationJob | null } | 'error' | null>(null);
@@ -564,6 +564,8 @@ function AppContent() {
   const contentScroll = useRef<ScrollViewInstance>(null);
   // 화면 스크롤 위치 (UI 스레드). 스크롤 따라가는 렌즈(홈 대표 카드·로그인 카드) 원점 갱신용, JS 리렌더 없음
   const contentScrollY = useSharedValue(0);
+  // 스크롤 창 자체가 움직이면(로그인 화면 위 진단 블록이 나중에 생김 등) 렌즈 판이 원점을 다시 잰다
+  const [contentScrollLayoutKey, setContentScrollLayoutKey] = useState(0);
   const handleContentScroll = useAnimatedScrollHandler((event) => {
     contentScrollY.value = event.contentOffset.y;
   });
@@ -2724,18 +2726,18 @@ function AppContent() {
   };
 
   const renderLegacyPreview = () => {
-    if (legacyMigration === 'error') return <View style={styles.accountCard}>
+    if (legacyMigration === 'error') return <GlassCard style={styles.accountCard}>
       <Text style={styles.accountRowDescription}>이 기기의 기존 기록 또는 이전 상태를 읽지 못했습니다.</Text>
       <SecondaryButton title="다시 읽기" compact onPress={retryLegacyMigrationLoad} />
-    </View>;
+    </GlassCard>;
     if (!legacyMigration?.groups.length) return null;
     const preview = previewLocalMigration(legacyMigration.groups);
-    return <View style={styles.accountCard}>
+    return <GlassCard style={styles.accountCard}>
       <Text style={styles.cardTitle}>이 휴대폰에 보관된 기록</Text>
       <Text style={styles.cardDescription}>모임 {preview.groups}개 · 여행 {preview.trips}건 · 지출 {preview.expenses}건 · 사진 {preview.photos}장</Text>
       <Text style={styles.cardDescription}>여행 종료 {preview.ended}건 · 정산 완료 {preview.settled}건</Text>
       {legacyMigration.groups.map((item) => <Text key={item.id} style={styles.helperText}>{item.name} · 여행 {item.trips.length}건</Text>)}
-    </View>;
+    </GlassCard>;
   };
 
   const renderLocalMigration = () => {
@@ -2762,7 +2764,7 @@ function AppContent() {
       <Text style={styles.screenTitle}>이 휴대폰 기록 이전</Text>
       <Text style={styles.screenDescription}>받을 계정은 {authUser?.email ?? ownerNickname}입니다. 옮긴 모임의 소유자는 이 계정이며, 기존 멤버는 초대를 수락한 뒤 계정이 연결됩니다.</Text>
       {renderLegacyPreview()}
-      {job ? <View style={styles.accountCard}>
+      {job ? <GlassCard style={styles.accountCard}>
         <Text style={styles.cardTitle}>선택한 이전 범위</Text>
         <Text style={styles.cardDescription}>
           {job.includePhotos ? `사진 ${localMigrationPhotos(job).length}장 · 위치 ${job.includeLocation ? '포함' : '제외'}` : '사진은 이 휴대폰에 보관'}
@@ -2773,10 +2775,10 @@ function AppContent() {
         {job.groups.map((item) => <Text key={item.id} style={styles.helperText}>
           {item.name} · 소유자 {item.members.find(({ id }) => id === item.ownerMemberId)?.name}
         </Text>)}
-      </View> : <>
+      </GlassCard> : <>
         {originals.map((item) => {
           const choice = migrationChoices.get(item.id);
-          return <View key={item.id} style={styles.accountCard}>
+          return <GlassCard longList key={item.id} style={styles.accountCard}>
             <Text style={styles.cardTitle}>{item.name}</Text>
             <Text style={styles.fieldLabel}>소유자로 연결할 본인 항목</Text>
             {item.members.map((member, index) => {
@@ -2792,9 +2794,9 @@ function AppContent() {
             </Pressable>
             {choice && 'newName' in choice ? <Field label="추가할 본인 이름" placeholder="이름 입력" editable={!migrationBusy}
               value={choice.newName} onChangeText={(newName) => chosen(item.id, { newName })} /> : null}
-          </View>;
+          </GlassCard>;
         })}
-        {photoCount > 0 ? <View style={styles.accountCard}>
+        {photoCount > 0 ? <GlassCard style={styles.accountCard}>
           <Pressable disabled={migrationBusy} accessibilityRole="checkbox" accessibilityState={{ checked: migrationPhotos }}
             onPress={() => { setMigrationPhotos(!migrationPhotos); setMigrationLocation(false); }} style={styles.accountToggleRow}>
             <Text style={styles.accountRowTitle}>{migrationPhotos ? '☑' : '☐'} 사진 {photoCount}장을 비공개 서버에 저장</Text>
@@ -2806,7 +2808,7 @@ function AppContent() {
             </Pressable>
             <Text style={styles.helperText}>위치를 제외하면 JPEG·PNG·WebP 복사본에서 위치 메타데이터를 제거합니다. HEIC·HEIF 원본을 올리려면 위치 포함을 선택해야 합니다.</Text>
           </> : null}
-        </View> : null}
+        </GlassCard> : null}
       </>}
       <Text style={styles.helperText}>이전 중이나 완료 후에도 기존 기록과 원본 사진은 이 휴대폰에 보관됩니다.</Text>
       {migrationError ? <Text style={styles.formError} accessibilityLiveRegion="polite">{migrationError}</Text> : null}
@@ -2818,7 +2820,7 @@ function AppContent() {
 
   const renderAccountPanel = () => (
     <>
-      <View style={styles.accountProfileCard}>
+      <GlassCard style={styles.accountProfileCard}>
         <Pressable style={styles.accountAvatar} onPress={() => { void chooseProfilePhoto(); }} disabled={profilePhotoBusy} accessibilityRole="button" accessibilityLabel={profilePhotoUri ? '프로필 사진 변경' : '프로필 사진 추가'}>
           {profilePhotoUri ? <Image source={{ uri: profilePhotoUri }} style={styles.accountAvatarImage} /> : <Text style={styles.accountAvatarText}>{socialProfile?.nickname?.slice(0, 1) ?? '모'}</Text>}
           <View style={styles.accountAvatarEditBadge}><Text style={styles.accountAvatarEditText}>{profilePhotoBusy ? '…' : '+'}</Text></View>
@@ -2834,18 +2836,18 @@ function AppContent() {
           </View>
           <Text style={styles.accountPhotoHint}>사진은 이 기기에 저장돼요.</Text>
         </View>
-      </View>
+      </GlassCard>
 
       <Text style={styles.accountSectionHeading}>프로필</Text>
-      <View style={styles.accountSettingsCard}>
+      <GlassCard style={styles.accountSettingsCard}>
         <Text style={styles.fieldLabel}>닉네임</Text>
         <Field label="변경할 닉네임" value={nicknameDraft} onChangeText={updateNicknameDraft} placeholder="닉네임" />
         {nicknameMessage ? <Text style={nicknameCheckState === 'available' ? styles.formSuccess : nicknameCheckState === 'checking' ? styles.nicknameCheckPending : styles.nicknameCheckError}>{nicknameMessage}</Text> : null}
         <PrimaryButton title={profileBusy ? '저장 중…' : '저장'} onPress={() => { void submitProfile(); }} compact accountCompact />
-      </View>
+      </GlassCard>
 
       <Text style={styles.accountSectionHeading}>친구 연결</Text>
-      <View style={styles.accountSettingsCard}>
+      <GlassCard style={styles.accountSettingsCard}>
         <Text style={styles.accountRowTitle}>내 ID</Text>
         <Text style={styles.accountRowDescription}>친구가 이 ID로 나를 찾아 친구 요청을 보낼 수 있어요.</Text>
         <View style={styles.friendCodeShareRow}>
@@ -2857,10 +2859,10 @@ function AppContent() {
           <View><Text style={styles.accountRowTitle}>친구 관리</Text><Text style={styles.accountRowDescription}>친구 찾기와 요청 확인</Text></View>
           <Text style={styles.accountChevron}>›</Text>
         </Pressable>
-      </View>
+      </GlassCard>
 
       <Text style={styles.accountSectionHeading}>앱 설정</Text>
-      <View style={styles.accountSettingsCard}>
+      <GlassCard style={styles.accountSettingsCard}>
         <Pressable
           style={styles.accountToggleRow}
           onPress={() => { void toggleNotifications(); }}
@@ -2869,10 +2871,10 @@ function AppContent() {
           accessibilityState={{ checked: notificationsEnabled }}
         >
           <View style={styles.accountToggleCopy}><Text style={styles.accountRowTitle}>알림 받기</Text><Text style={styles.accountRowDescription}>친구, 모임, 정산 기기 알림 설정</Text></View>
-          <View style={[styles.settingToggle, notificationsEnabled && styles.settingToggleOn]}><View style={[styles.settingToggleKnob, notificationsEnabled && styles.settingToggleKnobOn]} /></View>
+          <GlassToggle checked={notificationsEnabled} />
         </Pressable>
         {pushMessage ? <Text style={styles.accountFootnote} accessibilityLiveRegion="polite">{pushMessage}</Text> : null}
-      </View>
+      </GlassCard>
 
       <Text style={styles.accountSectionHeading}>화면 테마</Text>
       <ThemePickerCard />
@@ -2881,31 +2883,19 @@ function AppContent() {
       {legacyMigration === 'error' || legacyMigration?.groups.length ? (
         <SecondaryButton title="이 휴대폰 기록 이전" onPress={openLocalMigration} />
       ) : null}
-      <Pressable style={styles.logoutButton} onPress={() => { void signOut(); }} disabled={authBusy} accessibilityRole="button">
+      <GlassButton tone="secondary" style={styles.logoutButton} onPress={() => { void signOut(); }} disabled={authBusy} showDisabled={false}>
         <Text style={styles.logoutButtonText}>{authBusy ? '로그아웃 중…' : '로그아웃'}</Text>
-      </Pressable>
+      </GlassButton>
       <Text style={styles.accountFootnote}>여행 기록은 현재 이 기기에 저장돼요.</Text>
-      {ENABLE_GLASS_LAB ? (
-        <>
-          <Text style={styles.accountSectionHeading}>개발</Text>
-          <SecondaryButton title="유리 실험실" onPress={() => setGlassLabOpen(true)} />
-        </>
-      ) : null}
-      {ENABLE_GLASS_LAB && glassLabOpen ? renderGlassLab() : null}
     </>
   );
-
-  const renderGlassLab = () => {
-    const { GlassLab } = require('./src/components/GlassLab') as typeof import('./src/components/GlassLab');
-    return <GlassLab initialThemeId={theme.id} onClose={() => setGlassLabOpen(false)} />;
-  };
 
   const renderNotificationsPanel = () => (
     <>
       <Text style={styles.screenTitle}>알림</Text>
       <SectionTitle title="모임 알림" trailing={groupNotifications.length ? `${groupNotifications.length}개` : undefined} onRefresh={() => { void refreshGroupNotifications(); }} />
       {groupNotificationState === 'loading' ? <ActivityIndicator color={theme.primary} style={{ marginVertical: 12 }} /> : null}
-      {groupNotificationState === 'error' ? <View style={styles.accountCard}><Text style={styles.accountRowDescription}>모임 알림을 불러오지 못했어요.</Text><SecondaryButton title="다시 시도" compact onPress={() => { void refreshGroupNotifications(); }} /></View> : null}
+      {groupNotificationState === 'error' ? <GlassCard style={styles.accountCard}><Text style={styles.accountRowDescription}>모임 알림을 불러오지 못했어요.</Text><SecondaryButton title="다시 시도" compact onPress={() => { void refreshGroupNotifications(); }} /></GlassCard> : null}
       {groupNotificationState === 'ready' && groupNotifications.length === 0 ? <Text style={styles.groupInvitationEmpty}>새 모임 알림이 없어요.</Text> : null}
       {groupNotificationState === 'ready' && groupNotifications.map((notification) => {
         const isInvitation = notification.type === 'group_invitation';
@@ -2935,7 +2925,7 @@ function AppContent() {
               ? notification.groupName + ' 모임 초대를 ' + notification.memberName + '님이 수락했어요.'
               : notification.groupName + '에서 ' + notification.memberName + '님이 탈퇴했어요.';
         const isRead = Boolean(notification.readAt);
-        return <View key={notification.id} style={styles.notificationCard}>
+        return <GlassCard row key={notification.id} style={styles.notificationCard}>
           <Pressable onPress={() => { void openGroupNotification(notification); }} style={styles.notificationEntry} accessibilityRole="button" accessibilityLabel={title + ': ' + body + (isRead ? ', 읽음' : ', 읽지 않음')}>
             <View style={styles.notificationCopy}>
               <View style={styles.notificationTitleRow}>{!isRead ? <View style={styles.notificationUnreadDot} /> : null}<Text style={[styles.notificationTitle, isRead && styles.notificationTitleRead]}>{title}</Text>{!isRead ? <Text style={styles.notificationStatus}>읽지 않음</Text> : null}</View>
@@ -2945,23 +2935,23 @@ function AppContent() {
             {isInvitation ? <Text style={styles.groupInvitationAcceptText}>초대 확인</Text> : isSettlementRequested ? <Text style={styles.groupInvitationAcceptText}>정산 확인</Text> : isTripStartPrompt ? <Text style={styles.groupInvitationAcceptText}>여행 시작</Text> : <Text style={styles.accountChevron}>›</Text>}
           </Pressable>
           {isTripStartPrompt ? <View style={styles.notificationActions}><PrimaryButton title="여행 시작" compact disabled={tripStartBusy} onPress={() => { void markGroupNotificationAsRead(notification.id); confirmStartTrip(notification.groupDbId, notification.groupId, notification.tripId); }} /></View> : null}
-        </View>;
+        </GlassCard>;
       })}
       {notificationState === 'loading' ? <ActivityIndicator color={theme.primary} style={{ marginTop: 30 }} /> : null}
-      {notificationState === 'error' ? <View style={styles.accountCard}>
+      {notificationState === 'error' ? <GlassCard style={styles.accountCard}>
         <Text style={styles.accountRowDescription}>{notificationMessage}</Text>
         <SecondaryButton title="다시 시도" compact onPress={() => { void refreshFriendNotifications(); }} />
-      </View> : null}
-      {notificationState === 'ready' && friendNotifications.length === 0 ? <View style={styles.accountCard}>
+      </GlassCard> : null}
+      {notificationState === 'ready' && friendNotifications.length === 0 ? <GlassCard style={styles.accountCard}>
         <Text style={styles.friendEmptyTitle}>아직 알림이 없어요</Text>
         <Text style={styles.accountRowDescription}>친구 요청이 오거나 수락되면 여기에 표시돼요.</Text>
-      </View> : null}
+      </GlassCard> : null}
       {notificationState === 'ready' && friendNotifications.map((notification) => {
         const pendingRequest = notification.kind === 'friend_request'
           ? socialData?.requests.find((request) => request.id === notification.source_request_id && request.direction === 'incoming')
           : null;
         const isFriend = (socialData?.friends ?? []).some((friend) => friend.user_id === notification.actor_user_id);
-        return <View key={notification.id} style={styles.notificationCard}>
+        return <GlassCard row key={notification.id} style={styles.notificationCard}>
           <Pressable onPress={() => openFriendNotification(notification)} style={styles.notificationEntry} accessibilityRole="button" accessibilityLabel={`${notification.actor_nickname}님의 ${notification.kind === 'friend_request' ? '친구 요청' : '친구 수락'} 알림${notification.read_at ? '' : ', 읽지 않음'}`}>
             <View style={styles.notificationCopy}>
               <View style={styles.notificationTitleRow}>
@@ -2979,7 +2969,7 @@ function AppContent() {
             <SecondaryButton title="수락" compact disabled={friendBusy} onPress={() => { void handleFriendRequest(pendingRequest.id, true, notification.id); }} />
             <Pressable onPress={() => { void handleFriendRequest(pendingRequest.id, false, notification.id); }} disabled={friendBusy} style={styles.rejectAction} accessibilityRole="button"><Text style={styles.rejectActionText}>거절</Text></Pressable>
           </View> : notification.kind === 'friend_request' ? <Text style={styles.notificationStatus}>{isFriend ? '이미 친구가 되었어요.' : '요청을 처리했거나 취소했어요.'}</Text> : null}
-        </View>;
+        </GlassCard>;
       })}
       {notificationState === 'ready' && notificationMessage ? <Text style={styles.friendFeedback} accessibilityLiveRegion="polite">{notificationMessage}</Text> : null}
     </>
@@ -3002,7 +2992,7 @@ function AppContent() {
         <Text style={styles.friendMyIdText}>내 ID  {socialProfile?.friend_code ?? '불러오는 중…'}</Text>
         <Text style={styles.friendMyIdShare}>공유 ›</Text>
       </Pressable>
-      {friendSearchVisible ? <View style={styles.accountCard}>
+      {friendSearchVisible ? <GlassCard style={styles.accountCard}>
         <Field label="친구 ID로 찾기" value={friendCodeDraft} onChangeText={(value) => { setFriendCodeDraft(value); setFriendSearchResult(null); setFriendMessage(''); }} placeholder="예: MG-A1B2C3D4" autoCapitalize="characters" inputRef={friendCodeInput} returnKeyType="search" onSubmitEditing={() => { void findFriend(); }} />
         <PrimaryButton title={friendBusy ? '확인 중…' : '친구 찾기'} onPress={() => { void findFriend(); }} compact />
         {friendSearchResult ? (
@@ -3013,7 +3003,7 @@ function AppContent() {
                 : <SecondaryButton title="요청 보내기" compact disabled={friendBusy} onPress={() => { void requestFriend(friendSearchResult.friend_code); }} />}
           </View>
         ) : null}
-      </View> : null}
+      </GlassCard> : null}
       {friendMessage ? <Text style={styles.friendFeedback} accessibilityLiveRegion="polite">{friendMessage}</Text> : null}
       <View style={styles.friendTabs}>
         {([
@@ -3022,15 +3012,15 @@ function AppContent() {
           ['sent', `보낸 요청 ${outgoing.length}`],
         ] as const).map(([section, label]) => <Pressable key={section} onPress={() => setFriendSection(section)} style={[styles.friendTab, friendSection === section && styles.friendTabSelected]} accessibilityRole="tab" accessibilityState={{ selected: friendSection === section }}><Text style={[styles.friendTabText, friendSection === section && styles.friendTabTextSelected]}>{label}</Text></Pressable>)}
       </View>
-      {friendSection === 'friends' ? <View style={styles.accountCard}>
+      {friendSection === 'friends' ? <GlassCard style={styles.accountCard}>
         {friends.length === 0 ? <>
           <Text style={styles.friendEmptyTitle}>아직 연결된 친구가 없어요</Text>
           <Text style={styles.helperText}>친구 ID로 찾아 요청을 보내거나 내 ID를 공유해 보세요.</Text>
           <SecondaryButton title="내 ID 공유" compact onPress={shareMyFriendId} />
         </> : null}
         {friends.map((friend) => <View key={friend.user_id} style={styles.friendResultCard}><View style={styles.cardMain}><Text style={styles.friendName}>{friend.nickname}</Text><Text style={styles.helperText}>{friend.friend_code}</Text></View><Pressable onPress={() => handleRemoveFriend(friend)} disabled={friendBusy} style={styles.rejectAction} accessibilityRole="button" accessibilityLabel={`${friend.nickname} 친구 삭제`}><Text style={styles.rejectActionText}>삭제</Text></Pressable></View>)}
-      </View> : null}
-      {friendSection === 'received' ? <View style={styles.accountCard}>
+      </GlassCard> : null}
+      {friendSection === 'received' ? <GlassCard style={styles.accountCard}>
         {incoming.length === 0 ? <Text style={styles.helperText}>새로 받은 친구 요청이 없어요.</Text> : null}
         {incoming.map((request) => (
           <View key={request.id} style={styles.friendResultCard}>
@@ -3039,11 +3029,11 @@ function AppContent() {
             <Pressable onPress={() => { void handleFriendRequest(request.id, false); }} disabled={friendBusy} style={styles.rejectAction}><Text style={styles.rejectActionText}>거절</Text></Pressable>
           </View>
         ))}
-      </View> : null}
-      {friendSection === 'sent' ? <View style={styles.accountCard}>
+      </GlassCard> : null}
+      {friendSection === 'sent' ? <GlassCard style={styles.accountCard}>
         {outgoing.length === 0 ? <Text style={styles.helperText}>기다리는 친구 요청이 없어요.</Text> : null}
         {outgoing.map((request) => <View key={request.id} style={styles.friendResultCard}><View style={styles.cardMain}><Text style={styles.friendName}>{request.nickname}</Text><Text style={styles.helperText}>{request.friend_code} · 수락 대기 중</Text></View><Pressable onPress={() => { void handleCancelFriendRequest(request.id); }} disabled={friendBusy} style={styles.rejectAction} accessibilityRole="button"><Text style={styles.rejectActionText}>요청 취소</Text></Pressable></View>)}
-      </View> : null}
+      </GlassCard> : null}
     </>;
   };
 
@@ -3272,11 +3262,11 @@ function AppContent() {
           <Text style={styles.storageWarningText}>Supabase 프로젝트 설정이 필요해요. 프로젝트 URL과 publishable key를 로컬 .env에 설정한 뒤 앱을 다시 실행해 주세요.</Text>
         </View>
       ) : authUser ? (
-        <View style={styles.accountCard}>
+        <GlassCard paint style={styles.accountCard}>
           <Text style={styles.fieldLabel}>로그인된 계정</Text>
           <Text style={styles.accountEmail}>{authUser.email ?? '이메일 정보 없음'}</Text>
           <PrimaryButton title={authBusy ? '로그아웃 중…' : '로그아웃'} onPress={() => { void signOut(); }} disabled={authBusy} />
-        </View>
+        </GlassCard>
       ) : passwordResetStep ? renderPasswordReset(passwordResetStep) : (
         authVerificationPending ? (
           <>
@@ -4936,9 +4926,11 @@ function AppContent() {
             ) : null}
           </View>
         ) : null}
+        <ScrollLayoutKeyContext.Provider value={contentScrollLayoutKey}>
         <Animated.ScrollView
           ref={attachContentScroll}
           contentContainerStyle={styles.authGateContent}
+          onLayout={() => setContentScrollLayoutKey((current) => current + 1)}
           onScroll={handleContentScroll}
           scrollEventThrottle={16}
           keyboardShouldPersistTaps="handled"
@@ -4956,6 +4948,7 @@ function AppContent() {
           {invitationLink?.kind === 'valid' ? <Text style={styles.cardDescription}>로그인하면 받은 모임 초대를 확인할 수 있어요.</Text> : null}
           {legacyMigration === null ? <ActivityIndicator color={theme.primary} /> : renderAuthPanel()}
         </Animated.ScrollView>
+        </ScrollLayoutKeyContext.Provider>
       </SafeAreaView>
     );
   }
@@ -4991,9 +4984,7 @@ function AppContent() {
         <View style={styles.storageGate}>
           <Text style={styles.storageGateTitle}>여행 기록을 열지 못했어요</Text>
           <Text style={styles.storageGateDescription}>{storageError}</Text>
-          <Pressable onPress={retryStorageLoad} style={styles.primaryButton} accessibilityRole="button">
-            <Text style={styles.primaryButtonText}>다시 시도</Text>
-          </Pressable>
+          <PrimaryButton title="다시 시도" onPress={retryStorageLoad} />
         </View>
       </SafeAreaView>
     );
@@ -5155,15 +5146,17 @@ function AppContent() {
               </Pressable>
             </View>
             {tripRecords.length > 0 ? (
-              tripRecords.slice(0, 5).map(({ group: recordGroup, trip: recordTrip }, index) => (
-                <JournalTripRow
-                  key={`${recordGroup.id}-${recordTrip.id}`}
-                  group={recordGroup}
-                  trip={recordTrip}
-                  fallbackOption={getTripFallbackCoverOption(tripsForCoverOrder, index) ?? 2}
-                  onPress={() => openTrip(recordGroup.id, recordTrip.id)}
-                />
-              ))
+              <GlassCard style={styles.listCard}>
+                {tripRecords.slice(0, 5).map(({ group: recordGroup, trip: recordTrip }, index) => (
+                  <JournalTripRow
+                    key={`${recordGroup.id}-${recordTrip.id}`}
+                    group={recordGroup}
+                    trip={recordTrip}
+                    fallbackOption={getTripFallbackCoverOption(tripsForCoverOrder, index) ?? 2}
+                    onPress={() => openTrip(recordGroup.id, recordTrip.id)}
+                  />
+                ))}
+              </GlassCard>
             ) : (
               <EmptyCard
                 title={groups.length === 0 ? '첫 여행 기록을 만들어 볼까요?' : '아직 여행 기록이 없어요'}
@@ -5187,7 +5180,7 @@ function AppContent() {
               <Text style={styles.cardDescription}>초대함을 불러오지 못했어요.</Text>
             </View> : null}
             {groupInvitationState === 'ready' && groupInvitations.length === 0 ? <Text style={styles.groupInvitationEmpty}>새로운 초대가 여기에 표시돼요.</Text> : null}
-            {groupInvitationState === 'ready' && groupInvitations.map((invitation) => (
+            {groupInvitationState === 'ready' && groupInvitations.length > 0 ? <GlassCard style={styles.listCard}>{groupInvitations.map((invitation) => (
               <View key={invitation.invitationId} style={styles.groupInvitationCard} accessibilityLabel={invitation.groupName + " 모임 초대, " + invitation.memberName + " 이름으로 초대됨, 대기 중"}>
                 <View style={styles.cardMain}>
                   <Text style={styles.cardTitle}>{invitation.groupName}</Text>
@@ -5206,7 +5199,7 @@ function AppContent() {
                     : <Text style={styles.groupInvitationAcceptText}>수락</Text>}
                 </Pressable>
               </View>
-            ))}
+            ))}</GlassCard> : null}
             <Text style={styles.pageTitle}>내 모임</Text>
             <Text style={styles.pageDescription}>친구 모임을 나누어 여행과 지출을 관리해요.</Text>
             <PrimaryButton title="새 모임 만들기" onPress={startCreateGroup} />
@@ -5215,7 +5208,7 @@ function AppContent() {
             {authUser && remoteGroupSnapshotState === 'error' ? <View style={styles.groupInvitationCard}><Text style={styles.cardDescription}>모임 멤버 정보를 불러오지 못했어요. 인원수를 확인할 수 없습니다.</Text><SecondaryButton title="다시 시도" compact onPress={() => { if (authUser?.id) void refreshRemoteGroupData(authUser.id); }} /></View> : null}
             {groups.length === 0 ? (
               <EmptyCard icon="groups" title="아직 만든 모임이 없어요" description="친구 이름을 추가해 첫 모임을 만들어 보세요." />
-            ) : groups.map((item) => (
+            ) : <GlassCard style={styles.listCard}>{groups.map((item) => (
               <Pressable key={item.id} style={styles.groupCard} onPress={() => openGroup(item.id)} accessibilityRole="button">
                 <View style={styles.groupIcon}><Text style={styles.groupIconText}>{item.name.slice(0, 1)}</Text></View>
                 <View style={styles.cardMain}>
@@ -5224,7 +5217,7 @@ function AppContent() {
                 </View>
                 <Text style={styles.chevron}>›</Text>
               </Pressable>
-            ))}
+            ))}</GlassCard>}
           </>
         )}
 
@@ -5237,24 +5230,26 @@ function AppContent() {
               <DashboardStat label="여행" value={`${tripRecords.length}`} unit="개" />
               <DashboardStat label="누적 지출" value={money(allExpenseTotal)} compact />
             </View>
-            <Pressable style={styles.tripSettlementShortcut} onPress={() => setScreen('settlements')} accessibilityRole="button" accessibilityLabel={`정산 기록 ${settlementRecords.length}개 보기`}>
+            <Pressable style={styles.tripSettlementShortcutPress} onPress={() => setScreen('settlements')} accessibilityRole="button" accessibilityLabel={`정산 기록 ${settlementRecords.length}개 보기`}>
+              <GlassCard row style={styles.tripSettlementShortcut}>
               <View style={styles.cardMain}>
                 <Text style={styles.tripSettlementShortcutTitle}>정산 기록</Text>
                 <Text style={styles.tripSettlementShortcutDescription}>지출이 있는 여행 {settlementRecords.length}개 · 진행 중과 완료된 정산 보기</Text>
               </View>
               <Text style={styles.chevron}>›</Text>
+              </GlassCard>
             </Pressable>
             <SectionTitle title="전체 여행" trailing={`${tripRecords.length}개`} />
             {tripRecords.length === 0 ? (
               <EmptyCard title="아직 여행 기록이 없어요" description={groups.length === 0 ? '모임을 먼저 만들고 첫 여행을 준비해 보세요.' : '모임을 열어 여행을 만들면 여기에 모두 모여요.'} />
-            ) : tripRecords.map(({ group: recordGroup, trip: recordTrip }) => (
+            ) : <GlassCard longList style={styles.listCard}>{tripRecords.map(({ group: recordGroup, trip: recordTrip }) => (
               <TripRecordCard
                 key={`${recordGroup.id}-${recordTrip.id}`}
                 group={recordGroup}
                 trip={recordTrip}
                 onPress={() => openTrip(recordGroup.id, recordTrip.id)}
               />
-            ))}
+            ))}</GlassCard>}
           </>
         )}
 
@@ -5306,9 +5301,7 @@ function AppContent() {
                   onClose={() => setMapPocOpen(false)}
                 />
               ) : (
-                <Pressable style={styles.secondaryButton} onPress={() => setMapPocOpen(true)} accessibilityRole="button">
-                  <Text style={styles.secondaryButtonText}>PoC: 지도 추억 표현 비교</Text>
-                </Pressable>
+                <SecondaryButton title="PoC: 지도 추억 표현 비교" onPress={() => setMapPocOpen(true)} />
               )
             ) : null}
             <SectionTitle title="지도에 표시된 사진" trailing={`${geotaggedPhotos.length}장`} />
@@ -5341,7 +5334,7 @@ function AppContent() {
             <SectionTitle title="정산 기록" trailing={`${settlementRecords.length}개`} />
             {settlementRecords.length === 0 ? (
               <EmptyCard title="정산할 여행이 아직 없어요" description="여행에서 지출을 기록하면 멤버별 정산을 확인할 수 있어요." />
-            ) : settlementRecords.map(({ group: recordGroup, trip: recordTrip }) => {
+            ) : <GlassCard longList style={styles.listCard}>{settlementRecords.map(({ group: recordGroup, trip: recordTrip }) => {
               const total = recordTrip.expenses.reduce((sum, expense) => sum + expense.amount, 0);
               return (
                 <Pressable
@@ -5364,7 +5357,7 @@ function AppContent() {
                   </View>
                 </Pressable>
               );
-            })}
+            })}</GlassCard>}
           </>
         )}
 
@@ -5528,7 +5521,7 @@ function AppContent() {
             <SectionTitle title="여행" trailing={`${group.trips.length}개`} />
             {group.trips.length === 0 ? (
               <EmptyCard title="아직 여행이 없어요" description="날짜와 총무를 정해 첫 여행을 만들어 보세요." />
-            ) : group.trips.map((item) => (
+            ) : <GlassCard style={styles.listCard}>{group.trips.map((item) => (
               <Pressable key={item.id} style={styles.tripCard} onPress={() => {
                 setSelectedTripId(item.id);
                 setScreen('trip');
@@ -5547,7 +5540,7 @@ function AppContent() {
                   지출 {money(item.expenses.reduce((sum, expense) => sum + expense.amount, 0))}
                 </Text>
               </Pressable>
-            ))}
+            ))}</GlassCard>}
           </>
         )}
 
@@ -5731,7 +5724,7 @@ function AppContent() {
 
         {screen === 'trip' && group && trip && (
           <>
-            <View style={styles.tripSummaryCard}>
+            <GlassCard style={styles.tripSummaryCard}>
               <View style={styles.tripHeadingRow}>
                 <View style={styles.tripHeadingText}>
                   <Text style={styles.tripSummaryTitle}>{trip.name}</Text>
@@ -5762,7 +5755,7 @@ function AppContent() {
                   <Text style={styles.tripSummaryStatValue}>{money(group.members.length ? Math.round(tripTotal / group.members.length) : 0)}</Text>
                 </View>
               </View>
-            </View>
+            </GlassCard>
             {getTripPhase(trip) === 'planned' ? (
               authUser && isAccountMember && tripStartPrompt ? <PrimaryButton title={tripStartBusy ? '여행 시작 중' : '여행 시작 확인'} onPress={() => confirmStartTrip(tripStartPrompt.groupDbId, group.id, trip.id)} disabled={tripStartBusy || remoteGroupSnapshotState !== 'ready'} /> : null
             ) : getTripPhase(trip) === 'ended' ? (
@@ -5797,7 +5790,7 @@ function AppContent() {
                   <View style={styles.groupActivityStatus}><Text style={styles.cardDescription}>활동 내역을 불러오지 못했어요. 잠시 후 다시 시도해 주세요.</Text><SecondaryButton title="다시 시도" compact onPress={() => setGroupActivityReload((value) => value + 1)} /></View>
                 ) : groupActivityUi.events.length === 0 ? (
                   <Text style={styles.groupActivityEmpty}>아직 표시할 활동 내역이 없어요.</Text>
-                ) : <>
+                ) : <GlassCard longList style={styles.listCard}>
                   {groupActivityUi.events.map((event) => {
                     const eventDate = new Date(event.occurredAt);
                     const occurredLabel = Number.isNaN(eventDate.getTime()) ? '' : eventDate.toLocaleString('ko-KR', { year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' });
@@ -5819,7 +5812,7 @@ function AppContent() {
                   {groupActivityUi.nextCursor ? <Pressable style={styles.groupActivityMore} onPress={() => { void loadMoreGroupActivity(); }} disabled={groupActivityUi.loadingMore} accessibilityRole="button" accessibilityLabel={groupActivityUi.moreError ? '이전 활동 내역 다시 시도' : '활동 내역 더 보기'}>
                     {groupActivityUi.loadingMore ? <ActivityIndicator color={theme.primary} /> : <Text style={styles.groupActivityMoreText}>{groupActivityUi.moreError ? '다시 시도' : '더 보기'}</Text>}
                   </Pressable> : null}
-                </>}
+                </GlassCard>}
               </>
             ) : null}
             {authUser && isAccountMember && remoteGroupDbIds[group.id] ? (
@@ -5853,7 +5846,7 @@ function AppContent() {
             <SectionTitle title="지출 내역" trailing={`${trip.expenses.length}건`} />
             {trip.expenses.length === 0 ? (
               <EmptyCard title="첫 지출을 기록해 보세요" description="지출마다 비용을 나눌 멤버를 다르게 선택할 수 있어요." />
-            ) : trip.expenses.map((expense) => {
+            ) : <GlassCard longList style={styles.listCard}>{trip.expenses.map((expense) => {
               const payer = group.members.find((member) => member.id === expense.payerId);
               const participants = group.members.filter((member) => expense.participantIds.includes(member.id));
               return (
@@ -5880,7 +5873,7 @@ function AppContent() {
                   </View>
                 </View>
               );
-            })}
+            })}</GlassCard>}
             {remoteGroupSnapshotState === 'ready' && isGroupOwner && isAccountMember && remoteGroupDbIds[group.id] && supabase ? (
               <View style={styles.dangerZone}>
                 <SecondaryButton
@@ -6108,7 +6101,7 @@ function AppContent() {
                       ? '지출을 수정하려면 정산을 다시 열어 주세요.'
                       : '송금 횟수를 줄인 결과예요. 모든 송금이 끝나면 정산 완료로 표시할 수 있어요.'}
                   </Text>
-                  <View style={[styles.settlementStatusCard, trip.settledAt && styles.settlementStatusCardDone]}>
+                  <GlassCard style={[styles.settlementStatusCard, trip.settledAt && styles.settlementStatusCardDone]}>
                     {trip.settledAt ? (
                       <View style={styles.settlementStatusCopy}>
                         <View style={[styles.settlementStatusBadge, styles.completedBadge]}>
@@ -6125,19 +6118,17 @@ function AppContent() {
                       </View>
                     )}
                     {!settlementRequestLoading && !settlementRequestLoadFailed && !settlementRequestBusy
-                      && (!isSharedExpenseGroup || canSyncSelectedTrip()) && (!settlementRequest || trip.settledAt) ? <Pressable
+                      && (!isSharedExpenseGroup || canSyncSelectedTrip()) && (!settlementRequest || trip.settledAt) ? <GlassButton
+                      tone={trip.settledAt ? 'secondary' : 'success'}
                       onPress={() => updateSettlementStatus(!trip.settledAt)}
-                      style={({ pressed }) => trip.settledAt
-                        ? [styles.secondaryButton, styles.settlementReopenButton, pressed && styles.secondaryButtonPressed]
-                        : [styles.settlementStatusAction, pressed && styles.settlementStatusActionPressed]}
-                      accessibilityRole="button"
+                      style={trip.settledAt ? [styles.secondaryButton, styles.settlementReopenButton] : styles.settlementStatusAction}
                       accessibilityLabel={trip.settledAt ? '정산 다시 열기' : '정산 완료 처리'}
                     >
                       <Text style={trip.settledAt ? styles.secondaryButtonText : styles.settlementStatusActionText}>
                         {trip.settledAt ? '정산 다시 열기' : '정산 완료 처리'}
                       </Text>
-                    </Pressable> : null}
-                  </View>
+                    </GlassButton> : null}
+                  </GlassCard>
                 </>
               );
             })()}
@@ -6468,18 +6459,19 @@ function PrimaryButton({ title, onPress, compact = false, accountCompact = false
   const busy = title.endsWith('…');
   const showDisabled = disabled && !busy;
   return (
-    <Pressable
+    <GlassButton
+      tone="primary"
       onPress={onPress}
       disabled={disabled}
-      style={({ pressed }) => [styles.primaryButton, compact && styles.compactButton, accountCompact && styles.accountCompactButton, pressed && styles.primaryButtonPressed, showDisabled && styles.disabledButton]}
-      accessibilityRole="button"
+      showDisabled={showDisabled}
+      style={[styles.primaryButton, compact && styles.compactButton, accountCompact && styles.accountCompactButton]}
       accessibilityState={{ disabled, busy }}
     >
       <View style={styles.buttonContent}>
         {busy ? <ActivityIndicator size="small" color={theme.onPrimary} /> : null}
         <Text style={[styles.primaryButtonText, showDisabled && styles.disabledButtonText]}>{title}</Text>
       </View>
-    </Pressable>
+    </GlassButton>
   );
 }
 
@@ -6501,18 +6493,17 @@ function SecondaryButton({
 }) {
   const styles = useAppStyles();
   return (
-    <Pressable
+    <GlassButton
+      tone="secondary"
       onPress={onPress}
       disabled={disabled}
-      style={({ pressed }) => [styles.secondaryButton, compact && styles.compactButton, accountCompact && styles.accountCompactButton, pressed && styles.secondaryButtonPressed, disabled && styles.disabledButton]}
-      accessibilityRole="button"
-      accessibilityState={{ disabled }}
+      style={[styles.secondaryButton, compact && styles.compactButton, accountCompact && styles.accountCompactButton]}
     >
       <View style={styles.buttonContent}>
         {danger && !disabled ? <View style={styles.dangerIcon} accessible={false}><Text style={styles.dangerIconText}>!</Text></View> : null}
         <Text style={[styles.secondaryButtonText, danger && styles.dangerButtonText, disabled && styles.disabledButtonText]}>{title}</Text>
       </View>
-    </Pressable>
+    </GlassButton>
   );
 }
 
@@ -6574,11 +6565,11 @@ function SectionTitle({ title, trailing, onRefresh }: { title: string; trailing?
 function EmptyCard({ title, description, icon = 'trips' }: { title: string; description: string; icon?: PrimaryTab }) {
   const styles = useAppStyles();
   return (
-    <View style={styles.emptyCard}>
+    <GlassCard style={styles.emptyCard}>
       <Image source={navigationIconSources[icon]} style={styles.emptyIcon} resizeMode="contain" accessible={false} />
       <Text style={styles.emptyTitle}>{title}</Text>
       <Text style={styles.emptyDescription}>{description}</Text>
-    </View>
+    </GlassCard>
   );
 }
 
@@ -6660,9 +6651,26 @@ function JournalTripRow({ group, trip, fallbackOption, onPress }: { group: Group
   );
 }
 
-// 홈 대표 여행 = 유리 카드 (흐림 없음). 사진 위에는 글씨를 두지 않는다.
+// 목록 카드·행 바탕 (구성안 §6·§3c): 흐림(배경 대상), 모서리 24 / 행 22. 같은 색 1px 테두리 없음.
+// longList = 30개를 넘을 수 있는 목록(여행 전체·정산 기록·활동 내역·지출 내역) → GLASS_CARD_BLUR=false면 그림.
+// paint = 흐림 예산 0인 화면(로그인류)에서 쓰는 카드.
+function GlassCard({ row = false, longList = false, paint = false, children, ...surfaceProps }: Omit<ComponentProps<typeof GlassSurface>, 'surface' | 'kind' | 'radius' | 'blurTarget' | 'lensOrigin'> & {
+  row?: boolean;
+  longList?: boolean;
+  paint?: boolean;
+}) {
+  const surface = paint || (longList && !GLASS_CARD_BLUR) ? 'paint' : 'blur';
+  return (
+    <GlassSurface {...surfaceProps} surface={surface} kind="card" radius={row ? GLASS_ROW_RADIUS : GLASS_CARD_RADIUS}>
+      {children}
+    </GlassSurface>
+  );
+}
+
 // 스크롤 안에서 움직이는 렌즈 판 (홈 대표 카드·로그인 카드). 배치 때 기준 좌표(스크롤 창 위치 + 콘텐츠 안 위치)를 재고,
 // 이후엔 UI 스레드에서 스크롤 위치만 빼 렌즈 원점을 갱신한다(JS 리렌더 없음). 렌즈를 못 쓰면 GlassSurface가 흐림으로 내린다.
+const ScrollLayoutKeyContext = createContext(0);
+
 function ScrollLensSurface({ scrollY, scrollRef, surface = 'lens', wrapperStyle, children, ...surfaceProps }: Omit<ComponentProps<typeof GlassSurface>, 'lensOrigin'> & {
   scrollY: SharedValue<number>;
   scrollRef: RefObject<ScrollViewInstance | null>;
@@ -6674,6 +6682,7 @@ function ScrollLensSurface({ scrollY, scrollRef, surface = 'lens', wrapperStyle,
   const originX = useSharedValue(0);
   const originY = useSharedValue(0);
   const lensOrigin = useMemo(() => ({ x: originX, y: originY }), [originX, originY]);
+  const scrollLayoutKey = useContext(ScrollLayoutKeyContext);
   useAnimatedReaction(
     () => baseY.value - scrollY.value,
     (next) => {
@@ -6694,6 +6703,10 @@ function ScrollLensSurface({ scrollY, scrollRef, surface = 'lens', wrapperStyle,
       });
     });
   };
+  // 자기 위치는 그대로인데 스크롤 창이 움직인 경우(onLayout이 안 옴) 다시 잰다
+  useEffect(() => {
+    if (scrollLayoutKey > 0) measure();
+  }, [scrollLayoutKey]);
   return (
     <View ref={wrapper} collapsable={false} style={wrapperStyle} onLayout={measure}>
       <GlassSurface {...surfaceProps} surface={surface} lensOrigin={surface === 'lens' ? lensOrigin : undefined}>
@@ -6777,7 +6790,7 @@ function ThemePickerCard() {
   const styles = useAppStyles();
   const { themeId, setThemeId } = useTheme();
   return (
-    <View style={styles.accountSettingsCard}>
+    <GlassCard style={styles.accountSettingsCard}>
       <Text style={styles.accountRowDescription}>누르면 바로 바뀌어요. 이 휴대폰에만 저장돼요.</Text>
       <View style={styles.themeOptions} accessibilityRole="radiogroup">
         {THEME_ORDER.map((id) => {
@@ -6812,7 +6825,7 @@ function ThemePickerCard() {
           );
         })}
       </View>
-    </View>
+    </GlassCard>
   );
 }
 
@@ -6822,7 +6835,7 @@ function GlassReduceToggleCard() {
   const { reduced, systemReduced, appReduced, setReduced } = useGlassPrefs();
   const checked = systemReduced || appReduced;
   return (
-    <View style={styles.accountSettingsCard}>
+    <GlassCard style={styles.accountSettingsCard}>
       <Pressable
         style={styles.accountToggleRow}
         onPress={() => setReduced(!appReduced)}
@@ -6836,11 +6849,9 @@ function GlassReduceToggleCard() {
           <Text style={styles.accountRowDescription}>흐림·렌즈를 끄고 진한 바탕으로 보여요. 글씨가 잘 안 보이거나 폰이 느릴 때 켜 주세요.</Text>
           {systemReduced ? <Text style={styles.accountRowDescription}>휴대폰 설정에서 켜져 있어요</Text> : null}
         </View>
-        <View style={[styles.settingToggle, checked && styles.settingToggleOn, systemReduced && styles.disabledText]}>
-          <View style={[styles.settingToggleKnob, checked && styles.settingToggleKnobOn]} />
-        </View>
+        <GlassToggle checked={checked} disabled={systemReduced} />
       </Pressable>
-    </View>
+    </GlassCard>
   );
 }
 
@@ -6946,7 +6957,7 @@ const createAppStyles = (t: Theme) => StyleSheet.create({
   bellIcon: { width: 20, height: 25, alignItems: 'center', justifyContent: 'center' },
   bellBody: { width: 14, height: 15, borderWidth: 1.5, borderColor: t.ink, borderTopLeftRadius: 8, borderTopRightRadius: 8, borderBottomLeftRadius: 3, borderBottomRightRadius: 3 },
   bellClapper: { position: 'absolute', width: 4, height: 3, borderRadius: 2, bottom: 2, backgroundColor: t.ink },
-  notificationCard: { backgroundColor: t.glass, borderWidth: 1, borderColor: t.glassEdge, borderRadius: t.radius.card, boxShadow: `0px 8px 24px ${t.shadow}`, paddingHorizontal: 16, paddingVertical: 12, marginTop: 10 },
+  notificationCard: { paddingHorizontal: 16, paddingVertical: 12, marginTop: 10 },
   notificationEntry: { minHeight: 70, flexDirection: 'row', alignItems: 'center', gap: 10 },
   notificationCopy: { flex: 1, gap: 4 },
   notificationTitleRow: { flexDirection: 'row', alignItems: 'center', gap: 7 },
@@ -6973,10 +6984,13 @@ const createAppStyles = (t: Theme) => StyleSheet.create({
   content: { paddingHorizontal: 22, paddingTop: 14, paddingBottom: 32 },
   screenTitle: { color: t.ink, fontFamily: t.headingFamily, fontWeight: t.headingWeight, fontSize: 25, lineHeight: 33, marginBottom: 9 },
   screenDescription: { color: t.muted, fontSize: 13, lineHeight: 20, marginBottom: 22 },
-  tripSettlementShortcut: { minHeight: 65, flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 14, paddingVertical: 9, backgroundColor: t.glass, borderWidth: 1, borderColor: t.glassEdge, borderRadius: 10, marginBottom: 18 },
+  tripSettlementShortcutPress: { marginBottom: 18 },
+  // 목록 행을 한 장의 유리 카드로 묶음(흐림 1개 = 행 수와 무관)
+  listCard: { paddingHorizontal: 14, paddingVertical: 2, marginBottom: 16 },
+  tripSettlementShortcut: { minHeight: 65, flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 14, paddingVertical: 9 },
   tripSettlementShortcutTitle: { color: t.ink, fontSize: 15, fontWeight: '700' },
   tripSettlementShortcutDescription: { color: t.muted, fontSize: 11, lineHeight: 17, marginTop: 3 },
-  accountProfileCard: { minHeight: 96, flexDirection: 'row', alignItems: 'center', gap: 13, backgroundColor: t.glass, borderWidth: 1, borderColor: t.glassEdge, borderRadius: t.radius.card, boxShadow: `0px 8px 24px ${t.shadow}`, padding: 16, marginBottom: 20 },
+  accountProfileCard: { minHeight: 96, flexDirection: 'row', alignItems: 'center', gap: 13, padding: 16, marginBottom: 20 },
   accountAvatar: { width: 58, height: 58, borderRadius: 29, overflow: 'hidden', alignItems: 'center', justifyContent: 'center', backgroundColor: t.primaryPale },
   accountAvatarImage: { width: 58, height: 58 },
   accountAvatarEditBadge: { position: 'absolute', right: 0, bottom: 0, width: 20, height: 20, borderRadius: 10, alignItems: 'center', justifyContent: 'center', backgroundColor: t.primary, borderWidth: 1.5, borderColor: t.pageBg },
@@ -6991,7 +7005,7 @@ const createAppStyles = (t: Theme) => StyleSheet.create({
   accountPhotoRemoveText: { color: t.muted, fontSize: 11 },
   accountPhotoHint: { color: t.muted, fontSize: 10, marginTop: 2 },
   accountSectionHeading: { color: t.ink, fontSize: 14, fontWeight: '700', marginBottom: 8, marginLeft: 2 },
-  accountSettingsCard: { backgroundColor: t.glass, borderWidth: 1, borderColor: t.glassEdge, borderRadius: t.radius.card, boxShadow: `0px 8px 24px ${t.shadow}`, padding: 16, marginBottom: 18 },
+  accountSettingsCard: { padding: 16, marginBottom: 18 },
   accountRowTitle: { color: t.ink, fontSize: 14, fontWeight: '700' },
   accountRowDescription: { color: t.muted, fontSize: 12, lineHeight: 18, marginTop: 4 },
   friendCodeShareRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10, marginTop: 12 },
@@ -7001,19 +7015,15 @@ const createAppStyles = (t: Theme) => StyleSheet.create({
   accountChevron: { color: t.muted, fontSize: 24, marginRight: 5 },
   accountToggleRow: { minHeight: 64, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12 },
   accountToggleCopy: { flex: 1 },
-  logoutButton: { minHeight: 48, alignItems: 'center', justifyContent: 'center', backgroundColor: t.secondaryBg, borderWidth: 1, borderColor: t.secondaryEdge, borderRadius: t.radius.field, marginTop: 1 },
+  logoutButton: { minHeight: 48, marginTop: 1 },
   logoutButtonText: { color: t.secondaryText, fontSize: 15, fontWeight: '700' },
-  accountCard: { backgroundColor: t.glass, borderWidth: 1, borderColor: t.glassEdge, borderRadius: t.radius.card, boxShadow: `0px 8px 24px ${t.shadow}`, padding: 16, marginBottom: 14 },
+  accountCard: { padding: 16, marginBottom: 14 },
   friendCodeText: { color: t.link, fontSize: 13, fontWeight: '700', letterSpacing: 0.55 },
   helperText: { color: t.muted, fontSize: 12, lineHeight: 18, marginTop: 5, marginBottom: 10 },
   formError: { color: t.dangerText, fontSize: 12, lineHeight: 18, marginTop: -7, marginBottom: 12 },
   formSuccess: { color: t.successText, fontSize: 12, lineHeight: 18, marginTop: 2, marginBottom: 12 },
   nicknameCheckPending: { color: t.muted, fontSize: 12, lineHeight: 18, marginTop: 2, marginBottom: 12 },
   nicknameCheckError: { color: t.dangerText, fontSize: 12, lineHeight: 18, marginTop: 7, marginBottom: 12 },
-  settingToggle: { width: 51, height: 31, borderRadius: 16, backgroundColor: t.toggleOff, padding: 3, justifyContent: 'center' },
-  settingToggleOn: { backgroundColor: t.toggleOn },
-  settingToggleKnob: { width: 25, height: 25, borderRadius: 13, backgroundColor: t.knob, boxShadow: '0px 1px 3px rgba(0,0,0,0.25)' },
-  settingToggleKnobOn: { alignSelf: 'flex-end' },
   friendResultCard: { minHeight: 58, flexDirection: 'row', alignItems: 'center', gap: 10, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: t.line, paddingVertical: 8 },
   friendAddAction: { minHeight: 48, alignItems: 'center', justifyContent: 'center', borderRadius: 10, backgroundColor: t.primaryPale, marginBottom: 15 },
   friendAddActionText: { color: t.primaryPaleText, fontSize: 14, fontWeight: '700' },
@@ -7170,12 +7180,11 @@ const createAppStyles = (t: Theme) => StyleSheet.create({
   eyebrow: { color: t.link, fontSize: 10, fontWeight: '700', letterSpacing: 1.8, marginBottom: 10 },
   pageTitle: { color: t.ink, fontFamily: t.headingFamily, fontSize: 29, lineHeight: 38, fontWeight: t.headingWeight, letterSpacing: -0.3 },
   pageDescription: { color: t.muted, fontSize: 14, lineHeight: 21, marginTop: 9, marginBottom: 22 },
-  primaryButton: { minHeight: 54, backgroundColor: t.primary, borderRadius: t.radius.button, alignItems: 'center', justifyContent: 'center', marginTop: 4, marginBottom: 20, paddingHorizontal: 18, boxShadow: `0px 6px 16px ${withAlpha(t.primary, 0.12)}` },
-  primaryButtonPressed: { backgroundColor: t.primaryPressed },
+  // 버튼 바탕·모서리(알약)·눌림은 GlassButton(src/components/GlassButton.tsx). 여기는 크기·여백만
+  primaryButton: { minHeight: 54, marginTop: 4, marginBottom: 20, paddingHorizontal: 18 },
   primaryButtonText: { color: t.onPrimary, fontSize: 17, fontWeight: '700' },
   buttonContent: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8 },
-  secondaryButton: { minHeight: 48, backgroundColor: t.secondaryBg, borderColor: t.secondaryEdge, borderWidth: 1, borderRadius: t.radius.field, alignItems: 'center', justifyContent: 'center', marginTop: 4, marginBottom: 20, paddingHorizontal: 18 },
-  secondaryButtonPressed: { backgroundColor: t.secondaryPressed },
+  secondaryButton: { minHeight: 48, marginTop: 4, marginBottom: 20, paddingHorizontal: 18 },
   secondaryButtonText: { color: t.secondaryText, fontSize: 15, fontWeight: '700' },
   dangerButtonText: { color: t.dangerText },
   dangerIcon: { width: 18, height: 18, borderRadius: 9, borderWidth: 1.5, borderColor: t.dangerText, alignItems: 'center', justifyContent: 'center' },
@@ -7262,7 +7271,7 @@ const createAppStyles = (t: Theme) => StyleSheet.create({
   destinationRow: { minHeight: 72, flexDirection: 'row', alignItems: 'center', backgroundColor: 'transparent', borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: t.line, paddingHorizontal: 3, paddingVertical: 11, marginBottom: 2 },
   settlementRecordCard: { backgroundColor: 'transparent', borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: t.line, paddingHorizontal: 3, paddingVertical: 14, marginBottom: 2 },
   settlementRecordSummary: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 3 },
-  emptyCard: { backgroundColor: t.glass, borderWidth: 1, borderColor: t.glassEdge, borderRadius: t.radius.card, boxShadow: `0px 8px 24px ${t.shadow}`, paddingVertical: 24, paddingHorizontal: 18, alignItems: 'center', marginBottom: 16 },
+  emptyCard: { paddingVertical: 24, paddingHorizontal: 18, alignItems: 'center', marginBottom: 16 },
   emptyIcon: { width: 40, height: 40, tintColor: t.navIcon, marginBottom: 10 },
   emptyTitle: { color: t.ink, fontFamily: t.headingFamily, fontSize: 17, fontWeight: t.headingWeight, textAlign: 'center' },
   emptyDescription: { color: t.muted, fontSize: 13, lineHeight: 19, textAlign: 'center', marginTop: 7 },
@@ -7326,7 +7335,7 @@ const createAppStyles = (t: Theme) => StyleSheet.create({
   selectedChipText: { color: t.primaryPaleText },
   tripHeadingRow: { flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between', gap: 12 },
   tripHeadingText: { flex: 1 },
-  tripSummaryCard: { backgroundColor: t.glass, borderWidth: 1, borderColor: t.glassEdge, borderRadius: t.radius.card, boxShadow: `0px 8px 24px ${t.shadow}`, padding: 18, marginBottom: 14 },
+  tripSummaryCard: { padding: 18, marginBottom: 14 },
   tripSummaryTitle: { color: t.ink, fontFamily: t.headingFamily, fontSize: 22, lineHeight: 29, fontWeight: t.headingWeight },
   tripSummaryMeta: { color: t.muted, fontSize: 13, lineHeight: 19, marginTop: 10 },
   tripSummaryStats: { flexDirection: 'row', gap: 10, marginTop: 14 },
@@ -7360,12 +7369,11 @@ const createAppStyles = (t: Theme) => StyleSheet.create({
   expenseDeleteText: { color: t.warnText, fontSize: 11, fontWeight: '700' },
   expenseAmount: { color: t.ink, fontSize: 14, fontWeight: '800', marginLeft: 10 },
   settlementTotal: { backgroundColor: t.primaryPale, borderRadius: 5, padding: 18, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 23 },
-  settlementStatusCard: { backgroundColor: t.glass, borderWidth: 1, borderColor: t.glassEdge, borderRadius: t.radius.card, padding: 16, marginTop: 4, marginBottom: 20 },
-  settlementStatusCardDone: { borderColor: t.success },
+  settlementStatusCard: { padding: 16, marginTop: 4, marginBottom: 20 },
+  settlementStatusCardDone: { borderWidth: 1, borderColor: t.success },
   settlementStatusCopy: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   settlementStatusDescription: { flex: 1, color: t.muted, fontSize: 12, lineHeight: 18 },
-  settlementStatusAction: { width: '100%', minHeight: 54, alignItems: 'center', justifyContent: 'center', backgroundColor: t.success, borderRadius: t.radius.button, marginTop: 16, paddingHorizontal: 18 },
-  settlementStatusActionPressed: { backgroundColor: t.successPressed },
+  settlementStatusAction: { width: '100%', minHeight: 54, marginTop: 16, paddingHorizontal: 18 },
   settlementReopenButton: { marginTop: 16, marginBottom: 0 },
   settlementDoneText: { flex: 1, color: t.successText, fontSize: 13, fontWeight: '600', lineHeight: 19 },
   settlementStatusActionText: { color: t.onSuccess, fontSize: 17, fontWeight: '700' },

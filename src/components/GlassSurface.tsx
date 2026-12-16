@@ -20,12 +20,24 @@ export const BlurTargetContext = createContext<RefObject<BlurTargetRef | null> |
 // Android 흐림 대상 ②: 화면 스크롤 콘텐츠를 감싼 BlurTargetView (떠 있는 헤더·+ 원·시트·토스트). 감싸기는 261216_9.
 export const ContentBlurTargetContext = createContext<RefObject<BlurTargetRef | null> | null>(null);
 
+/** Modal 안(별도 창): 흐림 대상이 다른 창에 있으므로 비워 둔다 → Android는 resolve가 그림으로 내림, iOS는 대상 없이 흐림 */
+export function ModalGlassScope({ children }: { children: ReactNode }) {
+  return (
+    <BlurTargetContext.Provider value={null}>
+      <ContentBlurTargetContext.Provider value={null}>{children}</ContentBlurTargetContext.Provider>
+    </BlurTargetContext.Provider>
+  );
+}
+
+/** 떠 있는 시트 모서리 (구성안 §6) */
+export const GLASS_SHEET_RADIUS = 34;
+
 const CORNER_KEYS = ['borderTopLeftRadius', 'borderTopRightRadius', 'borderBottomLeftRadius', 'borderBottomRightRadius'] as const;
 
 const PLATFORM_SUPPORTS_BLUR = Platform.OS === 'ios' || (Platform.OS === 'android' && Number(Platform.Version) >= 31);
 const API_LEVEL = Platform.OS === 'android' ? Number(Platform.Version) : 0;
 
-// ── 렌즈 셰이더 (POC GlassLab.tsx LENS_SKSL 그대로, 빛 반사 상수만 themes.ts `lens`에서) ──
+// ── 렌즈 셰이더 (POC 유리 실험실 LENS_SKSL 그대로, 빛 반사 상수만 themes.ts `lens`에서) ──
 // 둥근 사각 SDF, 가장자리 edge 안쪽에서 배경 좌표를 안쪽으로 당김 + 9탭 흐림 + 위·왼쪽 빛 반사
 const LENS_SKSL = `
 uniform shader image;

@@ -948,3 +948,11 @@
 - **정리** 참조가 0인 것만 지웠습니다: `App.tsx`의 안 쓰는 스타일 키 33개(설계 §9의 23개 + 전환 중 생긴 journalHero*·photoCloud* 등), `PhotoCloudFade` 컴포넌트, `src/theme/colors.ts`, 옛 이미지 9개(jeju-editorial, moyeogo-postcard-app-icon/logo, icon, favicon, splash-icon, android-icon-background/foreground/monochrome). `assets/navigation`의 옛 아이콘 세트는 대안 보존 결정에 따라 남겼습니다.
 - **미룬 것** 지출 저장 후 "계속 추가", 로그인 화면 "비밀번호 찾기" 링크(기능이 아직 없음), 테마 A에서 Android 키보드가 밝은 색으로 남는 문제.
 - **현재 기준:** [`DECISIONS.md`](DECISIONS.md)의 Visual identity, `src/theme/themes.ts`, `src/components/GlassSurface.tsx`.
+
+### 142. 리퀴드 글래스 v2 — 흐림 + 렌즈 (2026-12-16)
+
+- **요청과 이유** 사용자가 QR로 받은 앱이 보여 준 시안과 달라 보인다고 알려 주었고, 유리 실험실에서 "흐림 + 렌즈"를 골랐습니다. 로그인 카드에도 렌즈를 넣고, 홈·지출·정산 등 실제 앱 화면 전체에 적용하며 내 계정에 '유리 효과 줄이기' 스위치를 두기로 했습니다. 시험 기기는 폴드8뿐입니다.
+- **결과** 홈 대표 카드·하단 탭·로그인류 카드는 렌즈, 목록 카드(목록마다 한 장으로 묶음)는 배경 흐림, 떠 있는 헤더·+ 원·토스트는 콘텐츠 흐림, 시트는 떠 있는 둥근 시트(모서리 34)로 바꿨습니다. 버튼은 모두 유리 알약(주·정산 완료·보조), 토글은 가로로 긴 유리 손잡이입니다. 로그인 화면 위에 진단 블록이 나중에 생겨도 렌즈 위치를 다시 잽니다.
+- **정리** 기법을 `GlassBackground`/`GlassSurface`로 옮긴 뒤 개발용 유리 실험실(`GlassLab.tsx`, FPS 측정 포함)을 지웠습니다.
+- **남은 위험** 안드로이드 12 저가폰에서의 부드러움은 확인하지 못했습니다(느리면 '유리 효과 줄이기' 안내). 긴 목록은 스크롤 화면이라 화면 밖 카드의 흐림이 해제되지 않습니다.
+- **현재 기준:** [`DECISIONS.md`](DECISIONS.md)의 Visual identity, `docs/02_디자인/리퀴드글래스_v2_구성안.md`.

@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Keyboard, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View, type TextInputInstance } from 'react-native';
 import { KeyboardActionAccessory } from './KeyboardActionAccessory';
 import { KOREAN_REGIONS, type RegionNode } from '../data/koreanRegions';
-import { GlassSurface } from './GlassSurface';
+import { GLASS_SHEET_RADIUS, GlassSurface, ModalGlassScope } from './GlassSurface';
 import { makeStyleHook, useTheme } from '../theme/ThemeContext';
 import type { Theme } from '../theme/themes';
 
@@ -153,9 +153,10 @@ export function RegionPicker({
       ) : null}
 
       <Modal visible={visible} transparent animationType="slide" onRequestClose={close} onDismiss={focusAfterDismiss}>
+        <ModalGlassScope>
         <View style={styles.backdrop}>
           <Pressable style={StyleSheet.absoluteFill} onPress={close} accessibilityLabel="닫기" />
-          <GlassSurface blur variant="strong" style={styles.sheet}>
+          <GlassSurface surface="blur" blurTarget="content" kind="card" radius={GLASS_SHEET_RADIUS} style={styles.sheet}>
             <View style={styles.sheetHeader}>
               <View>
                 <Text style={styles.sheetTitle}>여행 지역 선택</Text>
@@ -200,6 +201,7 @@ export function RegionPicker({
             </ScrollView>
           </GlassSurface>
         </View>
+        </ModalGlassScope>
       </Modal>
     </View>
   );
@@ -219,8 +221,9 @@ const useRegionPickerStyles = makeStyleHook((t: Theme) => StyleSheet.create({
   chevron: { color: t.link, fontSize: 24, marginLeft: 10 },
   textInput: { minHeight: 52, borderRadius: 5, borderWidth: 1, borderColor: t.fieldEdge, backgroundColor: t.fieldBg, paddingHorizontal: 15, color: t.ink, fontSize: 14 },
   detailField: { marginTop: 13 },
-  backdrop: { flex: 1, justifyContent: 'flex-end', backgroundColor: t.scrim },
-  sheet: { maxHeight: '86%', borderRadius: 0, borderTopLeftRadius: t.radius.nav, borderTopRightRadius: t.radius.nav, paddingHorizontal: 20, paddingTop: 21, paddingBottom: 28 },
+  // 떠 있는 시트: 좌우 8 · 아래 8, 모서리 34 (GlassSurface radius)
+  backdrop: { flex: 1, justifyContent: 'flex-end', backgroundColor: t.scrim, paddingHorizontal: 8, paddingBottom: 8 },
+  sheet: { maxHeight: '86%', paddingHorizontal: 20, paddingTop: 21, paddingBottom: 24 },
   sheetHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 15 },
   sheetTitle: { color: t.ink, fontSize: 19, fontWeight: '800' },
   sheetHint: { color: t.muted, fontSize: 11, lineHeight: 16, marginTop: 5 },

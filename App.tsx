@@ -48,7 +48,7 @@ import { BlurTargetView } from 'expo-blur';
 import { getTripCoverPhoto, getTripFallbackCoverOption } from './src/domain/tripCoverPhoto';
 import { parseTripDateRange, type EditableTripDetails } from './src/domain/tripEditing';
 import { getExpenseMemberChoices, removeTripExpense, replaceTripExpense } from './src/domain/expenseEditing';
-import { createExpense } from './src/domain/expenseCreation';
+import { createExpense, nextExpenseFormAfterSave } from './src/domain/expenseCreation';
 import { getExpenseCreatorName } from './src/domain/expenseAttribution';
 import { makeStyleHook, ThemeProvider, useTheme } from './src/theme/ThemeContext';
 import { THEME_ORDER, themes, type Theme, type ThemeId } from './src/theme/themes';
@@ -509,6 +509,7 @@ function AppContent() {
   const editMemberNameInput = useRef<TextInputInstance>(null);
   const editMemberInputs = useRef<Record<string, TextInputInstance | null>>({});
   const expenseAmountInput = useRef<TextInputInstance>(null);
+  const expenseTitleInput = useRef<TextInputInstance>(null);
   const friendCodeInput = useRef<TextInputInstance>(null);
 
   const applyAuthUser = useCallback((sessionUser: User | null) => {
@@ -3949,7 +3950,7 @@ function AppContent() {
     setScreen('edit-expense');
   };
 
-  const runExpenseDraftAction = async (draft: TripExpenseDraft, actionType: 'save' | 'submit' | 'resend') => {
+  const runExpenseDraftAction = async (draft: TripExpenseDraft, actionType: 'save' | 'submit' | 'resend', continueAdding = false) => {
     const userId = authUser?.id;
     if (!group || !trip || !userId || storageUserId !== userId || storageState !== 'ready' || expenseDraftAction.current) return;
     const { id: groupId } = group;
@@ -3984,7 +3985,8 @@ function AppContent() {
       if (actionType !== 'resend') {
         await updateDraft(draft);
         if (!isCurrent()) return;
-        setScreen((current) => current === 'add-expense' ? 'trip' : current);
+        if (continueAdding) continueAddingExpense();
+        else setScreen((current) => current === 'add-expense' ? 'trip' : current);
       }
       if (actionType === 'save') return;
       if (draft.submission && !draft.submission.safeToResend) return;
@@ -4058,7 +4060,19 @@ function AppContent() {
     }
   };
 
-  const saveExpense = async () => {
+  // 저장은 그대로 끝난 뒤, 폼을 닫지 않고 내역·금액만 비워 다음 지출을 바로 입력하게 한다
+  const continueAddingExpense = () => {
+    const next = nextExpenseFormAfterSave({ title: expenseTitle, amount: expenseAmount, payerId, participantIds });
+    setExpenseTitle(next.title);
+    setExpenseAmount(next.amount);
+    setPayerId(next.payerId);
+    setParticipantIds(next.participantIds);
+    setEditingExpenseDraftId(null);
+    setToastMessage('저장했어요 · 다음 지출을 입력하세요');
+    setTimeout(() => expenseTitleInput.current?.focus(), 0);
+  };
+
+  const saveExpense = async (continueAdding = false) => {
     Keyboard.dismiss();
     if (!group || !trip) return;
     if (trip.settledAt) {
@@ -4096,7 +4110,7 @@ function AppContent() {
       if (editingExpenseDraftId && (!existingDraft || existingDraft.submission)) {
         return Alert.alert('초안 상태가 바뀌었어요', '여행 화면에서 지출을 다시 확인해 주세요.');
       }
-      await runExpenseDraftAction({ ...existingDraft, expense }, existingDraft ? 'submit' : 'save');
+      await runExpenseDraftAction({ ...existingDraft, expense }, existingDraft ? 'submit' : 'save', continueAdding && !existingDraft);
       return;
     }
     const nextGroups = groups.map((item) => item.id !== group.id ? item : {
@@ -4109,7 +4123,8 @@ function AppContent() {
     });
     if (!isSharedExpenseGroup) {
       setGroups(nextGroups);
-      setScreen('trip');
+      if (continueAdding && screen === 'add-expense') continueAddingExpense();
+      else setScreen('trip');
       return;
     }
     if (!canSyncSelectedTrip() || !supabase || expense.version === undefined) {
@@ -5317,6 +5332,7 @@ function AppContent() {
               value={expenseTitle}
               onChangeText={setExpenseTitle}
               placeholder="예: 저녁 식사"
+              inputRef={expenseTitleInput}
               returnKeyType="next"
               onSubmitEditing={() => expenseAmountInput.current?.focus()}
               inputAccessoryViewID="expense-title-keyboard-action"
@@ -5398,7 +5414,10 @@ function AppContent() {
               ))}
             </View>
             <PrimaryButton title={screen === 'edit-expense' ? '수정 완료' : editingExpenseDraftId ? '초안 저장 및 제출' : isSharedExpenseGroup ? '초안 저장' : '지출 저장'}
-              onPress={saveExpense} disabled={expenseDraftBusy} />
+              onPress={() => { void saveExpense(); }} disabled={expenseDraftBusy} />
+            {screen === 'add-expense' && !editingExpenseDraftId && !trip.settledAt ? (
+              <SecondaryButton title="저장하고 계속 추가" onPress={() => { void saveExpense(true); }} disabled={expenseDraftBusy} />
+            ) : null}
           </>
         )}
 

@@ -6,7 +6,7 @@ import {
   calculateMinimumTransfers,
 } from '../src/domain/settlement.ts';
 import { getExpenseMemberChoices, removeTripExpense, replaceTripExpense } from '../src/domain/expenseEditing.ts';
-import { createExpense } from '../src/domain/expenseCreation.ts';
+import { createExpense, nextExpenseFormAfterSave } from '../src/domain/expenseCreation.ts';
 import { getExpenseCreatorName } from '../src/domain/expenseAttribution.ts';
 
 const members = [
@@ -158,4 +158,12 @@ test('지출 삭제는 선택한 기록만 제거하고 현재 내역 기준으�
 
   assert.deepEqual(updated.expenses.map(({ id }) => id), ['stay']);
   assert.deepEqual(calculateBalances(members, updated.expenses), { a: -6000, b: 6000, c: 0, d: 0 });
+});
+
+test('continue-adding clears title and amount but keeps payer and participants', () => {
+  const form = { title: 'meal', amount: '12000', payerId: 'b', participantIds: ['a', 'b'] };
+  const next = nextExpenseFormAfterSave(form);
+
+  assert.deepEqual(next, { title: '', amount: '', payerId: 'b', participantIds: ['a', 'b'] });
+  assert.notEqual(next.participantIds, form.participantIds);
 });

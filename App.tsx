@@ -6082,31 +6082,6 @@ function TripPhaseBadge({ phase }: { phase: 'planned' | 'inProgress' | 'ended' }
   return <View style={[styles.tripPhaseBadge, phaseStyle]}><Text style={styles.tripPhaseBadgeText}>{label}</Text></View>;
 }
 
-const photoFadeOpacities = Array.from({ length: 18 }, (_, index) => Number((0.9 * (1 - index / 18) ** 1.7).toFixed(2)));
-
-function PhotoCloudFade({ edge }: { edge: 'top' | 'bottom' }) {
-  const styles = useAppStyles();
-  const puffs: { left: `${number}%`; width: `${number}%`; height: number; offset: number; opacity: number }[] = [
-    { left: '-8%', width: '32%', height: 25, offset: 16, opacity: 0.34 },
-    { left: '18%', width: '28%', height: 20, offset: 23, opacity: 0.28 },
-    { left: '44%', width: '35%', height: 27, offset: 15, opacity: 0.32 },
-    { left: '75%', width: '34%', height: 21, offset: 22, opacity: 0.3 },
-  ];
-  return (
-    <View pointerEvents="none" style={[styles.photoCloudFade, edge === 'top' ? styles.photoCloudTop : styles.photoCloudBottom]}>
-      {photoFadeOpacities.map((opacity, index) => (
-        <View key={`${edge}-fade-${index}`} style={[styles.photoCloudBand, { opacity, [edge]: index * 2.2 }]} />
-      ))}
-      {puffs.map((puff, index) => (
-        <View
-          key={`${edge}-cloud-${index}`}
-          style={[styles.photoCloudPuff, { left: puff.left, width: puff.width, height: puff.height, opacity: puff.opacity, [edge]: puff.offset }]}
-        />
-      ))}
-    </View>
-  );
-}
-
 // 설정 > 화면 테마. 미리보기는 현재 테마와 무관하게 각 테마 자기 토큰으로 그린다.
 function ThemePickerCard() {
   const styles = useAppStyles();
@@ -6275,8 +6250,6 @@ const createAppStyles = (t: Theme) => StyleSheet.create({
   accountPhotoHint: { color: t.muted, fontSize: 10, marginTop: 2 },
   accountSectionHeading: { color: t.ink, fontSize: 14, fontWeight: '700', marginBottom: 8, marginLeft: 2 },
   accountSettingsCard: { backgroundColor: t.glass, borderWidth: 1, borderColor: t.glassEdge, borderRadius: t.radius.card, boxShadow: `0px 8px 24px ${t.shadow}`, padding: 16, marginBottom: 18 },
-  accountButtonRow: { flexDirection: 'row', gap: 8, marginTop: 0 },
-  accountButtonHalf: { flex: 1 },
   accountRowTitle: { color: t.ink, fontSize: 14, fontWeight: '700' },
   accountRowDescription: { color: t.muted, fontSize: 12, lineHeight: 18, marginTop: 4 },
   friendCodeShareRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10, marginTop: 12 },
@@ -6289,15 +6262,12 @@ const createAppStyles = (t: Theme) => StyleSheet.create({
   logoutButton: { minHeight: 48, alignItems: 'center', justifyContent: 'center', backgroundColor: t.secondaryBg, borderWidth: 1, borderColor: t.secondaryEdge, borderRadius: t.radius.field, marginTop: 1 },
   logoutButtonText: { color: t.secondaryText, fontSize: 15, fontWeight: '700' },
   accountCard: { backgroundColor: t.glass, borderWidth: 1, borderColor: t.glassEdge, borderRadius: t.radius.card, boxShadow: `0px 8px 24px ${t.shadow}`, padding: 16, marginBottom: 14 },
-  friendCodeRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12, marginTop: 8, marginBottom: 2 },
   friendCodeText: { color: t.link, fontSize: 13, fontWeight: '700', letterSpacing: 0.55 },
   helperText: { color: t.muted, fontSize: 12, lineHeight: 18, marginTop: 5, marginBottom: 10 },
   formError: { color: t.dangerText, fontSize: 12, lineHeight: 18, marginTop: -7, marginBottom: 12 },
   formSuccess: { color: t.successText, fontSize: 12, lineHeight: 18, marginTop: 2, marginBottom: 12 },
   nicknameCheckPending: { color: t.muted, fontSize: 12, lineHeight: 18, marginTop: 2, marginBottom: 12 },
   nicknameCheckError: { color: t.dangerText, fontSize: 12, lineHeight: 18, marginTop: 7, marginBottom: 12 },
-  settingToggleRow: { minHeight: 64, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 5 },
-  settingToggleLabel: { color: t.ink, fontSize: 14, fontWeight: '600' },
   settingToggle: { width: 51, height: 31, borderRadius: 16, backgroundColor: t.toggleOff, padding: 3, justifyContent: 'center' },
   settingToggleOn: { backgroundColor: t.toggleOn },
   settingToggleKnob: { width: 25, height: 25, borderRadius: 13, backgroundColor: t.knob, boxShadow: '0px 1px 3px rgba(0,0,0,0.25)' },
@@ -6397,16 +6367,6 @@ const createAppStyles = (t: Theme) => StyleSheet.create({
   neutralChipText: { color: t.neutralText, fontSize: 12, fontWeight: '700' },
   statusChip: { minHeight: 24, justifyContent: 'center', borderRadius: 12, paddingHorizontal: 9 },
   statusChipText: { fontSize: 12, fontWeight: '700' },
-  journalHero: { height: 210, overflow: 'hidden', position: 'relative', marginHorizontal: -24, marginBottom: 15, backgroundColor: t.skeleton },
-  journalHeroImage: { ...StyleSheet.absoluteFill, width: undefined, height: undefined },
-  photoCloudFade: { position: 'absolute', left: 0, right: 0, height: 42, overflow: 'hidden', zIndex: 3 },
-  photoCloudTop: { top: 0 },
-  photoCloudBottom: { bottom: 0 },
-  photoCloudBand: { position: 'absolute', left: 0, right: 0, height: 2.5, backgroundColor: t.pageBg },
-  photoCloudPuff: { position: 'absolute', borderRadius: 100, backgroundColor: t.pageBg },
-  journalHeroActionRow: { minHeight: 48, flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-end', gap: 8, marginTop: -9, marginBottom: 12, paddingRight: 3 },
-  journalHeroActionText: { color: t.link, fontSize: 12, fontWeight: '700' },
-  journalHeroActionArrow: { color: t.link, fontSize: 17 },
   journalSectionHeader: { minHeight: 44, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 1, marginBottom: 2 },
   journalSectionTitle: { color: t.ink, fontFamily: t.headingFamily, fontWeight: t.headingWeight, fontSize: 17 },
   journalSeeAll: { color: t.link, fontSize: 13, fontWeight: '700' },
@@ -6490,20 +6450,12 @@ const createAppStyles = (t: Theme) => StyleSheet.create({
   memberChipMeta: { color: t.muted, fontSize: 10, fontWeight: '600' },
   memberChipPendingText: { color: t.primaryPaleText, fontWeight: '800' },
   memberChipRemovedText: { color: t.muted, fontWeight: '800' },
-  homeStatsRow: { flexDirection: 'row', gap: 10, marginBottom: 14 },
-  homeStat: { flex: 1, minWidth: 0, minHeight: 76, borderRadius: 5, backgroundColor: t.primaryPale, paddingHorizontal: 15, paddingVertical: 13, justifyContent: 'center' },
-  homeStatLabel: { color: t.muted, fontSize: 11, fontWeight: '600' },
-  homeStatValue: { color: t.primaryPaleText, fontSize: 18, fontWeight: '800', marginTop: 7 },
   dashboardStatsRow: { flexDirection: 'row', gap: 8, marginBottom: 18 },
   dashboardStat: { flex: 1, minWidth: 0, minHeight: 80, borderRadius: 5, backgroundColor: t.primaryPale, paddingHorizontal: 12, paddingVertical: 13, justifyContent: 'center' },
   dashboardStatLabel: { color: t.muted, fontSize: 11, fontWeight: '600' },
   dashboardStatValue: { color: t.primaryPaleText, fontSize: 19, fontWeight: '800', marginTop: 8 },
   dashboardStatValueCompact: { fontSize: 15 },
   dashboardStatUnit: { color: t.muted, fontSize: 11, fontWeight: '600' },
-  homeExpenseRow: { flexDirection: 'row', alignItems: 'center', gap: 11, backgroundColor: 'transparent', borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: t.line, borderRadius: 0, paddingVertical: 12, marginBottom: 1 },
-  homeExpenseIcon: { width: 40, height: 40, borderRadius: 20, backgroundColor: t.primaryPale, alignItems: 'center', justifyContent: 'center' },
-  homeExpenseIconText: { color: t.primaryPaleText, fontSize: 15, fontWeight: '800' },
-  homeExpenseAmount: { color: t.ink, fontSize: 12, fontWeight: '800' },
   groupIcon: { width: 46, height: 46, borderRadius: 23, backgroundColor: t.primaryPale, alignItems: 'center', justifyContent: 'center', marginRight: 13 },
   groupIconText: { color: t.primaryPaleText, fontFamily: t.headingFamily, fontSize: 19, fontWeight: t.headingWeight },
   cardMain: { flex: 1 },
@@ -6536,11 +6488,6 @@ const createAppStyles = (t: Theme) => StyleSheet.create({
   tripCardTop: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   tripDday: { alignSelf: 'flex-start', color: t.link, fontSize: 11, fontWeight: '700', marginTop: 6 },
   tripAmount: { color: t.link, fontSize: 12, fontWeight: '700', marginTop: 13 },
-  mapFeatureCard: { alignItems: 'center', backgroundColor: t.glass, borderWidth: 1, borderColor: t.glassEdge, borderRadius: t.radius.card, boxShadow: `0px 8px 24px ${t.shadow}`, paddingHorizontal: 22, paddingVertical: 27, marginBottom: 20 },
-  mapFeatureIcon: { width: 62, height: 62, borderRadius: 31, alignItems: 'center', justifyContent: 'center', backgroundColor: t.primaryPale, marginBottom: 14 },
-  mapFeatureIconText: { color: t.primaryPaleText, fontSize: 34, fontWeight: '700' },
-  mapFeatureTitle: { color: t.ink, fontFamily: t.headingFamily, fontSize: 19, fontWeight: t.headingWeight, textAlign: 'center' },
-  mapFeatureDescription: { color: t.muted, fontSize: 12, lineHeight: 19, textAlign: 'center', marginTop: 8 },
   mapCanvas: { height: 290, overflow: 'hidden', borderRadius: 10, backgroundColor: t.skeleton, marginBottom: 10, position: 'relative' },
   mapView: { flex: 1 },
   mapEmptyOverlay: { position: 'absolute', alignSelf: 'center', top: '42%', maxWidth: '78%', paddingHorizontal: 15, paddingVertical: 11, borderRadius: 10, backgroundColor: t.glassStrong, alignItems: 'center' },
@@ -6549,11 +6496,7 @@ const createAppStyles = (t: Theme) => StyleSheet.create({
   mapPrivacyNote: { color: t.muted, fontSize: 10, lineHeight: 15, marginBottom: 12 },
   mapPhotoThumb: { width: 46, height: 46, borderRadius: 6, backgroundColor: t.skeleton, marginRight: 10 },
   mapPhotoCoordinates: { color: t.link, fontSize: 10, marginTop: 3 },
-  comingSoonBadge: { backgroundColor: t.primaryPale, borderRadius: 3, paddingHorizontal: 12, paddingVertical: 7, marginTop: 15 },
-  comingSoonText: { color: t.primaryPaleText, fontSize: 11, fontWeight: '700' },
   destinationRow: { minHeight: 72, flexDirection: 'row', alignItems: 'center', backgroundColor: 'transparent', borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: t.line, paddingHorizontal: 3, paddingVertical: 11, marginBottom: 2 },
-  destinationPin: { width: 38, height: 38, borderRadius: 19, backgroundColor: t.primaryPale, alignItems: 'center', justifyContent: 'center', marginRight: 11 },
-  destinationPinText: { color: t.primaryPaleText, fontSize: 21, fontWeight: '700' },
   settlementRecordCard: { backgroundColor: 'transparent', borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: t.line, paddingHorizontal: 3, paddingVertical: 14, marginBottom: 2 },
   settlementRecordSummary: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 3 },
   emptyCard: { backgroundColor: t.glass, borderWidth: 1, borderColor: t.glassEdge, borderRadius: t.radius.card, boxShadow: `0px 8px 24px ${t.shadow}`, paddingVertical: 24, paddingHorizontal: 18, alignItems: 'center', marginBottom: 16 },
@@ -6689,7 +6632,6 @@ const createAppStyles = (t: Theme) => StyleSheet.create({
   transferConfirmText: { color: t.successText, fontSize: 11, fontWeight: '700' },
   emptyTransfer: { color: t.muted, fontSize: 13, textAlign: 'center', paddingVertical: 20 },
   settlementNote: { color: t.muted, fontSize: 11, lineHeight: 17, textAlign: 'center', marginBottom: 12 },
-  localNote: { color: t.muted, fontSize: 11, textAlign: 'center', marginTop: 24 },
   storageGate: { flex: 1, justifyContent: 'center', alignItems: 'center', paddingHorizontal: 28 },
   storageGateTitle: { color: t.ink, fontSize: 17, fontWeight: '800', textAlign: 'center', marginTop: 16 },
   storageGateDescription: { color: t.muted, fontSize: 13, lineHeight: 20, textAlign: 'center', marginTop: 10, marginBottom: 12 },

@@ -1,5 +1,5 @@
 import { StatusBar } from 'expo-status-bar';
-import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type ComponentRef, type RefObject } from 'react';
 import MapView, { PROVIDER_GOOGLE } from 'react-native-maps';
 import {
   ActivityIndicator,
@@ -23,6 +23,7 @@ import {
   useWindowDimensions,
   type ScrollViewInstance,
   type StyleProp,
+  type ViewStyle,
   type TextInputInstance,
   type TextStyle,
 } from 'react-native';
@@ -45,10 +46,13 @@ import { MapMemoryPoc } from './src/components/MapMemoryPoc';
 import { getMapPhotoRegion, getTripMapRepresentatives, hasMapCoordinates } from './src/domain/photoLocation';
 import { TripFallbackCover } from './src/components/TripFallbackCover';
 import { Toast } from './src/components/Toast';
-import { BlurTargetContext, GlassSurface, type BlurTargetRef } from './src/components/GlassSurface';
+import { BlurTargetContext, ContentBlurTargetContext, GlassSurface, type BlurTargetRef } from './src/components/GlassSurface';
 import { GlassBackgroundLayer, GlassBackgroundProvider } from './src/components/GlassBackground';
-import { GlassPrefsProvider } from './src/theme/GlassPrefs';
+import { GLASS_LENS_LOGIN } from './src/components/glassConfig';
+import { GlassPrefsProvider, useGlassPrefs } from './src/theme/GlassPrefs';
 import { BlurTargetView } from 'expo-blur';
+import { LinearGradient } from 'expo-linear-gradient';
+import Animated, { useAnimatedReaction, useAnimatedScrollHandler, useSharedValue, type SharedValue } from 'react-native-reanimated';
 import { getTripCoverPhoto, getTripFallbackCoverOption } from './src/domain/tripCoverPhoto';
 import { parseTripDateRange, type EditableTripDetails } from './src/domain/tripEditing';
 import { getExpenseMemberChoices, removeTripExpense, replaceTripExpense } from './src/domain/expenseEditing';
@@ -128,8 +132,23 @@ const ENABLE_MAP_POC = false;
 // 유리 실험실(리퀴드 글래스 POC): 개발 모드에서만 내 계정 맨 아래에 보인다. Skia·Reanimated는 열 때만 불러온다.
 const ENABLE_GLASS_LAB = __DEV__;
 
-// 떠 있는 하단 탭과 화면 아래 끝 사이 간격
-const BOTTOM_NAV_GAP = 14;
+// 떠 있는 하단 탭 알약 (구성안 §6): 좌우 14 · 아래 18 · 높이 64
+const BOTTOM_NAV_SIDE = 14;
+const BOTTOM_NAV_GAP = 18;
+const BOTTOM_NAV_HEIGHT = 64;
+// 목록 끝 여백 = 탭 높이 + 18 + 16 (마지막 항목도 탭 위에서 끝까지 보임)
+const BOTTOM_NAV_CONTENT_PADDING = BOTTOM_NAV_HEIGHT + BOTTOM_NAV_GAP + 16;
+// 여행 상세 + 지출 추가 원: 폭 380 이상이면 탭 오른쪽 같은 높이 원, 미만이면 탭 위 오른쪽 12에 56 원
+const ADD_EXPENSE_WIDE_MIN_WIDTH = 380;
+const ADD_EXPENSE_WIDE_SIZE = BOTTOM_NAV_HEIGHT;
+const ADD_EXPENSE_NARROW_SIZE = 56;
+const ADD_EXPENSE_WIDE_GAP = 10;
+// 홈 대표 카드 렌즈 모서리
+const HOME_HERO_RADIUS = 30;
+// 떠 있는 헤더(2단계 화면): 위 8 · 원 44. 콘텐츠 위 여백 = 8 + 44 + 16 (구성안 108은 상태바 포함 시안 기준, 여기 몸통은 상태바 아래에서 시작)
+const FLOATING_HEADER_TOP = 8;
+const FLOATING_HEADER_SIZE = 44;
+const FLOATING_HEADER_CONTENT_TOP = FLOATING_HEADER_TOP + FLOATING_HEADER_SIZE + 16;
 
 const authRedirectUrl = () => ExpoLinking.createURL('auth/callback');
 
@@ -543,6 +562,19 @@ function AppContent() {
       return data.session;
     })));
   const contentScroll = useRef<ScrollViewInstance>(null);
+  // 화면 스크롤 위치 (UI 스레드). 스크롤 따라가는 렌즈(홈 대표 카드·로그인 카드) 원점 갱신용, JS 리렌더 없음
+  const contentScrollY = useSharedValue(0);
+  const handleContentScroll = useAnimatedScrollHandler((event) => {
+    contentScrollY.value = event.contentOffset.y;
+  });
+  // 스크롤 뷰가 새로 붙으면(로그인 화면 ↔ 앱 화면) 위치 0에서 시작
+  const attachContentScroll = useCallback((node: ScrollViewInstance | null) => {
+    contentScroll.current = node;
+    if (node) contentScrollY.value = 0;
+  }, [contentScrollY]);
+  // Android 흐림 대상 ②: 스크롤 콘텐츠를 감싼 BlurTargetView (떠 있는 헤더·+ 원이 흐림)
+  const contentBlurTarget = useRef<BlurTargetRef>(null);
+  const { width: windowWidth } = useWindowDimensions();
   const authNameInput = useRef<TextInputInstance>(null);
   const authEmailInput = useRef<TextInputInstance>(null);
   const authEmailDomainInput = useRef<TextInputInstance>(null);
@@ -1644,10 +1676,8 @@ function AppContent() {
   const settlementRecords = tripRecords.filter(({ trip: item }) => item.expenses.length > 0);
   const isPrimaryTab = primaryTabs.some((tab) => tab.id === screen);
   const shouldShowBottomNavigation = !['create-group', 'edit-group', 'create-trip', 'edit-trip', 'add-expense', 'edit-expense'].includes(screen);
-  // 떠 있는 하단 탭의 실제 높이(글자 크기에 따라 늘어남). 콘텐츠는 탭 아래까지 흐르고, 아래 여백 = 탭 높이 + 14 + 16
-  const [bottomNavigationHeight, setBottomNavigationHeight] = useState(72);
-  // 하단 탭의 위쪽 y(부모 기준). 떠 있는 + 버튼(탭 위 16)·토스트(탭 위 12) 위치에 쓴다
-  const [bottomNavigationTop, setBottomNavigationTop] = useState<number | null>(null);
+  const showAddExpenseButton = screen === 'trip' && Boolean(group && trip && !trip.settledAt) && shouldShowBottomNavigation;
+  const addExpenseWide = windowWidth >= ADD_EXPENSE_WIDE_MIN_WIDTH;
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   // 정산 완료 결과 토스트. 저장이 확정된 뒤(로컬 전용: 기기 저장, 공유: 서버 성공)에만, 실패로 되돌아가면 실패 문구
   const showSettlementStatusToast = (completed: boolean, outcome: 'saved' | 'failed') => {
@@ -2846,6 +2876,7 @@ function AppContent() {
 
       <Text style={styles.accountSectionHeading}>화면 테마</Text>
       <ThemePickerCard />
+      <GlassReduceToggleCard />
 
       {legacyMigration === 'error' || legacyMigration?.groups.length ? (
         <SecondaryButton title="이 휴대폰 기록 이전" onPress={openLocalMigration} />
@@ -3032,7 +3063,7 @@ function AppContent() {
           {header}
           <Text style={styles.screenTitle} accessibilityRole="header">비밀번호 찾기</Text>
           <Text style={styles.screenDescription}>가입한 이메일을 적어 주세요. 새 비밀번호를 정할 수 있는 6자리 인증번호를 보내 드려요.</Text>
-          <GlassSurface blur style={styles.authCard}>
+          <ScrollLensSurface scrollY={contentScrollY} scrollRef={contentScroll} surface={GLASS_LENS_LOGIN ? 'lens' : 'blur'} kind="card" radius={theme.radius.card} style={styles.authCard}>
             <Field
               label="이메일"
               value={resetEmail}
@@ -3060,7 +3091,7 @@ function AppContent() {
               onPress={() => { void requestPasswordReset(); }}
               disabled={resetBusy !== null}
             />
-          </GlassSurface>
+          </ScrollLensSurface>
           <Pressable onPress={leavePasswordReset} disabled={resetBusy !== null} style={styles.authModeSwitch} accessibilityRole="button">
             <Text style={styles.authModeSwitchAction}>로그인으로 돌아가기</Text>
           </Pressable>
@@ -3076,7 +3107,7 @@ function AppContent() {
           <Text style={styles.screenTitle} accessibilityRole="header">인증번호 입력</Text>
           <Text style={styles.screenDescription}>입력한 주소로 가입된 계정이 있으면 6자리 인증번호를 보냈어요. 메일함과 스팸함을 확인해 주세요.</Text>
           {resetNotice ? <Text style={styles.resetNotice} accessibilityLiveRegion="polite">{resetNotice}</Text> : null}
-          <GlassSurface blur style={styles.authCard}>
+          <ScrollLensSurface scrollY={contentScrollY} scrollRef={contentScroll} surface={GLASS_LENS_LOGIN ? 'lens' : 'blur'} kind="card" radius={theme.radius.card} style={styles.authCard}>
             <View style={styles.resetMetaRow}>
               <View style={[styles.neutralChip, styles.resetEmailChip]}>
                 <Text style={styles.neutralChipText} numberOfLines={1} ellipsizeMode="tail">{resetRequestedEmail}</Text>
@@ -3116,7 +3147,7 @@ function AppContent() {
               onPress={() => { void verifyPasswordResetCode(resetCode); }}
               disabled={resetBusy !== null || codeExpired || resetCode.length !== 6}
             />
-          </GlassSurface>
+          </ScrollLensSurface>
           <Pressable
             onPress={() => { void resendPasswordResetCode(); }}
             disabled={resetBusy !== null || resendLocked}
@@ -3148,7 +3179,7 @@ function AppContent() {
         {header}
         <Text style={styles.screenTitle} accessibilityRole="header">새 비밀번호</Text>
         <Text style={styles.screenDescription}>앞으로 로그인할 때 쓸 비밀번호를 정해 주세요.</Text>
-        <GlassSurface blur style={styles.authCard}>
+        <ScrollLensSurface scrollY={contentScrollY} scrollRef={contentScroll} surface={GLASS_LENS_LOGIN ? 'lens' : 'blur'} kind="card" radius={theme.radius.card} style={styles.authCard}>
           <Field
             label="새 비밀번호"
             value={resetNewPassword}
@@ -3215,7 +3246,7 @@ function AppContent() {
             onPress={() => { void submitNewPassword(); }}
             disabled={resetBusy !== null || !canSubmit}
           />
-        </GlassSurface>
+        </ScrollLensSurface>
         <Pressable onPress={confirmLeavePasswordRecovery} disabled={resetBusy !== null} style={styles.authModeSwitch} accessibilityRole="button">
           <Text style={styles.authModeSwitchAction}>그만두고 로그인으로</Text>
         </Pressable>
@@ -3254,7 +3285,7 @@ function AppContent() {
               {authVerificationEmail}로 보낸 6자리 인증번호를 입력해 주세요.{ '\n' }
               남은 시간 {formatAuthCountdown(authOtpSecondsRemaining)}
             </Text>
-            <GlassSurface blur style={styles.authCard}>
+            <ScrollLensSurface scrollY={contentScrollY} scrollRef={contentScroll} surface={GLASS_LENS_LOGIN ? 'lens' : 'blur'} kind="card" radius={theme.radius.card} style={styles.authCard}>
             <Field
               label="인증번호"
               value={authOtp}
@@ -3268,7 +3299,7 @@ function AppContent() {
               title={authBusy ? '확인 중…' : '이메일 인증하기'}
               onPress={() => { void verifySignupOtp(); }}
             />
-            </GlassSurface>
+            </ScrollLensSurface>
             <Pressable
               onPress={() => { void resendSignupOtp(); }}
               disabled={authBusy || authResendSecondsRemaining > 0}
@@ -3291,7 +3322,7 @@ function AppContent() {
           </>
         ) : (
           <>
-            <GlassSurface blur style={styles.authCard}>
+            <ScrollLensSurface scrollY={contentScrollY} scrollRef={contentScroll} surface={GLASS_LENS_LOGIN ? 'lens' : 'blur'} kind="card" radius={theme.radius.card} style={styles.authCard}>
             {authMode === 'sign-up' ? (
               <Field
                 label="이름 (선택)"
@@ -3471,7 +3502,7 @@ function AppContent() {
               onPress={() => { void submitEmailAuth(); }}
               disabled={authBusy}
             />
-            </GlassSurface>
+            </ScrollLensSurface>
             <Pressable
               onPress={() => {
                 setAuthMode((mode) => mode === 'sign-in' ? 'sign-up' : 'sign-in');
@@ -4905,9 +4936,11 @@ function AppContent() {
             ) : null}
           </View>
         ) : null}
-        <ScrollView
-          ref={contentScroll}
+        <Animated.ScrollView
+          ref={attachContentScroll}
           contentContainerStyle={styles.authGateContent}
+          onScroll={handleContentScroll}
+          scrollEventThrottle={16}
           keyboardShouldPersistTaps="handled"
           keyboardDismissMode="on-drag"
           automaticallyAdjustKeyboardInsets
@@ -4922,7 +4955,7 @@ function AppContent() {
           )}
           {invitationLink?.kind === 'valid' ? <Text style={styles.cardDescription}>로그인하면 받은 모임 초대를 확인할 수 있어요.</Text> : null}
           {legacyMigration === null ? <ActivityIndicator color={theme.primary} /> : renderAuthPanel()}
-        </ScrollView>
+        </Animated.ScrollView>
       </SafeAreaView>
     );
   }
@@ -5004,42 +5037,61 @@ function AppContent() {
   if (friendIntroVisible && screen !== 'notifications') return renderFriendIntro();
 
 
+  const renderAccountAvatarButton = (floating: boolean) => (
+    <Pressable
+      onPress={openAccount}
+      style={floating ? styles.floatingHeaderCirclePress : styles.headerAccountButton}
+      accessibilityRole="button"
+      accessibilityLabel="내 계정"
+      accessibilityState={{ selected: screen === 'account' }}
+    >
+      <View style={styles.headerAvatar}>
+        {profilePhotoUri
+          ? <Image source={{ uri: profilePhotoUri }} style={styles.headerAvatarImage} />
+          : <Text style={styles.headerAvatarText}>{socialProfile?.nickname?.slice(0, 1) ?? '모'}</Text>}
+      </View>
+    </Pressable>
+  );
+  // 폼 화면(탭 숨김)은 헤더 2개(뒤로·제목)만, 그 외 2단계 화면은 오른쪽 원(내 계정)까지 3개 — 구성안 §3c
+  const floatingHeaderHasTrailing = shouldShowBottomNavigation;
+  const navRight = BOTTOM_NAV_SIDE + (showAddExpenseButton && addExpenseWide ? ADD_EXPENSE_WIDE_SIZE + ADD_EXPENSE_WIDE_GAP : 0);
+  const addExpenseSize = addExpenseWide ? ADD_EXPENSE_WIDE_SIZE : ADD_EXPENSE_NARROW_SIZE;
+  const addExpenseBottom = addExpenseWide ? BOTTOM_NAV_GAP : BOTTOM_NAV_GAP + BOTTOM_NAV_HEIGHT + 12;
+  // + 원이 탭 위로 올라가는 좁은 화면은 목록 끝 여백에 원 높이도 더한다
+  const contentBottomPadding = BOTTOM_NAV_CONTENT_PADDING + (showAddExpenseButton && !addExpenseWide ? ADD_EXPENSE_NARROW_SIZE + 12 : 0);
+  const toastBottom = !shouldShowBottomNavigation
+    ? 24
+    : showAddExpenseButton && !addExpenseWide ? addExpenseBottom + ADD_EXPENSE_NARROW_SIZE + 12 : BOTTOM_NAV_GAP + BOTTOM_NAV_HEIGHT + 12;
+
   return (
     <SafeAreaView style={styles.safeArea}>
-      <View style={styles.header}>
-        {isPrimaryTab ? (
+      {isPrimaryTab ? (
+        <View style={styles.header}>
           <BrandLogo editorial />
-        ) : (
-          <ScreenBackButton onPress={goBack} disabled={(screen === 'edit-group' && groupEditSaving) || (screen === 'edit-trip' && tripSaving)} />
-        )}
-        {screen === 'home' ? null : (
-          <Text style={styles.headerContext} numberOfLines={1}>{headerContext}</Text>
-        )}
-        <View style={styles.headerActions}>
-          {renderBellButton()}
-          <Pressable
-            onPress={openAccount}
-            style={styles.headerAccountButton}
-            accessibilityRole="button"
-            accessibilityLabel="내 계정"
-            accessibilityState={{ selected: screen === 'account' }}
-          >
-            <View style={styles.headerAvatar}>
-              {profilePhotoUri
-                ? <Image source={{ uri: profilePhotoUri }} style={styles.headerAvatarImage} />
-                : <Text style={styles.headerAvatarText}>{socialProfile?.nickname?.slice(0, 1) ?? '모'}</Text>}
-            </View>
-          </Pressable>
+          {screen === 'home' ? null : (
+            <Text style={styles.headerContext} numberOfLines={1}>{headerContext}</Text>
+          )}
+          <View style={styles.headerActions}>
+            {renderBellButton()}
+            {renderAccountAvatarButton(false)}
+          </View>
         </View>
-      </View>
+      ) : null}
 
-      <ScrollView
-        ref={contentScroll}
-        style={shouldShowBottomNavigation ? { marginBottom: -(bottomNavigationHeight + BOTTOM_NAV_GAP) } : undefined}
+      <ContentBlurTargetContext.Provider value={contentBlurTarget}>
+      <View style={styles.screenBody}>
+      {/* 콘텐츠 흐림 대상: 떠 있는 헤더·+ 원은 이 대상의 바깥 형제로 둔다(BlurView가 자기 대상 안에 들어가면 안 됨) */}
+      <BlurTargetView ref={contentBlurTarget} style={StyleSheet.absoluteFill}>
+      <Animated.ScrollView
+        ref={attachContentScroll}
+        style={styles.screenScroll}
         contentContainerStyle={[
           screen === 'home' ? styles.journalContent : styles.content,
-          shouldShowBottomNavigation && { paddingBottom: bottomNavigationHeight + BOTTOM_NAV_GAP + 16 },
+          !isPrimaryTab && { paddingTop: FLOATING_HEADER_CONTENT_TOP },
+          shouldShowBottomNavigation && { paddingBottom: contentBottomPadding },
         ]}
+        onScroll={handleContentScroll}
+        scrollEventThrottle={16}
         keyboardShouldPersistTaps="handled"
         keyboardDismissMode="on-drag"
         automaticallyAdjustKeyboardInsets
@@ -5077,12 +5129,14 @@ function AppContent() {
                 trip={homeTripRecord.trip}
                 coverPhotoUri={homeTripCoverPhoto?.uri}
                 fallbackOption={homeFallbackOption}
+                scrollY={contentScrollY}
+                scrollRef={contentScroll}
                 onPress={() => openTrip(homeTripRecord.group.id, homeTripRecord.trip.id)}
               />
             ) : (
-              <View style={styles.homeTripCard}>
+              <ScrollLensSurface scrollY={contentScrollY} scrollRef={contentScroll} kind="card" radius={HOME_HERO_RADIUS} wrapperStyle={styles.homeTripCardShell} style={styles.homeTripCardBody}>
                 <View style={styles.homeTripCardPhoto}><TripFallbackCover option={2} style={styles.homeTripCardPhotoImage} /></View>
-              </View>
+              </ScrollLensSurface>
             )}
 
             {!homeTripCoverPhoto ? (
@@ -6089,55 +6143,102 @@ function AppContent() {
             })()}
           </>
         )}
-      </ScrollView>
+      </Animated.ScrollView>
+      </BlurTargetView>
+      {isPrimaryTab ? null : (
+        <View style={styles.floatingHeader} pointerEvents="box-none">
+          <GlassSurface surface="blur" blurTarget="content" kind="button" radius={FLOATING_HEADER_SIZE / 2} style={styles.floatingHeaderCircle}>
+            <ScreenBackButton bare onPress={goBack} disabled={(screen === 'edit-group' && groupEditSaving) || (screen === 'edit-trip' && tripSaving)} />
+          </GlassSurface>
+          <View style={styles.floatingHeaderTitleSlot} pointerEvents="none">
+            {headerContext ? (
+              <GlassSurface surface="blur" blurTarget="content" kind="bar" radius={FLOATING_HEADER_SIZE / 2} style={styles.floatingHeaderTitlePill}>
+                <Text style={styles.floatingHeaderTitle} numberOfLines={1} accessibilityRole="header" maxFontSizeMultiplier={1.3}>{headerContext}</Text>
+              </GlassSurface>
+            ) : null}
+          </View>
+          {floatingHeaderHasTrailing ? (
+            <GlassSurface surface="blur" blurTarget="content" kind="button" radius={FLOATING_HEADER_SIZE / 2} style={styles.floatingHeaderCircle}>
+              {renderAccountAvatarButton(true)}
+            </GlassSurface>
+          ) : <View style={styles.floatingHeaderSpacer} />}
+        </View>
+      )}
       {shouldShowBottomNavigation ? (
         <GlassSurface
-          blur
-          variant="strong"
-          style={styles.bottomNavigation}
+          surface="lens"
+          kind="bar"
+          radius={BOTTOM_NAV_HEIGHT / 2}
+          style={[styles.bottomNavigation, { right: navRight }]}
           accessibilityRole="tablist"
-          onLayout={(event) => {
-            const height = Math.round(event.nativeEvent.layout.height);
-            const top = Math.round(event.nativeEvent.layout.y);
-            setBottomNavigationHeight((current) => current === height ? current : height);
-            setBottomNavigationTop((current) => current === top ? current : top);
-          }}
         >
           {primaryTabs.map((tab) => {
             const selected = activeTab === tab.id;
-            // 지도 탭은 개발 전까지 보이되 눌리지 않게 둔다 (ENABLE_MAP_TAB)
+            // 지도 탭은 개발 전까지 보이되 이동하지 않는다 (ENABLE_MAP_TAB). 누르면 토스트, 접근성 상태는 disabled
             const tabDisabled = tab.id === 'map' && !ENABLE_MAP_TAB;
+            const showCapsule = selected && !tabDisabled;
             return (
               <Pressable
                 key={tab.id}
-                onPress={() => openTab(tab.id)}
-                disabled={tabDisabled}
-                style={[styles.tabItem, tabDisabled && styles.tabItemDisabled]}
+                onPress={() => {
+                  if (tabDisabled) {
+                    setToastMessage('지도는 준비 중이에요');
+                    return;
+                  }
+                  openTab(tab.id);
+                }}
+                style={styles.tabItem}
                 accessibilityRole="tab"
                 accessibilityLabel={tabDisabled ? `${tab.label}, 준비 중` : tab.label}
-                accessibilityState={tabDisabled ? { selected, disabled: true } : { selected }}
+                accessibilityState={tabDisabled ? { selected: false, disabled: true } : { selected }}
               >
-                <View style={[styles.tabIconWrap, selected && styles.activeTabIconWrap]}>
-                  <NavigationIcon tab={tab.id} active={selected} />
-                  {selected ? <View style={styles.activeTabRouteDot} /> : null}
-                  {tab.id === 'friends' && (socialData?.requests ?? []).some((request) => request.direction === 'incoming') ? <View style={[styles.navFriendBadge, selected && styles.navFriendBadgeSelected]} /> : null}
+                {showCapsule ? (
+                  <View style={styles.tabSelectedCapsule} pointerEvents="none">
+                    <LinearGradient colors={[theme.specular, theme.sheenBottom]} locations={[0, 0.7]} style={StyleSheet.absoluteFill} />
+                  </View>
+                ) : null}
+                <View style={[styles.tabIconWrap, tabDisabled && styles.tabIconDisabled]}>
+                  <NavigationIcon tab={tab.id} active={showCapsule} />
+                  {tab.id === 'friends' && (socialData?.requests ?? []).some((request) => request.direction === 'incoming') ? <View style={styles.navFriendBadge} /> : null}
                 </View>
-                <Text style={[styles.tabLabel, selected && styles.activeTabLabel]} numberOfLines={1} maxFontSizeMultiplier={1.3}>{tab.label}</Text>
+                <Text
+                  style={[styles.tabLabel, showCapsule && styles.activeTabLabel, tabDisabled && styles.tabLabelDisabled]}
+                  numberOfLines={1}
+                  maxFontSizeMultiplier={1.3}
+                >
+                  {tab.label}
+                </Text>
               </Pressable>
             );
           })}
         </GlassSurface>
       ) : null}
-      {screen === 'trip' && group && trip && !trip.settledAt && shouldShowBottomNavigation && bottomNavigationTop !== null ? (
+      {showAddExpenseButton ? (
         <Pressable
           onPress={() => startAddExpense()}
           disabled={expenseDraftBusy}
-          style={({ pressed }) => [styles.addExpenseFab, { top: bottomNavigationTop - 16 - 56 }, pressed && styles.addExpenseFabPressed, expenseDraftBusy && styles.disabledButton]}
+          style={[styles.addExpenseFab, { width: addExpenseSize, height: addExpenseSize, bottom: addExpenseBottom }]}
           accessibilityRole="button"
           accessibilityLabel="지출 추가"
           accessibilityState={{ disabled: expenseDraftBusy }}
         >
-          <Text style={styles.addExpenseFabText} accessible={false}>+</Text>
+          {({ pressed }) => (
+            <GlassSurface surface="blur" blurTarget="content" kind="button" radius={addExpenseSize / 2} style={StyleSheet.absoluteFill}>
+              <View
+                pointerEvents="none"
+                style={[
+                  StyleSheet.absoluteFill,
+                  { borderRadius: addExpenseSize / 2 },
+                  styles.addExpenseFabFill,
+                  pressed && styles.addExpenseFabPressed,
+                  expenseDraftBusy && styles.disabledButton,
+                ]}
+              />
+              <View style={styles.addExpenseFabCenter} pointerEvents="none">
+                <Text style={styles.addExpenseFabText} accessible={false}>+</Text>
+              </View>
+            </GlassSurface>
+          )}
         </Pressable>
       ) : null}
       {toastMessage ? (
@@ -6145,9 +6246,11 @@ function AppContent() {
           key={toastMessage}
           message={toastMessage}
           onHide={() => setToastMessage(null)}
-          style={shouldShowBottomNavigation && bottomNavigationTop !== null ? { top: bottomNavigationTop - 12 - 48 } : { bottom: 24 }}
+          style={{ bottom: toastBottom }}
         />
       ) : null}
+      </View>
+      </ContentBlurTargetContext.Provider>
     </SafeAreaView>
   );
 }
@@ -6196,7 +6299,8 @@ function AuthDiagnosticDetails({ diagnostic }: { diagnostic: AuthDiagnostic }) {
   );
 }
 
-function ScreenBackButton({ onPress, disabled = false }: { onPress: () => void; disabled?: boolean }) {
+// bare = 떠 있는 헤더의 유리 원 안에 넣을 때(바탕·테두리는 GlassSurface가 그림)
+function ScreenBackButton({ onPress, disabled = false, bare = false }: { onPress: () => void; disabled?: boolean; bare?: boolean }) {
   const styles = useAppStyles();
   const goBack = useEffectEvent(onPress);
   useEffect(() => {
@@ -6212,7 +6316,7 @@ function ScreenBackButton({ onPress, disabled = false }: { onPress: () => void; 
     <Pressable
       onPress={onPress}
       disabled={disabled}
-      style={[styles.backButton, disabled && styles.backButtonDisabled]}
+      style={[bare ? styles.backButtonBare : styles.backButton, disabled && styles.backButtonDisabled]}
       hitSlop={8}
       accessibilityRole="button"
       accessibilityLabel="뒤로"
@@ -6557,7 +6661,49 @@ function JournalTripRow({ group, trip, fallbackOption, onPress }: { group: Group
 }
 
 // 홈 대표 여행 = 유리 카드 (흐림 없음). 사진 위에는 글씨를 두지 않는다.
-function HomeTripCard({ group, trip, coverPhotoUri, fallbackOption, onPress }: { group: Group; trip: Trip; coverPhotoUri?: string; fallbackOption: number; onPress: () => void }) {
+// 스크롤 안에서 움직이는 렌즈 판 (홈 대표 카드·로그인 카드). 배치 때 기준 좌표(스크롤 창 위치 + 콘텐츠 안 위치)를 재고,
+// 이후엔 UI 스레드에서 스크롤 위치만 빼 렌즈 원점을 갱신한다(JS 리렌더 없음). 렌즈를 못 쓰면 GlassSurface가 흐림으로 내린다.
+function ScrollLensSurface({ scrollY, scrollRef, surface = 'lens', wrapperStyle, children, ...surfaceProps }: Omit<ComponentProps<typeof GlassSurface>, 'lensOrigin'> & {
+  scrollY: SharedValue<number>;
+  scrollRef: RefObject<ScrollViewInstance | null>;
+  wrapperStyle?: StyleProp<ViewStyle>;
+}) {
+  const wrapper = useRef<ComponentRef<typeof View>>(null);
+  const baseX = useSharedValue(0);
+  const baseY = useSharedValue(0);
+  const originX = useSharedValue(0);
+  const originY = useSharedValue(0);
+  const lensOrigin = useMemo(() => ({ x: originX, y: originY }), [originX, originY]);
+  useAnimatedReaction(
+    () => baseY.value - scrollY.value,
+    (next) => {
+      originX.value = baseX.value;
+      originY.value = next;
+    },
+  );
+  const measure = () => {
+    const scroll = scrollRef.current;
+    const inner = scroll?.getInnerViewRef();
+    const self = wrapper.current;
+    if (!scroll || !inner || !self) return;
+    // 콘텐츠 안 위치(스크롤과 무관) + 스크롤 창의 화면 위치 = 스크롤 0일 때 원점
+    self.measureLayout(inner, (x, y) => {
+      scroll.measureInWindow((scrollX, scrollTop) => {
+        baseX.value = scrollX + x;
+        baseY.value = scrollTop + y;
+      });
+    });
+  };
+  return (
+    <View ref={wrapper} collapsable={false} style={wrapperStyle} onLayout={measure}>
+      <GlassSurface {...surfaceProps} surface={surface} lensOrigin={surface === 'lens' ? lensOrigin : undefined}>
+        {children}
+      </GlassSurface>
+    </View>
+  );
+}
+
+function HomeTripCard({ group, trip, coverPhotoUri, fallbackOption, scrollY, scrollRef, onPress }: { group: Group; trip: Trip; coverPhotoUri?: string; fallbackOption: number; scrollY: SharedValue<number>; scrollRef: RefObject<ScrollViewInstance | null>; onPress: () => void }) {
   const styles = useAppStyles();
   const { width } = useWindowDimensions();
   const total = trip.expenses.reduce((sum, expense) => sum + expense.amount, 0);
@@ -6565,11 +6711,12 @@ function HomeTripCard({ group, trip, coverPhotoUri, fallbackOption, onPress }: {
   const region = `${trip.destination}${trip.detailAddress ? ` · ${trip.detailAddress}` : ''}${group.members.length ? ` · ${group.members.length}명` : ''}`;
   return (
     <Pressable
-      style={({ pressed }) => [styles.homeTripCard, pressed && styles.homeTripCardPressed]}
+      style={({ pressed }) => [styles.homeTripCardShell, pressed && styles.homeTripCardPressed]}
       onPress={onPress}
       accessibilityRole="button"
       accessibilityLabel={`${trip.name}, ${region}, ${money(total)}, ${status}. 여행 상세 보기`}
     >
+      <ScrollLensSurface scrollY={scrollY} scrollRef={scrollRef} kind="card" radius={HOME_HERO_RADIUS} style={styles.homeTripCardBody}>
       <View style={styles.homeTripCardTop}>
         <View style={styles.neutralChip}><Text style={styles.neutralChipText} numberOfLines={1}>{formatJournalDate(trip.dateRange)}</Text></View>
         <Text style={styles.homeTripCardScript} numberOfLines={1}>{trip.name}</Text>
@@ -6589,6 +6736,7 @@ function HomeTripCard({ group, trip, coverPhotoUri, fallbackOption, onPress }: {
           <JournalStatusChip status={status} />
         </View>
       </View>
+      </ScrollLensSurface>
     </Pressable>
   );
 }
@@ -6668,6 +6816,34 @@ function ThemePickerCard() {
   );
 }
 
+// 설정 > 화면 테마 아래 "유리 효과 줄이기" (구성안 §3b-2). iOS 투명도 줄이기가 켜져 있으면 켜진 채 잠김.
+function GlassReduceToggleCard() {
+  const styles = useAppStyles();
+  const { reduced, systemReduced, appReduced, setReduced } = useGlassPrefs();
+  const checked = systemReduced || appReduced;
+  return (
+    <View style={styles.accountSettingsCard}>
+      <Pressable
+        style={styles.accountToggleRow}
+        onPress={() => setReduced(!appReduced)}
+        disabled={systemReduced}
+        accessibilityRole="switch"
+        accessibilityLabel="유리 효과 줄이기"
+        accessibilityState={{ checked: reduced, disabled: systemReduced }}
+      >
+        <View style={styles.accountToggleCopy}>
+          <Text style={styles.accountRowTitle}>유리 효과 줄이기</Text>
+          <Text style={styles.accountRowDescription}>흐림·렌즈를 끄고 진한 바탕으로 보여요. 글씨가 잘 안 보이거나 폰이 느릴 때 켜 주세요.</Text>
+          {systemReduced ? <Text style={styles.accountRowDescription}>휴대폰 설정에서 켜져 있어요</Text> : null}
+        </View>
+        <View style={[styles.settingToggle, checked && styles.settingToggleOn, systemReduced && styles.disabledText]}>
+          <View style={[styles.settingToggleKnob, checked && styles.settingToggleKnobOn]} />
+        </View>
+      </Pressable>
+    </View>
+  );
+}
+
 const themeBackgrounds: Record<ThemeId, number> = {
   A: require('./assets/theme/bg-A.png'),
   B: require('./assets/theme/bg-B.png'),
@@ -6737,6 +6913,16 @@ const createAppStyles = (t: Theme) => StyleSheet.create({
   },
   header: { height: 52, flexDirection: 'row', alignItems: 'center', paddingHorizontal: 18 },
   headerActions: { marginLeft: 'auto', flexDirection: 'row', alignItems: 'center', gap: 12 },
+  // 헤더 아래 화면 몸통: 스크롤 콘텐츠(흐림 대상) + 떠 있는 헤더·탭·+ 원·토스트(형제)
+  screenBody: { flex: 1 },
+  screenScroll: { flex: 1 },
+  floatingHeader: { position: 'absolute', top: FLOATING_HEADER_TOP, left: BOTTOM_NAV_SIDE, right: BOTTOM_NAV_SIDE, height: FLOATING_HEADER_SIZE, flexDirection: 'row', alignItems: 'center', gap: 8 },
+  floatingHeaderCircle: { width: FLOATING_HEADER_SIZE, height: FLOATING_HEADER_SIZE, alignItems: 'center', justifyContent: 'center' },
+  floatingHeaderCirclePress: { width: FLOATING_HEADER_SIZE, height: FLOATING_HEADER_SIZE, borderRadius: FLOATING_HEADER_SIZE / 2, alignItems: 'center', justifyContent: 'center' },
+  floatingHeaderSpacer: { width: FLOATING_HEADER_SIZE, height: FLOATING_HEADER_SIZE },
+  floatingHeaderTitleSlot: { flex: 1, minWidth: 0, alignItems: 'center' },
+  floatingHeaderTitlePill: { height: FLOATING_HEADER_SIZE, maxWidth: '100%', paddingHorizontal: 18, justifyContent: 'center' },
+  floatingHeaderTitle: { color: t.ink, fontSize: 15, fontWeight: '800' },
   authGateHeader: { height: 64, flexDirection: 'row', alignItems: 'center', paddingHorizontal: 26 },
   authGateDiagnostic: { paddingHorizontal: 26 },
   authGateContent: { flexGrow: 1, paddingHorizontal: 26, paddingTop: 26, paddingBottom: 30, justifyContent: 'center' },
@@ -6781,6 +6967,7 @@ const createAppStyles = (t: Theme) => StyleSheet.create({
   brandTagline: { color: t.muted, fontSize: 8, lineHeight: 12, fontWeight: '700', letterSpacing: 1.05 },
   headerContext: { color: t.ink, fontSize: 14, fontWeight: '700', marginLeft: 10, maxWidth: '55%' },
   backButton: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center', borderRadius: 22, backgroundColor: t.glass, borderWidth: 1, borderColor: t.glassEdge },
+  backButtonBare: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center', borderRadius: 22 },
   backButtonDisabled: { opacity: 0.45 },
   backText: { color: t.ink, fontSize: 28, lineHeight: 30, marginTop: -3 },
   content: { paddingHorizontal: 22, paddingTop: 14, paddingBottom: 32 },
@@ -6925,11 +7112,13 @@ const createAppStyles = (t: Theme) => StyleSheet.create({
   journalTripStamp: { maxWidth: '52%', alignItems: 'flex-end', borderRightWidth: 2, borderRightColor: t.accentRust, paddingRight: 8, paddingBottom: 2 },
   journalTripStampDate: { color: t.muted, fontSize: 9 },
   journalTripStampPlace: { color: t.link, fontFamily: Platform.select({ ios: 'Snell Roundhand', android: 'cursive', default: 'serif' }), fontSize: 23, fontStyle: 'italic', letterSpacing: 0.3, marginTop: 1 },
-  homeTripCard: { backgroundColor: t.glass, borderWidth: 1, borderColor: t.glassEdge, borderRadius: t.radius.photo, boxShadow: `0px 8px 24px ${t.shadow}`, padding: 12, gap: 10, marginBottom: 12 },
+  // 홈 대표 카드 = 렌즈 판(모서리 30). 사진은 안쪽 모서리 20 + 흰 0.5 안쪽 선
+  homeTripCardShell: { marginBottom: 12 },
+  homeTripCardBody: { padding: 12, gap: 10 },
   homeTripCardPressed: { transform: [{ scale: 0.98 }] },
   homeTripCardTop: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   homeTripCardScript: { flex: 1, minWidth: 0, color: t.link, fontSize: 15, fontWeight: '700', fontStyle: 'italic' },
-  homeTripCardPhoto: { height: 178, borderRadius: 18, borderWidth: 1, borderColor: t.glassEdge, overflow: 'hidden', backgroundColor: t.skeleton },
+  homeTripCardPhoto: { height: 178, borderRadius: 20, borderWidth: 0.5, borderColor: t.rimTop, overflow: 'hidden', backgroundColor: t.skeleton },
   homeTripCardPhotoImage: { ...StyleSheet.absoluteFill, width: undefined, height: undefined },
   homeTripCardBottom: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 2 },
   homeTripCardTitleBlock: { flex: 1, minWidth: 0 },
@@ -6966,18 +7155,18 @@ const createAppStyles = (t: Theme) => StyleSheet.create({
   journalTripAmount: { color: t.ink, fontFamily: t.headingFamily, fontSize: 12 },
   journalTripPeople: { color: t.muted, fontSize: 10, marginTop: 2 },
   journalLocalNote: { color: t.muted, fontSize: 10, textAlign: 'center', marginTop: 18 },
-  bottomNavigation: { minHeight: 72, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-around', marginHorizontal: 12, marginBottom: BOTTOM_NAV_GAP, borderRadius: t.radius.nav, paddingHorizontal: 4, paddingVertical: 6 },
-  tabItem: { flex: 1, minWidth: 56, maxWidth: 62, minHeight: 60, alignItems: 'center', justifyContent: 'center' },
-  tabIconWrap: { width: 34, height: 34, borderRadius: 17, alignItems: 'center', justifyContent: 'center' },
-  activeTabIconWrap: { borderWidth: 1.5, borderColor: t.navSelectedRing, backgroundColor: withAlpha(t.navSelectedRing, 0.14) },
-  activeTabRouteDot: { position: 'absolute', width: 7, height: 7, borderRadius: 3.5, top: 0, right: 0, backgroundColor: t.navSelectedDot },
+  bottomNavigation: { position: 'absolute', left: BOTTOM_NAV_SIDE, bottom: BOTTOM_NAV_GAP, height: BOTTOM_NAV_HEIGHT, flexDirection: 'row', alignItems: 'center', paddingHorizontal: 6, paddingVertical: 5 },
+  tabItem: { flex: 1, minWidth: 0, alignSelf: 'stretch', alignItems: 'center', justifyContent: 'center' },
+  // 선택 = 안쪽 캡슐(높이 54): navSelectedRing 14% + 위 하이라이트 + 1px rimTop
+  tabSelectedCapsule: { ...StyleSheet.absoluteFill, borderRadius: 27, overflow: 'hidden', backgroundColor: withAlpha(t.navSelectedRing, 0.14), borderWidth: 1, borderColor: t.rimTop },
+  tabIconWrap: { width: 26, height: 24, alignItems: 'center', justifyContent: 'center' },
+  tabIconDisabled: { opacity: 0.5 },
   navIcon: { width: 22, height: 22, tintColor: t.navIcon },
   activeNavIcon: { tintColor: t.navSelectedRing },
   navFriendBadge: { position: 'absolute', width: 8, height: 8, borderRadius: 4, top: -1, right: -1, backgroundColor: t.navSelectedDot, borderWidth: 1, borderColor: t.pageBg },
-  navFriendBadgeSelected: { left: -2, right: undefined },
-  tabItemDisabled: { opacity: 0.4 },
-  tabLabel: { color: t.navIcon, fontSize: 12, fontWeight: '700', marginTop: 2 },
-  activeTabLabel: { color: t.navSelectedRing },
+  tabLabel: { color: t.navIcon, fontSize: 12, fontWeight: '700', marginTop: 2, paddingHorizontal: 2 },
+  activeTabLabel: { color: t.navSelectedRing, fontWeight: '800' },
+  tabLabelDisabled: { color: t.disabledText },
   eyebrow: { color: t.link, fontSize: 10, fontWeight: '700', letterSpacing: 1.8, marginBottom: 10 },
   pageTitle: { color: t.ink, fontFamily: t.headingFamily, fontSize: 29, lineHeight: 38, fontWeight: t.headingWeight, letterSpacing: -0.3 },
   pageDescription: { color: t.muted, fontSize: 14, lineHeight: 21, marginTop: 9, marginBottom: 22 },
@@ -7145,8 +7334,10 @@ const createAppStyles = (t: Theme) => StyleSheet.create({
   tripSummaryStatValue: { color: t.ink, fontSize: 18, fontWeight: '800', fontVariant: ['tabular-nums'] },
   expenseLockedNote: { color: t.muted, fontSize: 13, textAlign: 'center', marginBottom: 8 },
   dangerZone: { marginTop: 24 },
-  addExpenseFab: { position: 'absolute', right: 20, width: 56, height: 56, borderRadius: 28, backgroundColor: t.primary, alignItems: 'center', justifyContent: 'center', boxShadow: `0px 6px 16px ${withAlpha(t.primary, 0.24)}` },
+  addExpenseFab: { position: 'absolute', right: BOTTOM_NAV_SIDE },
+  addExpenseFabFill: { backgroundColor: t.primaryGlass },
   addExpenseFabPressed: { backgroundColor: t.primaryPressed },
+  addExpenseFabCenter: { ...StyleSheet.absoluteFill, alignItems: 'center', justifyContent: 'center' },
   addExpenseFabText: { color: t.onPrimary, fontSize: 30, lineHeight: 34, fontWeight: '500' },
   editTripButton: { minWidth: 52, minHeight: 48, marginTop: 2, paddingHorizontal: 12, borderRadius: 24, backgroundColor: t.glass, borderWidth: 1, borderColor: t.line, alignItems: 'center', justifyContent: 'center' },
   editTripButtonText: { color: t.link, fontSize: 12, fontWeight: '700' },

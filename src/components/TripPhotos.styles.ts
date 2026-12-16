@@ -9,7 +9,7 @@ export const useTripPhotosStyles = makeStyleHook((t: Theme) => StyleSheet.create
   note: { color: t.muted, fontSize: 10, marginTop: 3 },
   addButton: { minHeight: 36, justifyContent: 'center', paddingHorizontal: 13, borderRadius: 18, backgroundColor: t.primaryPale },
   addButtonText: { color: t.primaryPaleText, fontSize: 11, fontWeight: '700' },
-  empty: { minHeight: 82, justifyContent: 'center', alignItems: 'center', backgroundColor: t.glass, borderRadius: 10, padding: 14 },
+  empty: { minHeight: 82, justifyContent: 'center', alignItems: 'center', backgroundColor: t.surfaceAlt, borderRadius: 10, padding: 14 },
   emptyTitle: { color: t.ink, fontSize: 12, fontWeight: '700' },
   emptyText: { color: t.muted, fontSize: 10, marginTop: 4, textAlign: 'center' },
   photoList: { gap: 9, paddingBottom: 4 },

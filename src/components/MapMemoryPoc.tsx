@@ -155,14 +155,14 @@ export function MapMemoryPoc({ photos, onClose }: { photos: MapMemoryPocPhoto[];
 }
 
 const useMapMemoryPocStyles = makeStyleHook((t: Theme) => StyleSheet.create({
-  panel: { borderWidth: 1, borderColor: t.line, borderRadius: 10, padding: 12, marginBottom: 14, backgroundColor: t.glass },
+  panel: { borderWidth: 1, borderColor: t.line, borderRadius: 10, padding: 12, marginBottom: 14, backgroundColor: t.surfaceAlt },
   headerRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 },
   title: { fontSize: 15, fontWeight: '800', color: t.ink },
   close: { fontSize: 14, fontWeight: '700', color: t.link },
   mapBox: { height: 220, overflow: 'hidden', borderRadius: 8, backgroundColor: t.skeleton, marginBottom: 8 },
   map: { flex: 1 },
   row: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginBottom: 8 },
-  chip: { paddingHorizontal: 10, paddingVertical: 7, borderRadius: 16, borderWidth: 1, borderColor: t.line, backgroundColor: t.glass },
+  chip: { paddingHorizontal: 10, paddingVertical: 7, borderRadius: 16, borderWidth: 1, borderColor: t.line, backgroundColor: t.surfaceAlt },
   chipActive: { borderColor: t.primary, backgroundColor: t.primaryPale },
   chipText: { fontSize: 13, color: t.ink, fontWeight: '600' },
   chipTextActive: { color: t.primaryPaleText },

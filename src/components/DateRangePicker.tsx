@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Keyboard, Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { colors } from '../theme/colors';
+import { makeStyleHook } from '../theme/ThemeContext';
+import type { Theme } from '../theme/themes';
 
 function dayNumber(date: Date) {
   return new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime();
@@ -27,6 +28,7 @@ export function DateRangePicker({
   onStartDateChange: (date: Date) => void;
   onEndDateChange: (date: Date) => void;
 }) {
+  const styles = useDateRangeStyles();
   const [visible, setVisible] = useState(false);
 
   const openCalendar = () => {
@@ -84,6 +86,7 @@ function CalendarRangeModal({
   onCancel: () => void;
   onConfirm: (start: Date, end: Date) => void;
 }) {
+  const styles = useDateRangeStyles();
   const [month, setMonth] = useState(() => {
     const initial = startDate ?? new Date();
     return new Date(initial.getFullYear(), initial.getMonth(), 1);
@@ -215,7 +218,7 @@ function CalendarRangeModal({
               style={[styles.confirmButton, (!draftStart || !draftEnd) && styles.disabledConfirmButton]}
               accessibilityRole="button"
             >
-              <Text style={styles.confirmButtonText}>이 기간으로 선택</Text>
+              <Text style={[styles.confirmButtonText, (!draftStart || !draftEnd) && styles.disabledConfirmText]}>이 기간으로 선택</Text>
             </Pressable>
           </View>
         </View>
@@ -224,45 +227,46 @@ function CalendarRangeModal({
   );
 }
 
-const styles = StyleSheet.create({
+const useDateRangeStyles = makeStyleHook((t: Theme) => StyleSheet.create({
   field: { marginBottom: 17 },
-  label: { color: colors.ink, fontSize: 13, fontWeight: '700', marginBottom: 8, marginTop: 4 },
-  dateRangeButton: { minHeight: 76, borderRadius: 5, borderWidth: 1, borderColor: colors.line, backgroundColor: colors.surface, paddingHorizontal: 14, flexDirection: 'row', alignItems: 'center' },
-  dateRangeIcon: { width: 42, height: 42, borderRadius: 21, backgroundColor: colors.primaryPale, alignItems: 'center', justifyContent: 'center', marginRight: 12 },
-  dateRangeIconText: { color: colors.primaryDark, fontSize: 21, fontWeight: '800' },
+  label: { color: t.ink, fontSize: 13, fontWeight: '700', marginBottom: 8, marginTop: 4 },
+  dateRangeButton: { minHeight: 76, borderRadius: 5, borderWidth: 1, borderColor: t.fieldEdge, backgroundColor: t.fieldBg, paddingHorizontal: 14, flexDirection: 'row', alignItems: 'center' },
+  dateRangeIcon: { width: 42, height: 42, borderRadius: 21, backgroundColor: t.primaryPale, alignItems: 'center', justifyContent: 'center', marginRight: 12 },
+  dateRangeIconText: { color: t.primaryPaleText, fontSize: 21, fontWeight: '800' },
   dateRangeTextWrap: { flex: 1 },
-  dateRangeTitle: { color: colors.ink, fontSize: 13, fontWeight: '700' },
-  dateRangeValue: { color: colors.primaryDark, fontSize: 12, fontWeight: '600', marginTop: 5 },
-  dateRangeChevron: { color: colors.muted, fontSize: 25, marginLeft: 8 },
-  placeholder: { color: colors.muted },
-  backdrop: { flex: 1, justifyContent: 'flex-end', backgroundColor: 'rgba(16, 37, 42, 0.42)' },
-  calendarSheet: { maxHeight: '90%', backgroundColor: colors.background, borderTopLeftRadius: 7, borderTopRightRadius: 7, paddingHorizontal: 20, paddingTop: 20, paddingBottom: 26 },
+  dateRangeTitle: { color: t.ink, fontSize: 13, fontWeight: '700' },
+  dateRangeValue: { color: t.link, fontSize: 12, fontWeight: '600', marginTop: 5 },
+  dateRangeChevron: { color: t.muted, fontSize: 25, marginLeft: 8 },
+  placeholder: { color: t.muted },
+  backdrop: { flex: 1, justifyContent: 'flex-end', backgroundColor: t.scrim },
+  calendarSheet: { maxHeight: '90%', backgroundColor: t.glassStrong, borderTopLeftRadius: 7, borderTopRightRadius: 7, paddingHorizontal: 20, paddingTop: 20, paddingBottom: 26 },
   calendarHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-  calendarTitle: { color: colors.ink, fontSize: 19, fontWeight: '800' },
-  calendarHint: { color: colors.muted, fontSize: 12, marginTop: 4 },
-  closeButton: { width: 34, height: 34, borderRadius: 17, backgroundColor: colors.surface, alignItems: 'center', justifyContent: 'center' },
-  closeText: { color: colors.ink, fontSize: 23, lineHeight: 26 },
+  calendarTitle: { color: t.ink, fontSize: 19, fontWeight: '800' },
+  calendarHint: { color: t.muted, fontSize: 12, marginTop: 4 },
+  closeButton: { width: 34, height: 34, borderRadius: 17, backgroundColor: t.neutralPale, alignItems: 'center', justifyContent: 'center' },
+  closeText: { color: t.ink, fontSize: 23, lineHeight: 26 },
   monthHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 14, marginBottom: 7 },
-  monthArrowButton: { width: 38, height: 38, alignItems: 'center', justifyContent: 'center', borderRadius: 19, backgroundColor: colors.surface },
-  monthArrow: { color: colors.primaryDark, fontSize: 27, lineHeight: 30 },
-  monthLabel: { color: colors.ink, fontSize: 17, fontWeight: '800' },
+  monthArrowButton: { width: 38, height: 38, alignItems: 'center', justifyContent: 'center', borderRadius: 19, backgroundColor: t.neutralPale },
+  monthArrow: { color: t.link, fontSize: 27, lineHeight: 30 },
+  monthLabel: { color: t.ink, fontSize: 17, fontWeight: '800' },
   weekdays: { flexDirection: 'row', marginBottom: 5 },
-  weekday: { width: `${100 / 7}%`, color: colors.muted, textAlign: 'center', fontSize: 12, fontWeight: '700', paddingVertical: 7 },
+  weekday: { width: `${100 / 7}%`, color: t.muted, textAlign: 'center', fontSize: 12, fontWeight: '700', paddingVertical: 7 },
   calendarScroll: { paddingBottom: 5 },
   daysGrid: { flexDirection: 'row', flexWrap: 'wrap' },
   dayCell: { width: `${100 / 7}%`, height: 45, alignItems: 'center', justifyContent: 'center' },
-  inRangeCell: { backgroundColor: colors.primaryPale },
+  inRangeCell: { backgroundColor: t.primaryPale },
   rangeStartCell: { borderTopLeftRadius: 23, borderBottomLeftRadius: 23 },
   rangeEndCell: { borderTopRightRadius: 23, borderBottomRightRadius: 23 },
   dayButton: { width: 38, height: 38, borderRadius: 19, alignItems: 'center', justifyContent: 'center' },
-  selectedDayButton: { backgroundColor: colors.primary },
-  dayText: { color: colors.ink, fontSize: 14, fontWeight: '600' },
-  selectedDayText: { color: '#FFFFFF', fontWeight: '800' },
-  rangeSummary: { color: colors.primaryDark, fontSize: 12, fontWeight: '700', textAlign: 'center', marginTop: 10 },
+  selectedDayButton: { backgroundColor: t.primary },
+  dayText: { color: t.ink, fontSize: 14, fontWeight: '600' },
+  selectedDayText: { color: t.onPrimary, fontWeight: '800' },
+  rangeSummary: { color: t.link, fontSize: 12, fontWeight: '700', textAlign: 'center', marginTop: 10 },
   calendarActions: { flexDirection: 'row', gap: 9, marginTop: 15 },
-  cancelButton: { minHeight: 48, flex: 1, borderRadius: 14, backgroundColor: colors.surface, alignItems: 'center', justifyContent: 'center' },
-  cancelButtonText: { color: colors.ink, fontSize: 13, fontWeight: '700' },
-  confirmButton: { minHeight: 48, flex: 2, borderRadius: 5, backgroundColor: colors.primary, alignItems: 'center', justifyContent: 'center' },
-  disabledConfirmButton: { opacity: 0.42 },
-  confirmButtonText: { color: '#FFFFFF', fontSize: 13, fontWeight: '800' },
-});
+  cancelButton: { minHeight: 48, flex: 1, borderRadius: 14, backgroundColor: t.secondaryBg, borderWidth: 1, borderColor: t.secondaryEdge, alignItems: 'center', justifyContent: 'center' },
+  cancelButtonText: { color: t.secondaryText, fontSize: 13, fontWeight: '700' },
+  confirmButton: { minHeight: 48, flex: 2, borderRadius: 5, backgroundColor: t.primary, alignItems: 'center', justifyContent: 'center' },
+  disabledConfirmButton: { backgroundColor: t.disabledBg },
+  disabledConfirmText: { color: t.disabledText },
+  confirmButtonText: { color: t.onPrimary, fontSize: 13, fontWeight: '800' },
+}));

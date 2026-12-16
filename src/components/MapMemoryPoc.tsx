@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Platform, Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import MapView, { PROVIDER_GOOGLE } from 'react-native-maps';
-import { colors } from '../theme/colors';
+import { makeStyleHook } from '../theme/ThemeContext';
+import type { Theme } from '../theme/themes';
 import { PhotoMapMarker, type PhotoMarkerMetrics, type PhotoMarkerVariant } from './PhotoMapMarker';
 
 export type MapMemoryPocPhoto = {
@@ -32,6 +33,7 @@ type FrameStats = { frames: number; slowFrames: number; worstMs: number };
  * 측정값은 JS 스레드 기준이라 네이티브 애니메이션·지도 렌더 성능을 그대로 보여 주지 않습니다.
  */
 export function MapMemoryPoc({ photos, onClose }: { photos: MapMemoryPocPhoto[]; onClose: () => void }) {
+  const styles = useMapMemoryPocStyles();
   const { width, height, scale } = useWindowDimensions();
   const [photoIndex, setPhotoIndex] = useState(0);
   const [variant, setVariant] = useState<PhotoMarkerVariant>('stack');
@@ -152,18 +154,18 @@ export function MapMemoryPoc({ photos, onClose }: { photos: MapMemoryPocPhoto[];
   );
 }
 
-const styles = StyleSheet.create({
-  panel: { borderWidth: 1, borderColor: colors.line, borderRadius: 10, padding: 12, marginBottom: 14, backgroundColor: colors.surface },
+const useMapMemoryPocStyles = makeStyleHook((t: Theme) => StyleSheet.create({
+  panel: { borderWidth: 1, borderColor: t.line, borderRadius: 10, padding: 12, marginBottom: 14, backgroundColor: t.glass },
   headerRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 },
-  title: { fontSize: 15, fontWeight: '800', color: colors.ink },
-  close: { fontSize: 14, fontWeight: '700', color: colors.primary },
-  mapBox: { height: 220, overflow: 'hidden', borderRadius: 8, backgroundColor: '#E7E3D9', marginBottom: 8 },
+  title: { fontSize: 15, fontWeight: '800', color: t.ink },
+  close: { fontSize: 14, fontWeight: '700', color: t.link },
+  mapBox: { height: 220, overflow: 'hidden', borderRadius: 8, backgroundColor: t.skeleton, marginBottom: 8 },
   map: { flex: 1 },
   row: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginBottom: 8 },
-  chip: { paddingHorizontal: 10, paddingVertical: 7, borderRadius: 16, borderWidth: 1, borderColor: colors.line, backgroundColor: colors.surface },
-  chipActive: { borderColor: colors.primary, backgroundColor: colors.primaryPale },
-  chipText: { fontSize: 13, color: colors.ink, fontWeight: '600' },
-  chipTextActive: { color: colors.primaryDark },
-  metric: { fontSize: 12, color: colors.ink, marginBottom: 3 },
-  note: { fontSize: 11, color: colors.muted, marginTop: 4, lineHeight: 16 },
-});
+  chip: { paddingHorizontal: 10, paddingVertical: 7, borderRadius: 16, borderWidth: 1, borderColor: t.line, backgroundColor: t.glass },
+  chipActive: { borderColor: t.primary, backgroundColor: t.primaryPale },
+  chipText: { fontSize: 13, color: t.ink, fontWeight: '600' },
+  chipTextActive: { color: t.primaryPaleText },
+  metric: { fontSize: 12, color: t.ink, marginBottom: 3 },
+  note: { fontSize: 11, color: t.muted, marginTop: 4, lineHeight: 16 },
+}));

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Animated, Easing, Image, Platform, StyleSheet, Text, View, type LayoutChangeEvent } from 'react-native';
 import { Marker } from 'react-native-maps';
-import { colors } from '../theme/colors';
+import { photoOverlay } from '../theme/themes';
 import { calculateInitialMarkerHeights, photoMarkerDimensions } from './photoMarkerGeometry';
 
 /** 지도 사진 마커 표현 방식입니다. drop: 낙하 썸네일 카드, stack: 대표 사진 스택 카드, diorama: 기울인 사진 바닥판 위 카드. */
@@ -147,6 +147,10 @@ export function PhotoMapMarker({
   );
 }
 
+// 지도 위 사진 마커는 테마와 무관하게 고정색(흰 테두리 + 그림자). 지도 타일이 항상 밝기 때문.
+const MARKER_FRAME = '#FFFFFF';
+const MARKER_PLACEHOLDER = 'rgba(0,0,0,0.12)';
+
 const cardShadow = {
   shadowColor: '#000',
   shadowOpacity: 0.28,
@@ -160,11 +164,11 @@ const styles = StyleSheet.create({
   card: {
     ...photoMarkerDimensions.card,
     borderRadius: 9,
-    backgroundColor: colors.surface,
+    backgroundColor: MARKER_FRAME,
     transform: [{ rotate: '-6deg' }],
     ...cardShadow,
   },
-  thumb: { ...photoMarkerDimensions.thumb, borderRadius: 6, backgroundColor: colors.line },
+  thumb: { ...photoMarkerDimensions.thumb, borderRadius: 6, backgroundColor: MARKER_PLACEHOLDER },
   tail: {
     width: 0,
     ...photoMarkerDimensions.tail,
@@ -172,7 +176,7 @@ const styles = StyleSheet.create({
     borderRightWidth: 7,
     borderLeftColor: 'transparent',
     borderRightColor: 'transparent',
-    borderTopColor: colors.surface,
+    borderTopColor: MARKER_FRAME,
   },
   stackWrapper: { alignItems: 'center', paddingHorizontal: 10, ...photoMarkerDimensions.stackWrapper },
   stackBody: { alignItems: 'center' },
@@ -182,16 +186,16 @@ const styles = StyleSheet.create({
     width: 50,
     height: 50,
     borderRadius: 9,
-    backgroundColor: colors.surface,
+    backgroundColor: MARKER_FRAME,
     borderWidth: 1,
-    borderColor: colors.line,
+    borderColor: MARKER_PLACEHOLDER,
   },
   stackBackNear: { transform: [{ rotate: '7deg' }, { translateX: 4 }] },
   stackBackFar: { transform: [{ rotate: '14deg' }, { translateX: 7 }, { translateY: -2 }] },
   stackCard: {
     padding: 3,
     borderRadius: 9,
-    backgroundColor: colors.surface,
+    backgroundColor: MARKER_FRAME,
     transform: [{ rotate: '-6deg' }],
     ...cardShadow,
   },
@@ -205,11 +209,11 @@ const styles = StyleSheet.create({
     borderRadius: 10,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: colors.primary,
+    backgroundColor: photoOverlay.bg,
     borderWidth: 2,
-    borderColor: colors.surface,
+    borderColor: MARKER_FRAME,
   },
-  badgeText: { color: colors.surface, fontSize: 10, fontWeight: '800' },
+  badgeText: { color: photoOverlay.text, fontSize: 10, fontWeight: '800' },
   groundShadow: {
     position: 'absolute',
     bottom: 0,
@@ -225,8 +229,8 @@ const styles = StyleSheet.create({
     borderRadius: 10,
     overflow: 'hidden',
     borderWidth: 2,
-    borderColor: colors.surface,
-    backgroundColor: colors.line,
+    borderColor: MARKER_FRAME,
+    backgroundColor: MARKER_PLACEHOLDER,
     transform: [{ perspective: 300 }, { rotateX: '55deg' }],
   },
   dioramaBaseImage: { width: '100%', height: '100%', opacity: 0.85 },
@@ -235,10 +239,10 @@ const styles = StyleSheet.create({
     bottom: 22,
     padding: 3,
     borderRadius: 8,
-    backgroundColor: colors.surface,
+    backgroundColor: MARKER_FRAME,
     ...cardShadow,
   },
-  dioramaThumb: { width: 40, height: 40, borderRadius: 5, backgroundColor: colors.line },
+  dioramaThumb: { width: 40, height: 40, borderRadius: 5, backgroundColor: MARKER_PLACEHOLDER },
 });
 
 const initialMarkerHeights = calculateInitialMarkerHeights(photoMarkerDimensions);

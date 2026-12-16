@@ -1,5 +1,6 @@
 import { InputAccessoryView, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
-import { colors } from '../theme/colors';
+import { makeStyleHook } from '../theme/ThemeContext';
+import type { Theme } from '../theme/themes';
 
 export function KeyboardActionAccessory({
   nativeID,
@@ -10,6 +11,7 @@ export function KeyboardActionAccessory({
   label?: string;
   onPress: () => void;
 }) {
+  const styles = useAccessoryStyles();
   if (Platform.OS !== 'ios') return null;
 
   return (
@@ -23,8 +25,8 @@ export function KeyboardActionAccessory({
   );
 }
 
-const styles = StyleSheet.create({
-  toolbar: { minHeight: 44, flexDirection: 'row', justifyContent: 'flex-end', alignItems: 'center', paddingHorizontal: 14, backgroundColor: colors.background, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.line },
+const useAccessoryStyles = makeStyleHook((t: Theme) => StyleSheet.create({
+  toolbar: { minHeight: 44, flexDirection: 'row', justifyContent: 'flex-end', alignItems: 'center', paddingHorizontal: 14, backgroundColor: t.glassStrong, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: t.line },
   actionButton: { minWidth: 56, minHeight: 38, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 10 },
-  actionText: { color: colors.primaryDark, fontSize: 15, fontWeight: '700' },
-});
+  actionText: { color: t.link, fontSize: 15, fontWeight: '700' },
+}));

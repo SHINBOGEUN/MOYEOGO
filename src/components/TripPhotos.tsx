@@ -6,7 +6,7 @@ import type { TripPhoto } from '../domain/models';
 import { coordinatesFromExif } from '../domain/photoLocation';
 import { appendTripPhotos, copyTripPhotoBatch, isTripPhotoDraft, removeTripPhoto, TripPhotoBatchError } from '../data/localGroupPhotos';
 import { createIdempotencyKey } from '../data/remoteTripSync';
-import { styles } from './TripPhotos.styles';
+import { useTripPhotosStyles } from './TripPhotos.styles';
 
 export function TripPhotos({ accountId, groupId, tripId, photos, coverPhotoId, shared, onChange, onCoverPhotoChange, onSharePhotos, onRemovePhoto }: {
   accountId: string;
@@ -21,6 +21,7 @@ export function TripPhotos({ accountId, groupId, tripId, photos, coverPhotoId, s
   /** Return false to keep the photo visible when a remote deletion fails. */
   onRemovePhoto?: (photo: TripPhoto) => void | boolean | Promise<void | boolean>;
 }) {
+  const styles = useTripPhotosStyles();
   const [busy, setBusy] = useState(false);
   const operation = useRef(false);
   const drafts = photos.filter(isTripPhotoDraft);

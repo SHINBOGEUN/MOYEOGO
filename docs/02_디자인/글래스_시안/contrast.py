@@ -42,6 +42,12 @@ def run():
         strong = [over(t["glassStrong"], b) for b in bg]
         field = [over(t["fieldBg"], c) for c in card]
         solid = lambda c: [parse(c)]
+        r_, g_, b_, a_ = parse(t["buttonSheen"]); halfSheen = (r_, g_, b_, a_ * 0.5)  # 글자 줄(높이 중간)의 광택 = 절반
+        cardV2 = [over(t["glassV2"], b) for b in bg]
+        cardV2 = cardV2 + [over(t["sheenTop"], c) for c in cardV2]
+        btnP = [over(halfSheen, over(t["primaryGlass"], c)) for c in cardV2] + [over(t["primaryGlass"], c) for c in cardV2]
+        btnS = [over(halfSheen, over(t["successGlass"], c)) for c in cardV2] + [over(t["successGlass"], c) for c in cardV2]
+        btnSec = [over(t["secondaryGlass"], c) for c in cardV2]
         mapTiles = [parse("#FFFFFF"), parse("#F2EFE9"), parse("#AADAFF"), parse("#C8E6C9")]  # 밝은 기본 지도: 흰 길·바탕·물·공원
         mapCard = [over(t["glassStrong"], m) for m in mapTiles]
         photoScrim = [over("rgba(0,0,0,0.55)", parse("#FFFFFF")), over("rgba(0,0,0,0.55)", parse("#FFF3D6"))]
@@ -73,6 +79,16 @@ def run():
          ("링크 / 지도 위 카드", "link", mapCard, 4.5),
          ("흰 글자 / 사진 위 검정55%(흰 사진)", "#FFFFFF", photoScrim, 4.5),
          ("onDanger / danger 눌림", "onDanger", solid(t["dangerPressed"]), 4.5),
+         # v2 리퀴드 글래스: 더 투명한 카드 + 위쪽 광택(sheen)까지 겹친 최악값, 색 유리 버튼
+         ("v2 본문 ink / 카드(광택 포함)", "ink", cardV2, 4.5), ("v2 보조 muted / 카드(광택 포함)", "muted", cardV2, 4.5),
+         ("v2 메타 faint / 카드(광택 포함)", "faint", cardV2, 4.5), ("v2 링크 / 카드(광택 포함)", "link", cardV2, 4.5),
+         ("v2 칩 진행중 / 카드", "primaryPaleText", on("primaryPale", cardV2), 4.5), ("v2 칩 정산완료 / 카드", "successText", on("successPale", cardV2), 4.5),
+         ("v2 칩 정산대기 / 카드", "warnText", on("warnPale", cardV2), 4.5),
+         ("v2 onPrimary / 색 유리 버튼(글자 줄 광택)", "onPrimary", btnP, 4.5), ("v2 onSuccess / 정산 유리 버튼", "onSuccess", btnS, 4.5),
+         ("v2 보조 유리 버튼 글자", "secondaryText", btnSec, 4.5), ("v2 색 유리 버튼 면 / 카드", "primaryGlass", cardV2, 3.0),
+         ("v2 맨 배경 위 ink(큰 글자)", "ink", bg, 3.0),
+         ("v2 비활성 탭(지도) disabledText / 탭 렌즈", "disabledText", [over(t["glassOnBlur"], b) for b in bg], 3.0),
+         ("v2 유리 효과 줄이기: muted / glassStrong", "muted", strong, 4.5),
         ]
         out.append(f"\n### {k} {t['name']}\n\n| 쌍 | 최저 대비 | 기준 | 결과 |\n|---|---|---|---|")
         for label, tok, bases, need in pairs:

@@ -1,0 +1,187 @@
+<!DOCTYPE html><html lang="ko"><head><meta charset="utf-8"><title>모여Go 리퀴드 글래스 v2 C</title>
+<style>:root{--page:#dcecf4;--capc:#4a4a4a;--scrimV2:linear-gradient(180deg,rgba(0,0,0,0),rgba(10,30,45,.12));--bg:linear-gradient(165deg,#EAF6FB 0%,#E3F0FB 50%,#EEF8F3 100%);--b1:#4FD1DF;--b2:#7AA6FF;--b3:#8FE6BD;--b4:#FF9D7E;--bop:0.8;--glass:rgba(255,255,255,0.70);--glassBlur:rgba(255,255,255,0.55);--glass2:rgba(255,255,255,0.82);--blur:25px;--edge:rgba(255,255,255,0.85);--edge2:rgba(15,42,58,0.06);--shadow:0 8px 24px rgba(30,80,120,0.14);--ink:#0F2A3A;--muted:#35525F;--faint:#456170;--link:#0A6670;--primary:#0E7C86;--onPrimary:#FFFFFF;--chipP:#D3ECEF;--chipPT:#0A5D65;--chipG:#DCEEE3;--chipGT:#1B5E3E;--chipO:#F8E6D6;--chipOT:#8A4612;--chipN:rgba(15,42,58,0.07);--chipNT:#2D4653;--green:#24734F;--onGreen:#FFFFFF;--danger:#A3221B;--secBg:rgba(255,255,255,0.78);--secEdge:#5F7D8A;--secText:#0F2A3A;--field:rgba(255,255,255,0.80);--fieldEdge:#5F7D8A;--teal:#0E7C86;--rust:#E0603F;--navIcon:#2F6670;--navRing:#0E7C86;--navDot:#E0603F;--navSel:rgba(14,124,134,0.14);--togOn:#0E7C86;--disBg:#D5E2E8;--disText:#56707C;--togOff:#5F7D8A;--head:"Pretendard","Apple SD Gothic Neo","Malgun Gothic",sans-serif;--headW:800;--line:rgba(15,42,58,0.12);--glassV2:rgba(255,255,255,0.52);--glassBarV2:rgba(255,255,255,0.60);--rimTop:rgba(255,255,255,0.95);--rimBottom:rgba(255,255,255,0.20);--sheenTop:rgba(255,255,255,0.50);--sheenBottom:rgba(255,255,255,0.00);--specular:rgba(255,255,255,0.90);--primaryGlass:rgba(11,104,113,0.94);--buttonSheen:rgba(255,255,255,0.16);--secondaryGlass:rgba(255,255,255,0.40);--successGlass:rgba(29,96,66,0.94);--shadowDeep:rgba(20,70,110,0.20);--shadowContact:rgba(20,70,110,0.12);}
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:var(--page);font-family:"Pretendard","Apple SD Gothic Neo","Malgun Gothic",sans-serif;padding:36px 28px}
+.stage{display:flex;gap:36px;justify-content:center;align-items:flex-start}
+.col{display:flex;flex-direction:column;align-items:center;gap:14px}
+.cap{font-size:14px;color:var(--capc);font-weight:600}
+.phone{width:390px;height:844px;border-radius:48px;position:relative;overflow:hidden;background:var(--bg);color:var(--ink);
+ box-shadow:0 0 0 10px #0b0b0f,0 0 0 11px #3a3a44,0 30px 70px rgba(0,0,0,.3)}
+.blob{position:absolute;border-radius:50%;filter:blur(18px);opacity:var(--bop)}
+.scr{position:absolute;inset:0;display:flex;flex-direction:column;padding:0 18px}
+.sb{height:50px;display:flex;align-items:flex-end;justify-content:space-between;padding:0 14px 8px;font-size:15px;font-weight:700;flex:none}
+.sb i{display:inline-block;width:18px;height:10px;border:1.6px solid currentColor;border-radius:3px;margin-left:5px;position:relative}
+.sb i:after{content:"";position:absolute;inset:1.5px;right:4px;background:currentColor;border-radius:1px}
+.g{background:var(--glass);border:1px solid var(--edge);box-shadow:var(--shadow),inset 0 0 0 .5px var(--edge2);border-radius:22px}
+.blur{background:var(--glassBlur);-webkit-backdrop-filter:blur(var(--blur)) saturate(140%);backdrop-filter:blur(var(--blur)) saturate(140%)}
+.row{display:flex;align-items:center}
+.sp{flex:1}
+.h{font-family:var(--head);font-weight:var(--headW)}
+.btn{height:54px;border-radius:16px;border:0;width:100%;font-size:17px;font-weight:700;color:var(--onPrimary);background:var(--primary);font-family:inherit;box-shadow:0 6px 16px rgba(0,0,0,.14)}
+.btn.green{background:var(--green);color:var(--onGreen)}
+.sec2{height:48px;border-radius:14px;width:100%;font-size:15px;font-weight:700;color:var(--secText);background:var(--secBg);border:1px solid var(--secEdge);font-family:inherit}
+.fld{height:52px;border-radius:14px;background:var(--field);border:1px solid var(--fieldEdge);display:flex;align-items:center;padding:0 16px;font-size:16px;color:var(--ink)}
+.lbl{font-size:13px;font-weight:700;color:var(--muted);margin:0 0 7px 4px}
+.chip{display:inline-flex;align-items:center;height:24px;padding:0 9px;border-radius:12px;font-size:12px;font-weight:700;white-space:nowrap}
+.cP{background:var(--chipP);color:var(--chipPT)} .cG{background:var(--chipG);color:var(--chipGT)}
+.cO{background:var(--chipO);color:var(--chipOT)} .cN{background:var(--chipN);color:var(--chipNT)}
+.muted{color:var(--muted)} .faint{color:var(--faint)} .link{color:var(--link);font-weight:700}
+.av{width:44px;height:44px;display:flex;align-items:center;justify-content:center}
+.av b{width:36px;height:36px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:15px;color:#fff;
+ background:linear-gradient(135deg,#3f8f9a,#7a6fd0);border:2px solid var(--edge)}
+.top{height:52px;flex:none}
+.word{font-size:21px;font-weight:800;letter-spacing:-.02em}
+.word em{font-style:normal;color:var(--teal)}
+.nav{position:absolute;left:12px;right:12px;bottom:14px;min-height:72px;border-radius:26px;display:flex;justify-content:space-around;align-items:center;padding:0 6px;border:1px solid var(--edge);box-shadow:var(--shadow)}
+.nav a{width:62px;height:60px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;font-size:12px;font-weight:700;color:var(--navIcon);position:relative}
+.nav a.on{color:var(--navRing)}
+.nav a.off{opacity:.45}
+.nav a.on .ic{background:var(--navSel);box-shadow:0 0 0 1.5px var(--navRing)}
+.nav a.on .ic:after{content:"";position:absolute;width:7px;height:7px;border-radius:50%;background:var(--navDot);top:-1px;right:-1px}
+.ic{width:34px;height:34px;border-radius:50%;display:flex;align-items:center;justify-content:center;position:relative}
+.ic svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
+.sech{display:flex;align-items:center;justify-content:space-between;margin:16px 4px 8px}
+.sech h3{font-size:17px}
+.sech a{font-size:13px;min-height:44px;display:flex;align-items:center}
+.trip{display:flex;align-items:center;gap:12px;padding:10px 14px;min-height:66px;border-radius:18px;margin-bottom:8px}
+.date{width:44px;text-align:center;line-height:1.15}
+.date b{display:block;font-size:17px} .date span{font-size:12px;color:var(--muted);font-weight:700}
+.tn{font-size:15px;font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis} .td{font-size:12px;color:var(--muted);margin-top:2px}
+.amt{text-align:right;font-size:14px;font-weight:800} .amt div{margin-top:3px}
+.num{font-variant-numeric:tabular-nums}
+.tog{width:51px;height:31px;border-radius:16px;background:var(--togOn);padding:3px;display:flex;justify-content:flex-end}
+.tog i{width:25px;height:25px;border-radius:50%;background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.3)}
+.tc{flex:1;border-radius:18px;padding:6px;min-height:150px;position:relative;border:1.5px solid transparent}
+.tc.on{border:2.5px solid var(--navRing)}
+.tc .chk{position:absolute;top:-8px;right:-8px;width:24px;height:24px;border-radius:50%;background:var(--navRing);color:var(--onPrimary);font-size:14px;font-weight:900;display:flex;align-items:center;justify-content:center;border:2px solid var(--edge)}
+.prev{height:96px;border-radius:13px;overflow:hidden;position:relative}
+
+.lg{position:relative;background:linear-gradient(180deg,var(--sheenTop),var(--sheenBottom) 55%),var(--glassV2);border-radius:24px;
+ box-shadow:0 16px 40px var(--shadowDeep),0 2px 6px var(--shadowContact),inset 0 1px 0 var(--specular),inset 0 -1px 0 var(--rimBottom)}
+.lg:before{content:"";position:absolute;inset:0;border-radius:inherit;padding:1.2px;pointer-events:none;
+ background:linear-gradient(140deg,var(--rimTop) 0%,rgba(255,255,255,0) 32%,rgba(255,255,255,0) 62%,var(--rimTop) 100%);
+ -webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);-webkit-mask-composite:xor;mask-composite:exclude;opacity:.9}
+.bar{background:linear-gradient(180deg,var(--sheenTop),var(--sheenBottom) 60%),var(--glassBarV2);
+ -webkit-backdrop-filter:blur(14px) saturate(180%);backdrop-filter:blur(14px) saturate(180%)}
+.pill{border-radius:999px}
+.gbtn{height:54px;border-radius:999px;border:0;width:100%;font-size:17px;font-weight:800;color:var(--onPrimary);font-family:inherit;position:relative;
+ background:linear-gradient(180deg,var(--buttonSheen),rgba(255,255,255,0) 55%),var(--primaryGlass);
+ box-shadow:0 10px 24px var(--shadowDeep),inset 0 1px 0 rgba(255,255,255,.55),inset 0 -2px 6px rgba(0,0,0,.12)}
+.gbtn.s{background:linear-gradient(180deg,var(--buttonSheen),rgba(255,255,255,0) 55%),var(--successGlass);color:var(--onGreen)}
+.gbtn.sec{background:linear-gradient(180deg,var(--sheenTop),rgba(255,255,255,0) 60%),var(--secondaryGlass);color:var(--secText);height:48px;font-size:15px;
+ box-shadow:0 6px 16px var(--shadowContact),inset 0 1px 0 var(--specular),inset 0 0 0 1px var(--rimBottom)}
+.gbtn.dan{background:linear-gradient(180deg,var(--sheenTop),rgba(255,255,255,0) 60%),var(--secondaryGlass);color:var(--danger);height:48px;font-size:15px;
+ box-shadow:0 6px 16px var(--shadowContact),inset 0 1px 0 var(--specular),inset 0 0 0 1px var(--rimBottom)}
+.circ{width:44px;height:44px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:22px;color:var(--ink)}
+.tabv2{position:absolute;left:14px;right:78px;bottom:18px;height:64px;display:flex;align-items:center;justify-content:space-around;padding:0 6px}
+.tabv2 a{flex:1;height:54px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;font-size:12px;font-weight:700;color:var(--navIcon);border-radius:999px;position:relative}
+.tabv2 a.on{font-weight:800;color:var(--navRing);background:linear-gradient(180deg,var(--specular),rgba(255,255,255,0) 70%),var(--navSel);box-shadow:inset 0 0 0 1px var(--rimTop)}
+.tabv2 a.off{color:var(--disText)} .tabv2 a.off svg{opacity:.5}
+.tabv2.lensbar{-webkit-backdrop-filter:none;backdrop-filter:none;
+ background:linear-gradient(180deg,var(--sheenTop),var(--sheenBottom) 60%),linear-gradient(var(--glassBlur),var(--glassBlur)),var(--bg);
+ box-shadow:0 16px 40px var(--shadowDeep),0 2px 6px var(--shadowContact),inset 0 1px 0 var(--specular),inset 0 0 14px rgba(255,255,255,.28)}
+.tabv2 svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
+.fab{position:absolute;right:14px;bottom:18px;width:56px;height:64px;border-radius:999px;display:flex;align-items:center;justify-content:center}
+.fab b{font-size:30px;font-weight:400;color:var(--ink)}
+.under{position:absolute;left:0;right:0;pointer-events:none}
+</style></head><body><div class="stage"><div class="col"><div class="phone"><div class="blob" style="left:180px;top:-60px;width:300px;height:300px;background:radial-gradient(circle at 40% 40%,var(--b2),transparent 68%)"></div><div class="blob" style="left:-90px;top:260px;width:280px;height:280px;background:radial-gradient(circle at 40% 40%,var(--b1),transparent 68%)"></div><div class="blob" style="left:220px;top:470px;width:260px;height:260px;background:radial-gradient(circle at 40% 40%,var(--b3),transparent 68%)"></div><div class="blob" style="left:-40px;top:690px;width:200px;height:200px;background:radial-gradient(circle at 40% 40%,var(--b4),transparent 68%)"></div><div class="scr"><div class="sb"><span>9:41</span><span>5G <i></i></span></div>
+<div class="top row"><div class="row" style="gap:7px"><svg width="30" height="30" viewBox="0 0 40 40"><path d="M5 11 L15 7 L25 11 L35 7 L35 31 L25 35 L15 31 L5 35 Z" fill="var(--glass2)" stroke="var(--teal)" stroke-width="2.2" stroke-linejoin="round"/>
+<path d="M15 7 V31 M25 11 V35" stroke="var(--teal)" stroke-width="1.4" opacity=".55"/>
+<path d="M9 27 C14 25 13 18 19 18 S26 22 30 14" fill="none" stroke="var(--teal)" stroke-width="2" stroke-dasharray="2.6 2.6" stroke-linecap="round"/>
+<circle cx="30" cy="14" r="3.2" fill="var(--rust)"/></svg><span class="word">모여<em>Go</em></span></div><div class="sp"></div>
+<div class="circ bar lg pill" style="font-size:15px;font-weight:800;color:#fff;background:linear-gradient(135deg,#3f8f9a,#7a6fd0)">보</div></div>
+<div style="font-size:22px;font-weight:800;margin:10px 4px 12px;letter-spacing:-.02em">좋은 여행이에요, <span style="color:var(--teal)">지금도.</span></div>
+<div class="lg" style="padding:12px;border-radius:30px">
+ <div class="row" style="gap:8px;margin:0 2px 10px"><span class="chip cN">12.20 – 12.22</span><span style="font-size:15px;font-weight:800;font-style:italic;color:var(--link)">제주 먹방 원정대</span></div>
+ <div style="height:178px;border-radius:20px;overflow:hidden;box-shadow:inset 0 0 0 1px rgba(255,255,255,.5)"><svg viewBox="0 0 350 200" width="100%" height="100%" preserveAspectRatio="xMidYMid slice">
+<defs><linearGradient id="skyv2C" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f7b58c"/><stop offset=".55" stop-color="#f6d6b0"/><stop offset="1" stop-color="#bfe0e2"/></linearGradient>
+<linearGradient id="seav2C" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#5fb3c4"/><stop offset="1" stop-color="#2f7f93"/></linearGradient></defs>
+<rect width="350" height="200" fill="url(#skyv2C)"/><circle cx="250" cy="92" r="26" fill="#fff3d6" opacity=".95"/>
+<path d="M0 130 C60 95 110 80 170 70 C215 62 260 92 350 118 V200 H0Z" fill="#6f8f76"/>
+<path d="M0 142 C80 120 150 118 230 128 C280 134 320 140 350 138 V200 H0Z" fill="#4f7663"/>
+<rect y="150" width="350" height="50" fill="url(#seav2C)"/>
+<path d="M20 164h40M90 172h60M200 162h50M280 176h40" stroke="#e8f6f8" stroke-width="2" stroke-linecap="round" opacity=".7"/>
+<path d="M0 150 C40 146 70 152 110 149 S190 145 230 150 290 152 350 148" stroke="#f3e2c2" stroke-width="5" fill="none" opacity=".8"/></svg></div>
+ <div class="row" style="margin:12px 4px 2px;gap:10px"><div style="min-width:0"><div class="tn" style="font-size:17px">제주 먹방 원정대</div><div class="td">제주특별자치도 제주시 · 4명</div></div><div class="sp"></div>
+ <div class="amt num">₩842,000<div><span class="chip cP">진행중</span></div></div></div>
+</div>
+<div class="sech"><h3 class="h">최근 여행</h3><a class="link">모든 여행 보기 ›</a></div>
+<div class="lg row" style="gap:12px;padding:10px 16px;min-height:68px;border-radius:22px;margin-bottom:10px"><div class="date"><b>12.27</b><span>D-11</span></div><div class="sp" style="min-width:0"><div class="tn">연말 부산 모임</div><div class="td">부산 해운대구 · 5명</div></div><div class="amt num">₩0<div><span class="chip cN">여행 예정</span></div></div></div>
+<div class="lg row" style="gap:12px;padding:10px 16px;min-height:68px;border-radius:22px;margin-bottom:10px"><div class="date"><b>11.08</b><span>1박</span></div><div class="sp" style="min-width:0"><div class="tn">강릉 바다 기차여행</div><div class="td">강원 강릉시 · 3명</div></div><div class="amt num">₩386,000<div><span class="chip cG">정산완료</span></div></div></div>
+<div class="lg row" style="gap:12px;padding:10px 16px;min-height:68px;border-radius:22px;margin-bottom:10px"><div class="date"><b>10.12</b><span>당일</span></div><div class="sp" style="min-width:0"><div class="tn">가평 캠핑</div><div class="td">경기 가평군 · 5명</div></div><div class="amt num">₩512,000<div><span class="chip cO">정산대기</span></div></div></div>
+<div class="lg row" style="gap:12px;padding:10px 16px;min-height:68px;border-radius:22px;margin-bottom:10px"><div class="date"><b>09.03</b><span>2박</span></div><div class="sp" style="min-width:0"><div class="tn">여수 밤바다</div><div class="td">전남 여수시 · 4명</div></div><div class="amt num">₩624,000<div><span class="chip cG">정산완료</span></div></div></div>
+</div><nav style="right:14px" class="tabv2 bar lensbar lg pill"><a class=""><svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.2"/><path d="M3 19c.6-3.4 3-5 6-5s5.4 1.6 6 5"/><circle cx="17" cy="9" r="2.5"/><path d="M16.5 14c2.4.2 4 1.7 4.5 4.5"/></svg>모임</a><a class=""><svg viewBox="0 0 24 24"><circle cx="6" cy="18" r="2"/><circle cx="18" cy="6" r="2"/><path d="M8 18h6a3.5 3.5 0 0 0 0-7h-4a3.5 3.5 0 0 1 0-7h6" stroke-dasharray="2.2 2.4"/></svg>여행</a><a class="on"><svg viewBox="0 0 24 24"><path d="M4 11 12 4l8 7v8a1 1 0 0 1-1 1h-4v-5h-6v5H5a1 1 0 0 1-1-1z"/></svg>홈</a><a class="off"><svg viewBox="0 0 24 24"><path d="M3 6l6-2 6 2 6-2v14l-6 2-6-2-6 2z"/><path d="M9 4v14M15 6v14"/></svg>지도</a><a class=""><svg viewBox="0 0 24 24"><circle cx="10" cy="8" r="3.4"/><path d="M3.5 20c.7-3.8 3.3-5.6 6.5-5.6 1.6 0 3 .4 4.1 1.2"/><path d="M18 14v6M15 17h6"/></svg>친구</a></nav></div><div class="cap">홈 · 대표 카드·탭 = 렌즈(배경만 휨, 탭 밑 목록 안 비침)</div></div><div class="col"><div class="phone" style=""><div class="blob" style="left:-70px;top:-30px;width:280px;height:280px;background:radial-gradient(circle at 40% 40%,var(--b3),transparent 68%)"></div><div class="blob" style="left:230px;top:220px;width:220px;height:220px;background:radial-gradient(circle at 40% 40%,var(--b4),transparent 68%)"></div><div class="blob" style="left:180px;top:520px;width:300px;height:300px;background:radial-gradient(circle at 40% 40%,var(--b1),transparent 68%)"></div><div class="blob" style="left:-90px;top:620px;width:260px;height:260px;background:radial-gradient(circle at 40% 40%,var(--b2),transparent 68%)"></div><div class="scr" style="padding-top:0">
+<div style="height:108px"></div>
+<div class="lg" style="padding:16px 18px;margin-top:-6px">
+ <div class="row"><div class="h" style="font-size:22px">제주 먹방 원정대</div><div class="sp"></div><span class="chip cP">진행중</span></div>
+ <div class="td" style="font-size:13px;margin-top:4px">제주시 · 12.20 – 12.22 · 4명 · 총무 보근</div>
+ <div class="row" style="margin-top:14px;gap:10px">
+  <div class="sp lg" style="padding:10px 14px;border-radius:18px;box-shadow:inset 0 1px 0 var(--specular),0 4px 10px var(--shadowContact)"><div class="td" style="margin:0">총 지출</div><div class="num" style="font-size:20px;font-weight:800;margin-top:2px">₩842,000</div></div>
+  <div class="sp lg" style="padding:10px 14px;border-radius:18px;box-shadow:inset 0 1px 0 var(--specular),0 4px 10px var(--shadowContact)"><div class="td" style="margin:0">1인 부담</div><div class="num" style="font-size:20px;font-weight:800;margin-top:2px">₩210,500</div></div>
+ </div>
+</div>
+<div class="lg" style="padding:12px 16px 16px;margin-top:12px">
+ <div class="row" style="height:34px"><b class="h" style="font-size:17px">정산 결과</b><div class="sp"></div><span class="td" style="margin:0">3번 보내면 끝나요</span></div>
+ <div class="row" style="font-size:14px;margin:0 0 4px"><span class="muted">나(보근)는</span>&nbsp;<b class="num">₩209,500</b>&nbsp;<span class="muted">받아요</span></div>
+ <div class="row" style="gap:8px;min-height:50px;margin:4px -8px 0;padding:0 10px;border-radius:16px;background:linear-gradient(180deg,var(--specular),rgba(255,255,255,0) 60%),var(--chipP);box-shadow:inset 0 0 0 1px var(--rimBottom)"><b style="font-size:15px">서연</b><span class="muted">→</span><b style="font-size:15px">보근</b><span class="chip" style="background:var(--glass2);color:var(--chipPT)">내가 받을 돈</span><div class="sp"></div><b class="num" style="font-size:17px">₩160,500</b></div><div class="row" style="gap:8px;min-height:50px;margin:4px -8px 0;padding:0 10px;border-radius:16px;background:linear-gradient(180deg,var(--specular),rgba(255,255,255,0) 60%),var(--chipP);box-shadow:inset 0 0 0 1px var(--rimBottom)"><b style="font-size:15px">지훈</b><span class="muted">→</span><b style="font-size:15px">보근</b><span class="chip" style="background:var(--glass2);color:var(--chipPT)">내가 받을 돈</span><div class="sp"></div><b class="num" style="font-size:17px">₩49,000</b></div><div class="row" style="gap:8px;min-height:46px;border-top:1px solid var(--line)"><b style="font-size:15px">지훈</b><span class="muted">→</span><b style="font-size:15px">민지</b><div class="sp"></div><b class="num" style="font-size:16px">₩49,500</b></div>
+ <button class="gbtn s" style="margin-top:12px">정산 완료 처리</button>
+</div>
+<div class="lg" style="padding:4px 16px 4px;margin-top:12px">
+ <div class="row" style="height:44px"><b style="font-size:15px">지출 12건</b><div class="sp"></div><span class="link" style="font-size:13px">전체 보기 ›</span></div>
+ <div class="row" style="gap:12px;min-height:56px;border-top:1px solid var(--line)"><div class="circ" style="width:38px;height:38px;background:var(--chipN);font-size:14px;font-weight:800;color:var(--chipNT)">식</div><div class="sp"><div style="font-size:15px;font-weight:700">흑돼지 저녁</div><div class="td">보근 결제 · 4명</div></div><b class="num">₩248,000</b></div>
+ <div class="row" style="gap:12px;min-height:56px;border-top:1px solid var(--line)"><div class="circ" style="width:38px;height:38px;background:var(--chipN);font-size:14px;font-weight:800;color:var(--chipNT)">차</div><div class="sp"><div style="font-size:15px;font-weight:700">렌터카 2일</div><div class="td">민지 결제 · 4명</div></div><b class="num">₩186,000</b></div>
+</div>
+</div>
+<div style="position:absolute;left:0;right:0;top:0;padding:0 18px"><div class="sb"><span>9:41</span><span>5G <i></i></span></div>
+ <div class="row" style="height:52px;gap:10px"><div class="circ bar lg pill">‹</div><div class="sp"></div>
+ <div class="bar lg pill row" style="height:44px;padding:0 18px;font-weight:800;font-size:15px">여행 상세</div><div class="sp"></div><div class="circ bar lg pill" style="font-size:18px">⋯</div></div></div>
+<nav class="tabv2 bar lensbar lg pill"><a class=""><svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.2"/><path d="M3 19c.6-3.4 3-5 6-5s5.4 1.6 6 5"/><circle cx="17" cy="9" r="2.5"/><path d="M16.5 14c2.4.2 4 1.7 4.5 4.5"/></svg>모임</a><a class="on"><svg viewBox="0 0 24 24"><circle cx="6" cy="18" r="2"/><circle cx="18" cy="6" r="2"/><path d="M8 18h6a3.5 3.5 0 0 0 0-7h-4a3.5 3.5 0 0 1 0-7h6" stroke-dasharray="2.2 2.4"/></svg>여행</a><a class=""><svg viewBox="0 0 24 24"><path d="M4 11 12 4l8 7v8a1 1 0 0 1-1 1h-4v-5h-6v5H5a1 1 0 0 1-1-1z"/></svg>홈</a><a class="off"><svg viewBox="0 0 24 24"><path d="M3 6l6-2 6 2 6-2v14l-6 2-6-2-6 2z"/><path d="M9 4v14M15 6v14"/></svg>지도</a><a class=""><svg viewBox="0 0 24 24"><circle cx="10" cy="8" r="3.4"/><path d="M3.5 20c.7-3.8 3.3-5.6 6.5-5.6 1.6 0 3 .4 4.1 1.2"/><path d="M18 14v6M15 17h6"/></svg>친구</a></nav><div class="fab bar lg pill"><b>+</b></div></div><div class="cap">상세 · 헤더·+ = 흐림(목록 비침), 탭 = 렌즈</div></div><div class="col"><div class="phone" style="width:360px"><div class="blob" style="left:-70px;top:-30px;width:280px;height:280px;background:radial-gradient(circle at 40% 40%,var(--b3),transparent 68%)"></div><div class="blob" style="left:230px;top:220px;width:220px;height:220px;background:radial-gradient(circle at 40% 40%,var(--b4),transparent 68%)"></div><div class="blob" style="left:180px;top:520px;width:300px;height:300px;background:radial-gradient(circle at 40% 40%,var(--b1),transparent 68%)"></div><div class="blob" style="left:-90px;top:620px;width:260px;height:260px;background:radial-gradient(circle at 40% 40%,var(--b2),transparent 68%)"></div><div class="scr" style="padding-top:0">
+<div style="height:108px"></div>
+<div class="lg" style="padding:16px 18px;margin-top:-6px">
+ <div class="row"><div class="h" style="font-size:22px">제주 먹방 원정대</div><div class="sp"></div><span class="chip cP">진행중</span></div>
+ <div class="td" style="font-size:13px;margin-top:4px">제주시 · 12.20 – 12.22 · 4명 · 총무 보근</div>
+ <div class="row" style="margin-top:14px;gap:10px">
+  <div class="sp lg" style="padding:10px 14px;border-radius:18px;box-shadow:inset 0 1px 0 var(--specular),0 4px 10px var(--shadowContact)"><div class="td" style="margin:0">총 지출</div><div class="num" style="font-size:20px;font-weight:800;margin-top:2px">₩842,000</div></div>
+  <div class="sp lg" style="padding:10px 14px;border-radius:18px;box-shadow:inset 0 1px 0 var(--specular),0 4px 10px var(--shadowContact)"><div class="td" style="margin:0">1인 부담</div><div class="num" style="font-size:20px;font-weight:800;margin-top:2px">₩210,500</div></div>
+ </div>
+</div>
+<div class="lg" style="padding:12px 16px 16px;margin-top:12px">
+ <div class="row" style="height:34px"><b class="h" style="font-size:17px">정산 결과</b><div class="sp"></div><span class="td" style="margin:0">3번 보내면 끝나요</span></div>
+ <div class="row" style="font-size:14px;margin:0 0 4px"><span class="muted">나(보근)는</span>&nbsp;<b class="num">₩209,500</b>&nbsp;<span class="muted">받아요</span></div>
+ <div class="row" style="gap:8px;min-height:50px;margin:4px -8px 0;padding:0 10px;border-radius:16px;background:linear-gradient(180deg,var(--specular),rgba(255,255,255,0) 60%),var(--chipP);box-shadow:inset 0 0 0 1px var(--rimBottom)"><b style="font-size:15px">서연</b><span class="muted">→</span><b style="font-size:15px">보근</b><span class="chip" style="background:var(--glass2);color:var(--chipPT)">내가 받을 돈</span><div class="sp"></div><b class="num" style="font-size:17px">₩160,500</b></div><div class="row" style="gap:8px;min-height:50px;margin:4px -8px 0;padding:0 10px;border-radius:16px;background:linear-gradient(180deg,var(--specular),rgba(255,255,255,0) 60%),var(--chipP);box-shadow:inset 0 0 0 1px var(--rimBottom)"><b style="font-size:15px">지훈</b><span class="muted">→</span><b style="font-size:15px">보근</b><span class="chip" style="background:var(--glass2);color:var(--chipPT)">내가 받을 돈</span><div class="sp"></div><b class="num" style="font-size:17px">₩49,000</b></div><div class="row" style="gap:8px;min-height:46px;border-top:1px solid var(--line)"><b style="font-size:15px">지훈</b><span class="muted">→</span><b style="font-size:15px">민지</b><div class="sp"></div><b class="num" style="font-size:16px">₩49,500</b></div>
+ <button class="gbtn s" style="margin-top:12px">정산 완료 처리</button>
+</div>
+<div class="lg" style="padding:4px 16px 4px;margin-top:12px">
+ <div class="row" style="height:44px"><b style="font-size:15px">지출 12건</b><div class="sp"></div><span class="link" style="font-size:13px">전체 보기 ›</span></div>
+ <div class="row" style="gap:12px;min-height:56px;border-top:1px solid var(--line)"><div class="circ" style="width:38px;height:38px;background:var(--chipN);font-size:14px;font-weight:800;color:var(--chipNT)">식</div><div class="sp"><div style="font-size:15px;font-weight:700">흑돼지 저녁</div><div class="td">보근 결제 · 4명</div></div><b class="num">₩248,000</b></div>
+ <div class="row" style="gap:12px;min-height:56px;border-top:1px solid var(--line)"><div class="circ" style="width:38px;height:38px;background:var(--chipN);font-size:14px;font-weight:800;color:var(--chipNT)">차</div><div class="sp"><div style="font-size:15px;font-weight:700">렌터카 2일</div><div class="td">민지 결제 · 4명</div></div><b class="num">₩186,000</b></div>
+</div>
+</div>
+<div style="position:absolute;left:0;right:0;top:0;padding:0 18px"><div class="sb"><span>9:41</span><span>5G <i></i></span></div>
+ <div class="row" style="height:52px;gap:10px"><div class="circ bar lg pill">‹</div><div class="sp"></div>
+ <div class="bar lg pill row" style="height:44px;padding:0 18px;font-weight:800;font-size:15px">여행 상세</div><div class="sp"></div><div class="circ bar lg pill" style="font-size:18px">⋯</div></div></div>
+<nav style="right:14px" class="tabv2 bar lensbar lg pill"><a class=""><svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.2"/><path d="M3 19c.6-3.4 3-5 6-5s5.4 1.6 6 5"/><circle cx="17" cy="9" r="2.5"/><path d="M16.5 14c2.4.2 4 1.7 4.5 4.5"/></svg>모임</a><a class="on"><svg viewBox="0 0 24 24"><circle cx="6" cy="18" r="2"/><circle cx="18" cy="6" r="2"/><path d="M8 18h6a3.5 3.5 0 0 0 0-7h-4a3.5 3.5 0 0 1 0-7h6" stroke-dasharray="2.2 2.4"/></svg>여행</a><a class=""><svg viewBox="0 0 24 24"><path d="M4 11 12 4l8 7v8a1 1 0 0 1-1 1h-4v-5h-6v5H5a1 1 0 0 1-1-1z"/></svg>홈</a><a class="off"><svg viewBox="0 0 24 24"><path d="M3 6l6-2 6 2 6-2v14l-6 2-6-2-6 2z"/><path d="M9 4v14M15 6v14"/></svg>지도</a><a class=""><svg viewBox="0 0 24 24"><circle cx="10" cy="8" r="3.4"/><path d="M3.5 20c.7-3.8 3.3-5.6 6.5-5.6 1.6 0 3 .4 4.1 1.2"/><path d="M18 14v6M15 17h6"/></svg>친구</a></nav><div style="bottom:94px;height:56px" class="fab bar lg pill"><b>+</b></div></div><div class="cap">상세 360폭 · + 원은 탭 위로</div></div><div class="col"><div class="phone"><div class="blob" style="left:200px;top:-50px;width:280px;height:280px;background:radial-gradient(circle at 40% 40%,var(--b1),transparent 68%)"></div><div class="blob" style="left:-90px;top:200px;width:260px;height:260px;background:radial-gradient(circle at 40% 40%,var(--b3),transparent 68%)"></div><div class="blob" style="left:210px;top:480px;width:280px;height:280px;background:radial-gradient(circle at 40% 40%,var(--b2),transparent 68%)"></div><div class="blob" style="left:-50px;top:680px;width:220px;height:220px;background:radial-gradient(circle at 40% 40%,var(--b4),transparent 68%)"></div><div class="scr"><div class="sb"><span>9:41</span><span>5G <i></i></span></div>
+<div class="h" style="font-size:22px;margin:14px 4px 12px">부품 모음</div>
+<div class="lg" style="padding:16px">
+ <div class="lbl">주 버튼 · 색 유리 (알약형)</div><button class="gbtn">지출 저장</button>
+ <div style="height:10px"></div><button class="gbtn s">정산 완료 처리</button>
+ <div style="height:14px"></div><div class="lbl">보조 · 위험 버튼 · 맑은 유리</div>
+ <div class="row" style="gap:10px"><button class="gbtn sec">계속 추가</button><button class="gbtn dan">🗑 삭제</button></div>
+</div>
+<div class="lg" style="padding:14px 16px;margin-top:12px">
+ <div class="lbl">구분 버튼 (선택 = 렌즈 캡슐)</div>
+ <div class="bar lg pill row" style="height:48px;padding:4px">
+  <div class="sp pill row" style="height:40px;justify-content:center;font-weight:800;font-size:14px;color:var(--navRing);background:linear-gradient(180deg,var(--specular),rgba(255,255,255,0) 70%),var(--navSel);box-shadow:inset 0 0 0 1px var(--rimTop),0 4px 10px var(--shadowContact)">전체 송금</div>
+  <div class="sp row" style="height:40px;justify-content:center;font-weight:700;font-size:14px;color:var(--muted)">내 송금만</div></div>
+ <div class="row" style="margin-top:14px;min-height:56px;gap:10px"><div class="sp"><div style="font-size:15px;font-weight:700">유리 효과 줄이기</div><div class="td" style="font-size:12px">흐림·렌즈를 끄고 진한 바탕으로 보여요</div></div>
+  <div class="pill" style="width:58px;height:34px;padding:3px;display:flex;justify-content:flex-start;background:var(--togOff);box-shadow:inset 0 1px 2px rgba(0,0,0,.25)"><i class="lg pill" style="width:40px;height:28px;background:linear-gradient(180deg,#fff,#eef2f4)"></i></div></div>
+ <div class="row" style="gap:8px;margin-top:8px"><span class="chip cP">진행중</span><span class="chip cG">정산완료</span><span class="chip cO">정산대기</span><span class="chip cN">여행 예정</span></div>
+</div>
+<div class="under" style="bottom:0;height:300px;background:var(--scrimV2)"></div>
+<div class="bar lg" style="position:absolute;left:8px;right:8px;bottom:8px;border-radius:34px;padding:10px 18px 18px">
+ <div style="width:36px;height:5px;border-radius:3px;background:var(--line);margin:0 auto 12px"></div>
+ <div class="h" style="font-size:17px;margin-bottom:6px">정산을 완료할까요?</div>
+ <div class="muted" style="font-size:14px;line-height:1.5;margin-bottom:14px">모든 송금이 끝난 뒤 완료로 표시해 주세요. 완료하면 지출 추가가 잠깁니다.</div>
+ <div class="row" style="gap:10px"><button class="gbtn sec">취소</button><button class="gbtn s" style="height:48px;font-size:15px">완료 표시</button></div>
+</div>
+</div></div><div class="cap">부품 · 유리 버튼·구분·유리 효과 줄이기·시트</div></div></div></body></html>

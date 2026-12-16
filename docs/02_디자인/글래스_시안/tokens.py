@@ -29,14 +29,14 @@ TOKENS = {
   glass="rgba(34,27,64,0.74)", glassOnBlur="rgba(34,27,64,0.60)", glassStrong="rgba(26,21,50,0.88)",
   blurTint="dark", blurIntensity=40,
   glassEdge="rgba(255,255,255,0.16)", glassEdgeInner="rgba(255,255,255,0.05)", shadow="rgba(0,0,0,0.35)",
-  ink="#F6F3FB", muted="#D3CCE4", faint="#B4AACB", link="#7FE0D4",
+  ink="#F6F3FB", muted="#D3CCE4", faint="#C0B7D6", link="#7FE0D4",
   headingFamily="sans", headingWeight="800",
   primary="#FF8A66", primaryPressed="#EE7350", onPrimary="#24142A", primaryPale="rgba(255,138,102,0.20)", primaryPaleText="#FFC9B6",
   secondaryBg="rgba(255,255,255,0.10)", secondaryEdge="#8F86AD", secondaryText="#F6F3FB", secondaryPressed="rgba(255,255,255,0.18)",
   success="#4CC38F", successPressed="#3BAA7A", onSuccess="#0E2A1D", successPale="rgba(76,195,143,0.20)", successText="#A6F0CC",
   danger="#FF6B9A", dangerPressed="#F04F84", onDanger="#2A0A18", dangerPale="rgba(255,107,154,0.18)", dangerText="#FFB0CB",
   disabledBg="rgba(255,255,255,0.10)", disabledText="#A79EBF",
-  warnPale="rgba(255,177,92,0.20)", warnText="#FFD29A", neutralPale="rgba(255,255,255,0.12)", neutralText="#E9E4F7",
+  warnPale="rgba(255,177,92,0.20)", warnText="#FFDDB0", neutralPale="rgba(255,255,255,0.12)", neutralText="#E9E4F7",
   fieldBg="rgba(255,255,255,0.07)", fieldEdge="#8F86AD", placeholder="#BDB4D4", focusEdge="#7FE0D4",
   line="rgba(255,255,255,0.14)", navIcon="#A9DDD6", navSelectedRing="#7FE0D4", navSelectedDot="#FF8A66",
   accentTeal="#7FE0D4", accentRust="#FF8A66", scrim="rgba(5,4,15,0.60)", skeleton="rgba(255,255,255,0.10)",
@@ -64,3 +64,28 @@ TOKENS = {
  ),
 }
 ORDER = ["C", "A", "B"]  # 설정 카드 순서: 기본(C) 먼저
+
+# ---- 리퀴드 글래스 v2 (261216) — 세 테마 같은 키. 구성안: ../리퀴드글래스_v2_구성안.md
+# glassV2: 목록 카드 바탕(더 투명). 읽힘은 배경 이미지가 이미 흐린 색 덩어리라서 + 아래 대비 검사로 보장.
+# rimTop/rimBottom: 테두리 그라데이션(위·왼쪽 밝게 → 아래 어둡게) = 빛 반사 가장자리.
+# sheenTop/sheenBottom: 카드 안쪽 위→아래 광택 그라데이션. specular: 위 가장자리 안쪽 1px 하이라이트 선.
+# primaryGlass/secondaryGlass: 색 유리 버튼(단색 대신). shadowDeep/shadowContact: 떠 있는 깊이 그림자 2겹.
+V2 = {
+ "C": dict(glassV2="rgba(255,255,255,0.52)", glassBarV2="rgba(255,255,255,0.60)",
+           rimTop="rgba(255,255,255,0.95)", rimBottom="rgba(255,255,255,0.20)",
+           sheenTop="rgba(255,255,255,0.50)", sheenBottom="rgba(255,255,255,0.00)", specular="rgba(255,255,255,0.90)",
+           primaryGlass="rgba(11,104,113,0.94)", buttonSheen="rgba(255,255,255,0.16)", secondaryGlass="rgba(255,255,255,0.40)", successGlass="rgba(29,96,66,0.94)",
+           shadowDeep="rgba(20,70,110,0.20)", shadowContact="rgba(20,70,110,0.12)"),
+ "A": dict(glassV2="rgba(40,32,74,0.72)", glassBarV2="rgba(30,24,58,0.62)",
+           rimTop="rgba(255,255,255,0.42)", rimBottom="rgba(255,255,255,0.05)",
+           sheenTop="rgba(255,255,255,0.07)", sheenBottom="rgba(255,255,255,0.00)", specular="rgba(255,255,255,0.40)",
+           primaryGlass="rgba(255,138,102,0.92)", buttonSheen="rgba(255,255,255,0.14)", secondaryGlass="rgba(255,255,255,0.10)", successGlass="rgba(76,195,143,0.92)",
+           shadowDeep="rgba(0,0,0,0.45)", shadowContact="rgba(0,0,0,0.30)"),
+ "B": dict(glassV2="rgba(255,252,245,0.55)", glassBarV2="rgba(255,252,245,0.64)",
+           rimTop="rgba(255,255,255,0.95)", rimBottom="rgba(255,255,255,0.25)",
+           sheenTop="rgba(255,255,255,0.45)", sheenBottom="rgba(255,255,255,0.00)", specular="rgba(255,255,255,0.90)",
+           primaryGlass="rgba(160,60,41,0.94)", buttonSheen="rgba(255,255,255,0.16)", secondaryGlass="rgba(255,255,255,0.42)", successGlass="rgba(29,96,66,0.94)",
+           shadowDeep="rgba(110,80,40,0.18)", shadowContact="rgba(110,80,40,0.10)"),
+}
+for _k, _v in V2.items():
+    TOKENS[_k].update(_v)

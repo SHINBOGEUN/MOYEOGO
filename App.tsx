@@ -42,6 +42,7 @@ import { PhotoMapMarker } from './src/components/PhotoMapMarker';
 import { MapMemoryPoc } from './src/components/MapMemoryPoc';
 import { getMapPhotoRegion, getTripMapRepresentatives, hasMapCoordinates } from './src/domain/photoLocation';
 import { TripFallbackCover } from './src/components/TripFallbackCover';
+import { Toast } from './src/components/Toast';
 import { BlurTargetContext, GlassSurface, type BlurTargetRef } from './src/components/GlassSurface';
 import { BlurTargetView } from 'expo-blur';
 import { getTripCoverPhoto, getTripFallbackCoverOption } from './src/domain/tripCoverPhoto';
@@ -1560,6 +1561,19 @@ function AppContent() {
   const shouldShowBottomNavigation = !['create-group', 'edit-group', 'create-trip', 'edit-trip', 'add-expense', 'edit-expense'].includes(screen);
   // 떠 있는 하단 탭의 실제 높이(글자 크기에 따라 늘어남). 콘텐츠는 탭 아래까지 흐르고, 아래 여백 = 탭 높이 + 14 + 16
   const [bottomNavigationHeight, setBottomNavigationHeight] = useState(72);
+  // 하단 탭의 위쪽 y(부모 기준). 떠 있는 + 버튼(탭 위 16)·토스트(탭 위 12) 위치에 쓴다
+  const [bottomNavigationTop, setBottomNavigationTop] = useState<number | null>(null);
+  const [toastMessage, setToastMessage] = useState<string | null>(null);
+  // 정산 완료 버튼을 누른 여행. 확인창에서 완료되어 settledAt이 생기면 토스트를 1회 띄운다(정산 처리 로직은 건드리지 않음)
+  const pendingSettlementToastKey = useRef<string | null>(null);
+  useEffect(() => {
+    if (!trip?.settledAt || !group || pendingSettlementToastKey.current !== `${group.id}:${trip.id}`) return;
+    pendingSettlementToastKey.current = null;
+    setToastMessage('정산을 완료했어요');
+  }, [group?.id, trip?.id, trip?.settledAt]);
+  useEffect(() => {
+    if (screen !== 'settlement') pendingSettlementToastKey.current = null;
+  }, [screen]);
 
   const goBack = () => {
     if (shouldIgnoreGroupEditBack(screen, groupEditOperation.current)) return;
@@ -2604,7 +2618,7 @@ function AppContent() {
         return <View key={notification.id} style={styles.notificationCard}>
           <Pressable onPress={() => { void openGroupNotification(notification); }} style={styles.notificationEntry} accessibilityRole="button" accessibilityLabel={title + ': ' + body + (isRead ? ', 읽음' : ', 읽지 않음')}>
             <View style={styles.notificationCopy}>
-              <View style={styles.notificationTitleRow}><Text style={styles.notificationTitle}>{title}</Text>{!isRead ? <View style={styles.notificationUnreadDot} /> : null}{!isRead ? <Text style={styles.notificationStatus}>읽지 않음</Text> : null}</View>
+              <View style={styles.notificationTitleRow}>{!isRead ? <View style={styles.notificationUnreadDot} /> : null}<Text style={[styles.notificationTitle, isRead && styles.notificationTitleRead]}>{title}</Text>{!isRead ? <Text style={styles.notificationStatus}>읽지 않음</Text> : null}</View>
               <Text style={styles.notificationBody}>{body}</Text>
               <Text style={styles.notificationDate}>{new Date(notification.createdAt).toLocaleString('ko-KR')}</Text>
             </View>
@@ -2631,8 +2645,8 @@ function AppContent() {
           <Pressable onPress={() => openFriendNotification(notification)} style={styles.notificationEntry} accessibilityRole="button" accessibilityLabel={`${notification.actor_nickname}님의 ${notification.kind === 'friend_request' ? '친구 요청' : '친구 수락'} 알림${notification.read_at ? '' : ', 읽지 않음'}`}>
             <View style={styles.notificationCopy}>
               <View style={styles.notificationTitleRow}>
-                <Text style={styles.notificationTitle}>{notification.kind === 'friend_request' ? '친구 요청' : '친구 요청 수락'}</Text>
                 {!notification.read_at ? <View style={styles.notificationUnreadDot} /> : null}
+                <Text style={[styles.notificationTitle, Boolean(notification.read_at) && styles.notificationTitleRead]}>{notification.kind === 'friend_request' ? '친구 요청' : '친구 요청 수락'}</Text>
               </View>
               <Text style={styles.notificationBody}>{notification.kind === 'friend_request'
                 ? `${notification.actor_nickname}님이 친구 요청을 보냈어요.`
@@ -4923,7 +4937,7 @@ function AppContent() {
                 <SecondaryButton title="닫기" onPress={() => setInvitationIssueDraft(null)} disabled={invitationIssuing} compact />
               </> : <SecondaryButton title="일회용 초대 링크" onPress={() => setInvitationIssueDraft({ groupId: group.id, name: '' })} compact />
             ) : null}
-            {isGroupOwner ? <SecondaryButton title={groupActionBusy ? '삭제 중…' : '모임 삭제'} onPress={() => Alert.alert('모임을 삭제할까요?', '모임과 여행 기록이 영구 삭제돼요.', [{ text: '취소', style: 'cancel' }, { text: '삭제', style: 'destructive', onPress: () => { void deleteGroup(); } }])} disabled={groupActionBusy} /> : isAccountMember ? <SecondaryButton title={groupActionBusy ? '처리 중…' : '모임 탈퇴'} onPress={() => Alert.alert('모임에서 나갈까요?', '모임에서 나가면 목록에서 사라져요.', [{ text: '취소', style: 'cancel' }, { text: '탈퇴', style: 'destructive', onPress: () => { void leaveGroup(); } }])} disabled={groupActionBusy} /> : null}
+            {isGroupOwner ? <SecondaryButton danger title={groupActionBusy ? '삭제 중…' : '모임 삭제'} onPress={() => Alert.alert('모임을 삭제할까요?', '모임과 여행 기록이 영구 삭제돼요.', [{ text: '취소', style: 'cancel' }, { text: '삭제', style: 'destructive', onPress: () => { void deleteGroup(); } }])} disabled={groupActionBusy} /> : isAccountMember ? <SecondaryButton danger title={groupActionBusy ? '처리 중…' : '모임 탈퇴'} onPress={() => Alert.alert('모임에서 나갈까요?', '모임에서 나가면 목록에서 사라져요.', [{ text: '취소', style: 'cancel' }, { text: '탈퇴', style: 'destructive', onPress: () => { void leaveGroup(); } }])} disabled={groupActionBusy} /> : null}
             {(!authUser || remoteGroupSnapshotState === 'ready') ? <Text style={styles.pageDescription}>{group.members.filter((member) => isMemberActiveForDisplay(member.id, remoteMemberStatuses[group.id]?.[member.id], Boolean(authUser))).map((member) => member.name).join(' · ')}</Text> : null}
             <PrimaryButton title={group.trips.length === 0 ? "첫 여행 만들기" : "새 여행 만들기"} onPress={startCreateTrip} disabled={tripSaving || (Boolean(authUser) && remoteGroupSnapshotState !== 'ready')} />
             <SectionTitle title="여행" trailing={`${group.trips.length}개`} />
@@ -5132,41 +5146,38 @@ function AppContent() {
 
         {screen === 'trip' && group && trip && (
           <>
-            <View style={styles.tripHero}>
+            <View style={styles.tripSummaryCard}>
               <View style={styles.tripHeadingRow}>
                 <View style={styles.tripHeadingText}>
-                  <Text style={styles.eyebrow}>DOMESTIC TRIP</Text>
-                  <Text style={styles.pageTitle}>{trip.name}</Text>
+                  <Text style={styles.tripSummaryTitle}>{trip.name}</Text>
+                  <View style={styles.tripStatusRow}>
+                    <TripPhaseBadge phase={getTripPhase(trip)} />
+                    {getTripPhase(trip) === 'planned' && getTripDday(trip.dateRange, tripDateNow) !== null ? (
+                      <Text style={styles.tripDday} accessibilityRole="text">{formatTripDday(getTripDday(trip.dateRange, tripDateNow)!)}</Text>
+                    ) : null}
+                    <SettlementStatusBadge completed={Boolean(trip.settledAt)} />
+                    {trip.settledAt ? <Text style={styles.settledDate}>완료 {new Date(trip.settledAt).toLocaleDateString('ko-KR')}</Text> : null}
+                  </View>
                 </View>
                 <Pressable onPress={startEditTrip} style={styles.editTripButton} accessibilityRole="button" accessibilityLabel="여행 정보 수정">
                   <Text style={styles.editTripButtonText}>수정</Text>
                 </Pressable>
               </View>
-              <Text style={styles.pageDescription}>
-                {trip.destination}{trip.detailAddress ? ` · ${trip.detailAddress}` : ''} · {trip.dateRange}
+              <Text style={styles.tripSummaryMeta}>
+                {trip.destination}{trip.detailAddress ? ` · ${trip.detailAddress}` : ''} · {trip.dateRange} · 총무 {treasurer?.name ?? '미정'}
               </Text>
-              <View style={styles.heroDivider} />
-              <View style={styles.summaryRow}>
-                <Text style={styles.summaryLabel}>총 지출</Text>
-                <Text style={styles.summaryAmount}>{money(tripTotal)}</Text>
-              </View>
-              <Text style={styles.treasurerText}>총무 · {treasurer?.name ?? '미정'}</Text>
-              <View style={styles.tripStatusRow}>
-                <TripPhaseBadge phase={getTripPhase(trip)} />
-                {getTripPhase(trip) === 'planned' && getTripDday(trip.dateRange, tripDateNow) !== null ? (
-                  <Text style={styles.tripDday} accessibilityRole="text">{formatTripDday(getTripDday(trip.dateRange, tripDateNow)!)}</Text>
-                ) : null}
-                <SettlementStatusBadge completed={Boolean(trip.settledAt)} />
-                {trip.settledAt ? <Text style={styles.settledDate}>완료 {new Date(trip.settledAt).toLocaleDateString('ko-KR')}</Text> : null}
+              <View style={styles.tripSummaryStats}>
+                <View style={styles.tripSummaryStat}>
+                  <Text style={styles.summaryLabel}>총 지출</Text>
+                  <Text style={styles.tripSummaryStatValue}>{money(tripTotal)}</Text>
+                </View>
+                <View style={styles.tripSummaryStat}>
+                  {/* 표시용 평균(총 지출 ÷ 멤버 수). 실제 정산 금액은 정산 결과 화면 */}
+                  <Text style={styles.summaryLabel}>1인 평균</Text>
+                  <Text style={styles.tripSummaryStatValue}>{money(group.members.length ? Math.round(tripTotal / group.members.length) : 0)}</Text>
+                </View>
               </View>
             </View>
-            {remoteGroupSnapshotState === 'ready' && isGroupOwner && isAccountMember && remoteGroupDbIds[group.id] && supabase ? (
-              <SecondaryButton
-                title={tripDeleteBusy ? '여행 삭제 중…' : '여행 삭제'}
-                onPress={requestDeleteTrip}
-                disabled={tripDeleteBusy}
-              />
-            ) : null}
             {getTripPhase(trip) === 'planned' ? (
               authUser && isAccountMember && tripStartPrompt ? <PrimaryButton title={tripStartBusy ? '여행 시작 중' : '여행 시작 확인'} onPress={() => confirmStartTrip(tripStartPrompt.groupDbId, group.id, trip.id)} disabled={tripStartBusy || remoteGroupSnapshotState !== 'ready'} /> : null
             ) : getTripPhase(trip) === 'ended' ? (
@@ -5176,14 +5187,9 @@ function AppContent() {
             ) : (
               <PrimaryButton title="여행 종료" onPress={changeTripPhase} />
             )}
-            <View style={styles.actionRow}>
-              {trip.settledAt ? (
-                <SecondaryButton title="지출 추가 마감" onPress={() => {}} disabled compact />
-              ) : (
-                <PrimaryButton title="지출 추가" onPress={() => startAddExpense()} disabled={expenseDraftBusy} compact />
-              )}
-              <SecondaryButton title="정산 결과 보기" onPress={() => { setSettlementReturnScreen('trip'); setScreen('settlement'); }} disabled={trip.expenses.length === 0} compact />
-            </View>
+            {/* 지출 추가는 오른쪽 아래 떠 있는 + 버튼(정산 완료면 숨김) */}
+            {trip.settledAt ? <Text style={styles.expenseLockedNote}>정산 완료 · 지출 추가가 잠겨 있어요</Text> : null}
+            <SecondaryButton title="정산 결과 보기" onPress={() => { setSettlementReturnScreen('trip'); setScreen('settlement'); }} disabled={trip.expenses.length === 0} />
             <TripPhotos
               key={`${authUser?.id}:${group.id}:${trip.id}`}
               accountId={authUser!.id}
@@ -5290,6 +5296,16 @@ function AppContent() {
                 </View>
               );
             })}
+            {remoteGroupSnapshotState === 'ready' && isGroupOwner && isAccountMember && remoteGroupDbIds[group.id] && supabase ? (
+              <View style={styles.dangerZone}>
+                <SecondaryButton
+                  title={tripDeleteBusy ? '여행 삭제 중…' : '여행 삭제'}
+                  onPress={requestDeleteTrip}
+                  disabled={tripDeleteBusy}
+                  danger
+                />
+              </View>
+            ) : null}
           </>
         )}
 
@@ -5397,27 +5413,6 @@ function AppContent() {
               <Text style={styles.summaryLabel}>여행 총 지출</Text>
               <Text style={styles.summaryAmount}>{money(tripTotal)}</Text>
             </View>
-            <View style={styles.settlementStatusCard}>
-              <View style={styles.settlementStatusCopy}>
-                <SettlementStatusBadge completed={Boolean(trip.settledAt)} />
-                <Text style={styles.settlementStatusDescription}>
-                  {trip.settledAt
-                    ? `완료일 ${new Date(trip.settledAt).toLocaleDateString('ko-KR')} · 지출 추가가 잠겨 있어요.`
-                    : '송금을 모두 마친 뒤 정산 완료로 표시해 주세요.'}
-                </Text>
-              </View>
-              {!settlementRequestLoading && !settlementRequestLoadFailed && !settlementRequestBusy
-                && (!isSharedExpenseGroup || canSyncSelectedTrip()) && (!settlementRequest || trip.settledAt) ? <Pressable
-                onPress={() => updateSettlementStatus(!trip.settledAt)}
-                style={[styles.settlementStatusAction, trip.settledAt && styles.reopenSettlementAction]}
-                accessibilityRole="button"
-                accessibilityLabel={trip.settledAt ? '정산 다시 열기' : '정산 완료 처리'}
-              >
-                <Text style={[styles.settlementStatusActionText, trip.settledAt && styles.reopenSettlementActionText]}>
-                  {trip.settledAt ? '정산 다시 열기' : '정산 완료 처리'}
-                </Text>
-              </Pressable> : null}
-            </View>
             {(() => {
               // Historical expense references and rounding both use the full saved roster.
               const balances = calculateBalances(group.members, trip.expenses);
@@ -5428,6 +5423,9 @@ function AppContent() {
                 return localTransfer?.fromMemberId === transfer.fromMemberId && localTransfer.toMemberId === transfer.toMemberId && localTransfer.amount === transfer.amount;
               }));
               const transfers = serverTransfers ?? localTransfers;
+              // "나" 표시용(계산 아님): 기존 currentMemberIdForTrip로 찾고, 못 찾으면 요약·강조 없음
+              const myMemberId = authUser ? currentMemberIdForTrip(group.id, remoteMemberAccounts, authUser.id) : undefined;
+              const me = myMemberId ? group.members.find((member) => member.id === myMemberId) : undefined;
               return (
                 <>
                   <SectionTitle title="멤버별 정산" />
@@ -5445,6 +5443,20 @@ function AppContent() {
                     })}
                   </View>
                   <SectionTitle title="송금 방법" />
+                  {(() => {
+                    // 표시만: 위에서 계산된 transfers 중 내가 낀 금액을 더해 한 줄로 보여 준다
+                    if (!me) return null;
+                    const sending = transfers.reduce((sum, item) => sum + (item.fromMemberId === me.id ? item.amount : 0), 0);
+                    const receiving = transfers.reduce((sum, item) => sum + (item.toMemberId === me.id ? item.amount : 0), 0);
+                    return (
+                      <Text style={styles.mySettlementSummary} accessibilityRole="text">
+                        나({me.name})는 {sending === 0 && receiving === 0 ? '주고받을 돈이 없어요' : null}
+                        {sending > 0 ? <Text style={styles.mySettlementAmount}>{money(sending)}</Text> : null}{sending > 0 ? ' 보내요' : null}
+                        {sending > 0 && receiving > 0 ? ' · ' : null}
+                        {receiving > 0 ? <Text style={styles.mySettlementAmount}>{money(receiving)}</Text> : null}{receiving > 0 ? ' 받아요' : null}
+                      </Text>
+                    );
+                  })()}
                   <View style={styles.transferCard}>
                     {transfers.length === 0 ? (
                       <Text style={styles.emptyTransfer}>서로 주고받을 금액이 없습니다.</Text>
@@ -5456,13 +5468,22 @@ function AppContent() {
                         ? Object.entries(remoteMemberAccounts[group.id] ?? {}).find(([, userId]) => userId === authUser.id)?.[0]
                         : undefined;
                       const canConfirmTransfer = currentMemberId === transfer.fromMemberId && serverPlanMatches;
+                      const mineRole = !me ? null : transfer.fromMemberId === me.id ? 'send' : transfer.toMemberId === me.id ? 'receive' : null;
                       return (
-                        <View key={`${transfer.fromMemberId}-${transfer.toMemberId}-${index}`} style={styles.transferRow}>
+                        <View
+                          key={`${transfer.fromMemberId}-${transfer.toMemberId}-${index}`}
+                          style={[styles.transferRow, mineRole && styles.transferRowMine]}
+                          accessible={!settlementRequest}
+                          accessibilityLabel={!settlementRequest ? `${mineRole === 'send' ? '내가 보낼 돈, ' : mineRole === 'receive' ? '내가 받을 돈, ' : ''}${from?.name}님이 ${to?.name}님에게 ${money(transfer.amount)}` : undefined}
+                        >
                           <View style={styles.transferNumber}><Text style={styles.transferNumberText}>{index + 1}</Text></View>
-                          <Text style={styles.transferText}>
-                            <Text style={styles.transferName}>{from?.name}</Text>님이 <Text style={styles.transferName}>{to?.name}</Text>님에게
-                          </Text>
-                          <Text style={styles.transferAmount}>{money(transfer.amount)}</Text>
+                          <View style={styles.transferCopy}>
+                            {mineRole ? <View style={styles.transferMineChip}><Text style={styles.transferMineChipText}>{mineRole === 'send' ? '내가 보낼 돈' : '내가 받을 돈'}</Text></View> : null}
+                            <Text style={styles.transferText} numberOfLines={2}>
+                              <Text style={styles.transferName}>{from?.name}</Text><Text style={styles.transferArrow}> → </Text><Text style={styles.transferName}>{to?.name}</Text>
+                            </Text>
+                          </View>
+                          <Text style={[styles.transferAmount, mineRole && styles.transferAmountMine]}>{money(transfer.amount)}</Text>
                           {settlementRequest ? (
                             <Pressable
                               accessibilityRole="button"
@@ -5498,6 +5519,40 @@ function AppContent() {
                       ? '지출을 수정하려면 정산을 다시 열어 주세요.'
                       : '송금 횟수를 줄인 결과예요. 모든 송금이 끝나면 정산 완료로 표시할 수 있어요.'}
                   </Text>
+                  <View style={[styles.settlementStatusCard, trip.settledAt && styles.settlementStatusCardDone]}>
+                    {trip.settledAt ? (
+                      <View style={styles.settlementStatusCopy}>
+                        <View style={[styles.settlementStatusBadge, styles.completedBadge]}>
+                          <Text style={[styles.settlementStatusBadgeText, styles.completedBadgeText]}>정산 완료 ✓</Text>
+                        </View>
+                        <Text style={styles.settlementDoneText}>
+                          {`완료일 ${String(new Date(trip.settledAt).getMonth() + 1).padStart(2, '0')}.${String(new Date(trip.settledAt).getDate()).padStart(2, '0')} · 지출 추가가 잠겨 있어요`}
+                        </Text>
+                      </View>
+                    ) : (
+                      <View style={styles.settlementStatusCopy}>
+                        <SettlementStatusBadge completed={false} />
+                        <Text style={styles.settlementStatusDescription}>송금을 모두 마친 뒤 정산 완료로 표시해 주세요.</Text>
+                      </View>
+                    )}
+                    {!settlementRequestLoading && !settlementRequestLoadFailed && !settlementRequestBusy
+                      && (!isSharedExpenseGroup || canSyncSelectedTrip()) && (!settlementRequest || trip.settledAt) ? <Pressable
+                      onPress={() => {
+                        // 토스트 표시용 표시만 남긴다. 확인창·처리는 기존 updateSettlementStatus 그대로
+                        pendingSettlementToastKey.current = trip.settledAt ? null : `${group.id}:${trip.id}`;
+                        updateSettlementStatus(!trip.settledAt);
+                      }}
+                      style={({ pressed }) => trip.settledAt
+                        ? [styles.secondaryButton, styles.settlementReopenButton, pressed && styles.secondaryButtonPressed]
+                        : [styles.settlementStatusAction, pressed && styles.settlementStatusActionPressed]}
+                      accessibilityRole="button"
+                      accessibilityLabel={trip.settledAt ? '정산 다시 열기' : '정산 완료 처리'}
+                    >
+                      <Text style={trip.settledAt ? styles.secondaryButtonText : styles.settlementStatusActionText}>
+                        {trip.settledAt ? '정산 다시 열기' : '정산 완료 처리'}
+                      </Text>
+                    </Pressable> : null}
+                  </View>
                 </>
               );
             })()}
@@ -5512,7 +5567,9 @@ function AppContent() {
           accessibilityRole="tablist"
           onLayout={(event) => {
             const height = Math.round(event.nativeEvent.layout.height);
+            const top = Math.round(event.nativeEvent.layout.y);
             setBottomNavigationHeight((current) => current === height ? current : height);
+            setBottomNavigationTop((current) => current === top ? current : top);
           }}
         >
           {primaryTabs.map((tab) => {
@@ -5539,6 +5596,26 @@ function AppContent() {
             );
           })}
         </GlassSurface>
+      ) : null}
+      {screen === 'trip' && group && trip && !trip.settledAt && shouldShowBottomNavigation && bottomNavigationTop !== null ? (
+        <Pressable
+          onPress={() => startAddExpense()}
+          disabled={expenseDraftBusy}
+          style={({ pressed }) => [styles.addExpenseFab, { top: bottomNavigationTop - 16 - 56 }, pressed && styles.addExpenseFabPressed, expenseDraftBusy && styles.disabledButton]}
+          accessibilityRole="button"
+          accessibilityLabel="지출 추가"
+          accessibilityState={{ disabled: expenseDraftBusy }}
+        >
+          <Text style={styles.addExpenseFabText} accessible={false}>+</Text>
+        </Pressable>
+      ) : null}
+      {toastMessage ? (
+        <Toast
+          key={toastMessage}
+          message={toastMessage}
+          onHide={() => setToastMessage(null)}
+          style={shouldShowBottomNavigation && bottomNavigationTop !== null ? { top: bottomNavigationTop - 12 - 48 } : { bottom: 24 }}
+        />
       ) : null}
     </SafeAreaView>
   );
@@ -5766,12 +5843,15 @@ function SecondaryButton({
   disabled = false,
   compact = false,
   accountCompact = false,
+  danger = false,
 }: {
   title: string;
   onPress: () => void;
   disabled?: boolean;
   compact?: boolean;
   accountCompact?: boolean;
+  /** 위험 동작(삭제·탈퇴): 보조 모양 + dangerText 글자 + "!" 표시. 채움은 확인창에서만 */
+  danger?: boolean;
 }) {
   const styles = useAppStyles();
   return (
@@ -5782,7 +5862,10 @@ function SecondaryButton({
       accessibilityRole="button"
       accessibilityState={{ disabled }}
     >
-      <Text style={[styles.secondaryButtonText, disabled && styles.disabledButtonText]}>{title}</Text>
+      <View style={styles.buttonContent}>
+        {danger && !disabled ? <View style={styles.dangerIcon} accessible={false}><Text style={styles.dangerIconText}>!</Text></View> : null}
+        <Text style={[styles.secondaryButtonText, danger && styles.dangerButtonText, disabled && styles.disabledButtonText]}>{title}</Text>
+      </View>
     </Pressable>
   );
 }
@@ -6152,6 +6235,7 @@ const createAppStyles = (t: Theme) => StyleSheet.create({
   notificationCopy: { flex: 1, gap: 4 },
   notificationTitleRow: { flexDirection: 'row', alignItems: 'center', gap: 7 },
   notificationTitle: { color: t.ink, fontSize: 14, fontWeight: '800' },
+  notificationTitleRead: { fontWeight: '500' },
   notificationUnreadDot: { width: 7, height: 7, borderRadius: 4, backgroundColor: t.accentRust },
   notificationBody: { color: t.ink, fontSize: 13, lineHeight: 20 },
   notificationDate: { color: t.muted, fontSize: 11 },
@@ -6370,6 +6454,9 @@ const createAppStyles = (t: Theme) => StyleSheet.create({
   secondaryButton: { minHeight: 48, backgroundColor: t.secondaryBg, borderColor: t.secondaryEdge, borderWidth: 1, borderRadius: t.radius.field, alignItems: 'center', justifyContent: 'center', marginTop: 4, marginBottom: 20, paddingHorizontal: 18 },
   secondaryButtonPressed: { backgroundColor: t.secondaryPressed },
   secondaryButtonText: { color: t.secondaryText, fontSize: 15, fontWeight: '700' },
+  dangerButtonText: { color: t.dangerText },
+  dangerIcon: { width: 18, height: 18, borderRadius: 9, borderWidth: 1.5, borderColor: t.dangerText, alignItems: 'center', justifyContent: 'center' },
+  dangerIconText: { color: t.dangerText, fontSize: 11, lineHeight: 13, fontWeight: '800' },
   compactButton: { flex: 1, marginBottom: 0 },
   accountCompactButton: { flex: 0, marginTop: 0, marginBottom: 0 },
   disabledButton: { borderColor: t.disabledBg, backgroundColor: t.disabledBg, boxShadow: 'none' },
@@ -6531,18 +6618,25 @@ const createAppStyles = (t: Theme) => StyleSheet.create({
   selectedChip: { backgroundColor: t.primaryPale, borderColor: t.primary },
   chipText: { color: t.ink, fontSize: 13, fontWeight: '600' },
   selectedChipText: { color: t.primaryPaleText },
-  tripHero: { backgroundColor: 'transparent', borderRadius: 0, paddingHorizontal: 0, paddingVertical: 10, marginBottom: 14, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: t.line },
   tripHeadingRow: { flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between', gap: 12 },
   tripHeadingText: { flex: 1 },
+  tripSummaryCard: { backgroundColor: t.glass, borderWidth: 1, borderColor: t.glassEdge, borderRadius: t.radius.card, boxShadow: `0px 8px 24px ${t.shadow}`, padding: 18, marginBottom: 14 },
+  tripSummaryTitle: { color: t.ink, fontFamily: t.headingFamily, fontSize: 22, lineHeight: 29, fontWeight: t.headingWeight },
+  tripSummaryMeta: { color: t.muted, fontSize: 13, lineHeight: 19, marginTop: 10 },
+  tripSummaryStats: { flexDirection: 'row', gap: 10, marginTop: 14 },
+  tripSummaryStat: { flex: 1, minWidth: 0, backgroundColor: t.fieldBg, borderWidth: 1, borderColor: t.fieldEdge, borderRadius: t.radius.field, paddingHorizontal: 12, paddingVertical: 11, gap: 4 },
+  tripSummaryStatValue: { color: t.ink, fontSize: 18, fontWeight: '800', fontVariant: ['tabular-nums'] },
+  expenseLockedNote: { color: t.muted, fontSize: 13, textAlign: 'center', marginBottom: 8 },
+  dangerZone: { marginTop: 24 },
+  addExpenseFab: { position: 'absolute', right: 20, width: 56, height: 56, borderRadius: 28, backgroundColor: t.primary, alignItems: 'center', justifyContent: 'center', boxShadow: `0px 6px 16px ${withAlpha(t.primary, 0.24)}` },
+  addExpenseFabPressed: { backgroundColor: t.primaryPressed },
+  addExpenseFabText: { color: t.onPrimary, fontSize: 30, lineHeight: 34, fontWeight: '500' },
   editTripButton: { minWidth: 52, minHeight: 48, marginTop: 2, paddingHorizontal: 12, borderRadius: 24, backgroundColor: t.glass, borderWidth: 1, borderColor: t.line, alignItems: 'center', justifyContent: 'center' },
   editTripButtonText: { color: t.link, fontSize: 12, fontWeight: '700' },
   deleteGroupAction: { minHeight: 48, marginTop: 10, alignItems: 'center', justifyContent: 'center' },
   deleteGroupActionText: { color: t.dangerText, fontSize: 13, fontWeight: '700' },
-  heroDivider: { height: 1, backgroundColor: t.line, marginVertical: 17 },
-  summaryRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
   summaryLabel: { color: t.muted, fontSize: 13 },
   summaryAmount: { color: t.ink, fontSize: 20, fontWeight: '800' },
-  treasurerText: { color: t.muted, fontSize: 12, marginTop: 10 },
   tripStatusRow: { flexDirection: 'row', alignItems: 'center', marginTop: 12, gap: 6, flexWrap: 'wrap' },
   tripPhaseBadge: { minHeight: 24, justifyContent: 'center', paddingHorizontal: 9, borderRadius: 12 },
   tripPhasePlanned: { backgroundColor: t.neutralPale },
@@ -6550,7 +6644,6 @@ const createAppStyles = (t: Theme) => StyleSheet.create({
   tripPhaseEnded: { backgroundColor: t.neutralPale },
   tripPhaseBadgeText: { color: t.ink, fontSize: 10, fontWeight: '700' },
   settledDate: { color: t.muted, fontSize: 11 },
-  actionRow: { flexDirection: 'row', gap: 10, marginBottom: 25 },
   expenseCard: { backgroundColor: 'transparent', borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: t.line, borderRadius: 0, paddingHorizontal: 3, paddingVertical: 13, marginBottom: 1 },
   expenseTop: { flexDirection: 'row', alignItems: 'center' },
   expenseActions: { flexDirection: 'row', justifyContent: 'flex-end', gap: 8, marginTop: 8 },
@@ -6559,13 +6652,15 @@ const createAppStyles = (t: Theme) => StyleSheet.create({
   expenseDeleteText: { color: t.warnText, fontSize: 11, fontWeight: '700' },
   expenseAmount: { color: t.ink, fontSize: 14, fontWeight: '800', marginLeft: 10 },
   settlementTotal: { backgroundColor: t.primaryPale, borderRadius: 5, padding: 18, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 23 },
-  settlementStatusCard: { backgroundColor: t.glass, borderWidth: 1, borderColor: t.glassEdge, borderRadius: 5, padding: 16, marginBottom: 20 },
+  settlementStatusCard: { backgroundColor: t.glass, borderWidth: 1, borderColor: t.glassEdge, borderRadius: t.radius.card, padding: 16, marginTop: 4, marginBottom: 20 },
+  settlementStatusCardDone: { borderColor: t.success },
   settlementStatusCopy: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   settlementStatusDescription: { flex: 1, color: t.muted, fontSize: 12, lineHeight: 18 },
-  settlementStatusAction: { width: '100%', minHeight: 48, alignItems: 'center', justifyContent: 'center', backgroundColor: t.success, borderRadius: 6, marginTop: 16, paddingHorizontal: 16 },
-  reopenSettlementAction: { backgroundColor: t.successPale, borderWidth: 1, borderColor: t.success, minHeight: 48 },
-  settlementStatusActionText: { color: t.onSuccess, fontSize: 15, fontWeight: '800', letterSpacing: 0.2 },
-  reopenSettlementActionText: { color: t.successText, fontSize: 14 },
+  settlementStatusAction: { width: '100%', minHeight: 54, alignItems: 'center', justifyContent: 'center', backgroundColor: t.success, borderRadius: t.radius.button, marginTop: 16, paddingHorizontal: 18 },
+  settlementStatusActionPressed: { backgroundColor: t.successPressed },
+  settlementReopenButton: { marginTop: 16, marginBottom: 0 },
+  settlementDoneText: { flex: 1, color: t.successText, fontSize: 13, fontWeight: '600', lineHeight: 19 },
+  settlementStatusActionText: { color: t.onSuccess, fontSize: 17, fontWeight: '700' },
   balanceCard: { backgroundColor: 'transparent', borderRadius: 0, paddingHorizontal: 3, marginBottom: 21 },
   balanceRow: { minHeight: 55, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: t.line },
   lastRow: { borderBottomWidth: 0 },
@@ -6575,12 +6670,20 @@ const createAppStyles = (t: Theme) => StyleSheet.create({
   pay: { color: t.warnText },
   even: { color: t.muted },
   transferCard: { backgroundColor: 'transparent', borderRadius: 0, paddingHorizontal: 3, marginBottom: 14 },
-  transferRow: { minHeight: 66, flexDirection: 'row', alignItems: 'center', borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: t.line },
+  transferRow: { minHeight: 46, flexDirection: 'row', alignItems: 'center', paddingVertical: 6, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: t.line },
+  transferRowMine: { backgroundColor: t.primaryPale, borderRadius: 12, borderBottomColor: 'transparent', paddingHorizontal: 10, marginVertical: 3 },
+  transferCopy: { flex: 1, minWidth: 0, gap: 3 },
+  transferMineChip: { alignSelf: 'flex-start', minHeight: 24, justifyContent: 'center', borderRadius: 12, borderWidth: 1, borderColor: t.primary, paddingHorizontal: 8 },
+  transferMineChipText: { color: t.ink, fontSize: 12, fontWeight: '700' },
+  transferArrow: { color: t.muted },
+  mySettlementSummary: { color: t.ink, fontSize: 14, lineHeight: 21, marginBottom: 10 },
+  mySettlementAmount: { fontWeight: '800' },
   transferNumber: { width: 25, height: 25, borderRadius: 13, backgroundColor: t.primaryPale, alignItems: 'center', justifyContent: 'center', marginRight: 10 },
   transferNumberText: { color: t.primaryPaleText, fontSize: 11, fontWeight: '800' },
-  transferText: { flex: 1, color: t.muted, fontSize: 12 },
+  transferText: { color: t.ink, fontSize: 13 },
   transferName: { color: t.ink, fontWeight: '700' },
-  transferAmount: { color: t.ink, fontSize: 13, fontWeight: '800', marginLeft: 6 },
+  transferAmount: { color: t.ink, fontSize: 13, fontWeight: '800', marginLeft: 6, fontVariant: ['tabular-nums'] },
+  transferAmountMine: { fontSize: 17 },
   transferConfirm: { minHeight: 40, justifyContent: 'center', paddingHorizontal: 10, borderWidth: 1, borderColor: t.success, borderRadius: 5, marginLeft: 8 },
   transferConfirmed: { backgroundColor: t.successPale },
   transferConfirmText: { color: t.successText, fontSize: 11, fontWeight: '700' },

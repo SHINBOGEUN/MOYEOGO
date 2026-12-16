@@ -15,6 +15,7 @@ export const PASSWORD_RESET_MESSAGES = {
   timeout: '요청 시간이 초과됐어요. 인터넷 연결을 확인한 뒤 다시 시도해 주세요.',
   failed: '요청을 처리하지 못했어요. 인터넷 연결을 확인한 뒤 다시 시도해 주세요.',
   resent: '새 인증번호를 보냈어요. 이전 번호 대신 새 번호를 입력해 주세요.',
+  sendFailed: '메일을 보내지 못했어요. 잠시 후 다시 시도해 주세요.',
 } as const;
 
 /** 앱 안에서 복구 시간(10분)이 지난 것을 알리는 표식 오류 */
@@ -61,16 +62,20 @@ export function passwordResetErrorMessage(error: unknown): { message: string; re
   return { message: PASSWORD_RESET_MESSAGES.failed, restart: false };
 }
 
+/** 계정 존재와 상관없이 서버·메일 발송 쪽 고장을 뜻하는 코드 */
+const SEND_FAILURE_CODES = new Set(['unexpected_failure', 'email_send_failed', 'smtp_error', 'hook_timeout', 'hook_timeout_after_retry']);
+
 /**
- * 인증번호 요청 결과. 서버가 답한 오류(가입 안 된 주소, 소셜 전용 계정, 발송 실패 등)는
- * 계정 존재를 드러내지 않도록 모두 성공과 같은 'sent'로 처리한다.
- * 응답 자체를 못 받은 경우만 'network'.
+ * 인증번호 요청 결과. 가입 안 된 주소·소셜 전용 계정 같은 4xx 응답은
+ * 계정 존재를 드러내지 않도록 성공과 같은 'sent'로 처리한다(가입 안 된 주소도 서버는 200을 준다).
+ * 응답을 못 받았거나(네트워크·시간 초과) 서버 고장(5xx)·메일 발송 실패는 'failed'.
  */
-export function requestOutcome(error: unknown): 'sent' | 'rate-limited' | 'network' {
+export function requestOutcome(error: unknown): 'sent' | 'rate-limited' | 'failed' {
   if (!error) return 'sent';
   const { code, status, name } = errorFields(error);
   if (isRateLimited(code, status)) return 'rate-limited';
-  if (error instanceof AuthTimeoutError || name === 'AuthRetryableFetchError' || !status) return 'network';
+  if (error instanceof AuthTimeoutError || name === 'AuthRetryableFetchError' || !status) return 'failed';
+  if (status >= 500 || SEND_FAILURE_CODES.has(code)) return 'failed';
   return 'sent';
 }
 

@@ -29,15 +29,24 @@ function memoryStorage(map = new Map()) {
 
 test('request outcome hides whether an account exists', () => {
   assert.equal(requestOutcome(null), 'sent');
-  // 가입 안 된 주소·소셜 전용 계정·발송 실패 등 서버가 답한 오류는 모두 성공과 같다.
+  // 가입 안 된 주소·소셜 전용 계정 등 4xx 응답은 모두 성공과 같다.
   assert.equal(requestOutcome(apiError(400, 'user_not_found')), 'sent');
   assert.equal(requestOutcome(apiError(422, 'email_address_invalid')), 'sent');
-  assert.equal(requestOutcome(apiError(500, 'unexpected_failure')), 'sent');
+  assert.equal(requestOutcome(apiError(403, 'email_provider_disabled')), 'sent');
   assert.equal(requestOutcome(apiError(429, 'over_email_send_rate_limit')), 'rate-limited');
   assert.equal(requestOutcome(apiError(400, 'over_request_rate_limit')), 'rate-limited');
-  assert.equal(requestOutcome(new AuthTimeoutError()), 'network');
-  assert.equal(requestOutcome(Object.assign(new Error('fetch failed'), { name: 'AuthRetryableFetchError', status: 0 })), 'network');
-  assert.equal(requestOutcome(new TypeError('Network request failed')), 'network');
+});
+
+test('request outcome reports server and network failures', () => {
+  assert.equal(requestOutcome(apiError(500, 'unexpected_failure')), 'failed');
+  assert.equal(requestOutcome(apiError(502, '')), 'failed');
+  assert.equal(requestOutcome(apiError(503, 'something_new')), 'failed');
+  assert.equal(requestOutcome(apiError(400, 'unexpected_failure')), 'failed');
+  assert.equal(requestOutcome(apiError(400, 'email_send_failed')), 'failed');
+  assert.equal(requestOutcome(new AuthTimeoutError()), 'failed');
+  assert.equal(requestOutcome(Object.assign(new Error('fetch failed'), { name: 'AuthRetryableFetchError', status: 0 })), 'failed');
+  assert.equal(requestOutcome(new TypeError('Network request failed')), 'failed');
+  assert.equal(PASSWORD_RESET_MESSAGES.sendFailed, '메일을 보내지 못했어요. 잠시 후 다시 시도해 주세요.');
 });
 
 test('error messages are plain and never echo server text', () => {

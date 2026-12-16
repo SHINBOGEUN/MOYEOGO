@@ -73,7 +73,6 @@ import {
   PasswordRecoveryExpiredError,
   createPendingRecoveryStore,
   formatResetCountdown,
-  maskEmail,
   passwordResetErrorMessage,
   requestOutcome,
   sanitizeOtpInput,
@@ -1888,7 +1887,7 @@ function AppContent() {
   };
 
   const sendPasswordResetCode = async (email: string) => {
-    if (!supabase) return 'network' as const;
+    if (!supabase) return 'failed' as const;
     const client = supabase;
     let error: unknown = null;
     try {
@@ -1897,8 +1896,11 @@ function AppContent() {
       error = requestError;
     }
     const outcome = requestOutcome(error);
-    if (__DEV__) console.log('[auth] Password reset request', { email: maskEmail(email), outcome });
-    if (outcome === 'network') setResetError(passwordResetErrorMessage(error).message);
+    if (__DEV__) {
+      const { code, status } = (error ?? {}) as { code?: unknown; status?: unknown };
+      console.log('[auth] Password reset request', { outcome, code, status });
+    }
+    if (outcome === 'failed') setResetError(PASSWORD_RESET_MESSAGES.sendFailed);
     else if (outcome === 'rate-limited') setResetError(PASSWORD_RESET_MESSAGES.rateLimited);
     return outcome;
   };

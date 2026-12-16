@@ -22,7 +22,9 @@ import {
   View,
   useWindowDimensions,
   type ScrollViewInstance,
+  type StyleProp,
   type TextInputInstance,
+  type TextStyle,
 } from 'react-native';
 import {
   calculateBalances,
@@ -66,6 +68,17 @@ import {
   waitForSocialAuthReturn,
 } from './src/domain/authCallback';
 import { AUTH_BROWSER_TIMEOUT_MS, AuthAttempt, AuthDiagnostics, AuthTimeoutError, authFailureStatus, type AuthDiagnostic } from './src/domain/authFlow';
+import {
+  PASSWORD_RESET_MESSAGES,
+  PasswordRecoveryExpiredError,
+  createPendingRecoveryStore,
+  formatResetCountdown,
+  maskEmail,
+  passwordResetErrorMessage,
+  requestOutcome,
+  sanitizeOtpInput,
+  type PasswordResetStep,
+} from './src/domain/passwordReset';
 import { buildGroupMemberNames, buildRemoteFriendInvites, mergeSelectedFriendNames } from './src/domain/groupCreation';
 import { CreationRequest } from './src/domain/creationRequest';
 import { applyGroupEdits, buildGroupEditFriendAdditions, buildGroupEditFriendInvites, getMemberRemovalError, shouldIgnoreGroupEditBack } from './src/domain/groupEditing';
@@ -118,6 +131,8 @@ const BOTTOM_NAV_GAP = 14;
 const authRedirectUrl = () => ExpoLinking.createURL('auth/callback');
 
 const pendingSocialAuth = createPendingSocialAuthStore(globalThis.localStorage);
+const pendingPasswordRecovery = createPendingRecoveryStore(globalThis.localStorage);
+const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 const SOCIAL_AUTH_MESSAGES = {
   url: ['로그인 주소를 만들지 못했어요.', '로그인 주소를 만드는 시간이 초과됐어요.'],
@@ -399,7 +414,26 @@ function AppContent() {
   const [authResendSecondsRemaining, setAuthResendSecondsRemaining] = useState(0);
   const [authBusy, setAuthBusy] = useState(false);
   const [authMessage, setAuthMessage] = useState('');
-  const [authDiagnostic, setAuthDiagnostic] = useState<AuthDiagnostic | null>(null);
+  // 비밀번호 찾기 (null = 일반 로그인 화면)
+  const [passwordResetStep, setPasswordResetStep] = useState<PasswordResetStep | null>(null);
+  const [resetEmail, setResetEmail] = useState('');
+  const [resetRequestedEmail, setResetRequestedEmail] = useState('');
+  const [resetCode, setResetCode] = useState('');
+  const [resetNewPassword, setResetNewPassword] = useState('');
+  const [resetNewPasswordConfirmation, setResetNewPasswordConfirmation] = useState('');
+  const [resetNewPasswordVisible, setResetNewPasswordVisible] = useState(false);
+  const [resetConfirmationVisible, setResetConfirmationVisible] = useState(false);
+  const [resetCodeExpiresAt, setResetCodeExpiresAt] = useState<number | null>(null);
+  const [resetResendAvailableAt, setResetResendAvailableAt] = useState<number | null>(null);
+  const [resetCodeSecondsRemaining, setResetCodeSecondsRemaining] = useState(0);
+  const [resetResendSecondsRemaining, setResetResendSecondsRemaining] = useState(0);
+  const [resetBusy, setResetBusy] = useState<'send' | 'verify' | 'update' | null>(null);
+  const resetBusyRef = useRef(false);
+  const [resetError, setResetError] = useState('');
+  const [resetNotice, setResetNotice] = useState('');
+  // verifyOtp가 끝나기 전에 복구 세션 이벤트가 먼저 올 수 있어 그동안도 홈 진입을 막는다
+  const passwordRecoveryVerifying = useRef(false);
+  const [authDiagnostic,setAuthDiagnostic] = useState<AuthDiagnostic | null>(null);
   const [authDiagnostics] = useState(() => new AuthDiagnostics((diagnostic) => {
     setAuthDiagnostic(diagnostic);
     if (__DEV__ && diagnostic) {
@@ -511,6 +545,10 @@ function AppContent() {
   const authPasswordInput = useRef<TextInputInstance>(null);
   const authPasswordConfirmationInput = useRef<TextInputInstance>(null);
   const authOtpInput = useRef<TextInputInstance>(null);
+  const resetEmailInput = useRef<TextInputInstance>(null);
+  const resetCodeInput = useRef<TextInputInstance>(null);
+  const resetPasswordInput = useRef<TextInputInstance>(null);
+  const resetConfirmationInput = useRef<TextInputInstance>(null);
   const groupNameInput = useRef<TextInputInstance>(null);
   const memberNameInput = useRef<TextInputInstance>(null);
   const editGroupNameInput = useRef<TextInputInstance>(null);
@@ -521,7 +559,26 @@ function AppContent() {
   const friendCodeInput = useRef<TextInputInstance>(null);
 
   const applyAuthUser = useCallback((sessionUser: User | null) => {
-    const verifiedUser = hasVerifiedEmailForApp(sessionUser) ? sessionUser : null;
+    let verifiedUser = hasVerifiedEmailForApp(sessionUser) ? sessionUser : null;
+    // 비밀번호 찾기 복구 세션은 새 비밀번호를 정하기 전까지 앱(홈)에 들어가지 못한다. 앱을 다시 켜도 같다.
+    if (!sessionUser) {
+      if (!passwordRecoveryVerifying.current) pendingPasswordRecovery.clear();
+      setPasswordResetStep((step) => step === 'new-password' ? null : step);
+    } else {
+      const recovery = passwordRecoveryVerifying.current ? 'active' : pendingPasswordRecovery.status();
+      if (recovery !== 'none') {
+        verifiedUser = null;
+        if (recovery === 'active') {
+          setPasswordResetStep('new-password');
+        } else {
+          // 10분이 지난 복구 세션은 버린다. 로그아웃 이벤트(user=null)가 표시를 지운다.
+          setPasswordResetStep(null);
+          setAuthMessage(PASSWORD_RESET_MESSAGES.restart);
+          void supabase?.auth.signOut({ scope: 'local' }).catch(() => undefined)
+            .finally(() => pendingPasswordRecovery.clear());
+        }
+      }
+    }
     const nextUserId = verifiedUser?.id ?? null;
     if (activeNotificationUser.current !== nextUserId) {
       groupCreation.reset();
@@ -559,6 +616,8 @@ function AppContent() {
     let initialized = false;
     let latestUser: User | null | undefined;
     const { data: authListener } = client.auth.onAuthStateChange((event, session) => {
+      // verifyOtp(recovery)는 결과를 돌려주기 전에 이 이벤트를 먼저 보낸다. 표시를 먼저 남겨 홈으로 새지 않게 한다.
+      if (event === 'PASSWORD_RECOVERY' && session) pendingPasswordRecovery.save();
       // Social sign-in applies the session returned by its own code exchange.
       if (!active || event === 'INITIAL_SESSION' || socialAuthAttempt.current) return;
       latestUser = session?.user ?? null;
@@ -1129,6 +1188,19 @@ function AppContent() {
     const timer = setInterval(updateCountdowns, 1000);
     return () => clearInterval(timer);
   }, [authVerificationPending, authOtpExpiresAt, authResendAvailableAt]);
+
+  useEffect(() => {
+    if (passwordResetStep === null || passwordResetStep === 'new-password' || resetCodeExpiresAt === null) return;
+    const updateCountdowns = () => {
+      setResetCodeSecondsRemaining(Math.max(0, Math.ceil((resetCodeExpiresAt - Date.now()) / 1000)));
+      setResetResendSecondsRemaining(resetResendAvailableAt === null
+        ? 0
+        : Math.max(0, Math.ceil((resetResendAvailableAt - Date.now()) / 1000)));
+    };
+    updateCountdowns();
+    const timer = setInterval(updateCountdowns, 1000);
+    return () => clearInterval(timer);
+  }, [passwordResetStep, resetCodeExpiresAt, resetResendAvailableAt]);
 
   const scrollFocusedInputIntoView = (input: TextInputInstance | null) => {
     if (!input) return;
@@ -1754,6 +1826,200 @@ function AppContent() {
     setAuthOtpExpiresAt(null);
     setAuthResendAvailableAt(null);
     setAuthMessage('');
+  };
+
+  // ---- 비밀번호 찾기 (메일 6자리 인증번호) ----
+  const startResetWindow = () => {
+    const now = Date.now();
+    setResetCodeExpiresAt(now + 3 * 60 * 1000);
+    setResetResendAvailableAt(now + 60 * 1000);
+    setResetCodeSecondsRemaining(3 * 60);
+    setResetResendSecondsRemaining(60);
+  };
+
+  const runPasswordResetRequest = async <T,>(kind: 'send' | 'verify' | 'update', run: () => PromiseLike<T>) => {
+    resetBusyRef.current = true;
+    setResetBusy(kind);
+    const attempt = new AuthAttempt();
+    try {
+      return await attempt.wait(run);
+    } finally {
+      attempt.cancel();
+      resetBusyRef.current = false;
+      setResetBusy(null);
+    }
+  };
+
+  const clearResetPasswords = () => {
+    setResetNewPassword('');
+    setResetNewPasswordConfirmation('');
+    setResetNewPasswordVisible(false);
+    setResetConfirmationVisible(false);
+  };
+
+  const openPasswordReset = () => {
+    if (authBusy) return;
+    Keyboard.dismiss();
+    authDiagnostics.clear();
+    setResetEmail(authEmail.trim());
+    setResetCode('');
+    setResetError('');
+    setResetNotice('');
+    setAuthMessage('');
+    setPasswordResetStep('request');
+  };
+
+  const leavePasswordReset = () => {
+    if (resetBusyRef.current) return;
+    Keyboard.dismiss();
+    if (resetEmail.trim()) setAuthEmail(resetEmail.trim());
+    setResetCode('');
+    setResetError('');
+    setResetNotice('');
+    setPasswordResetStep(null);
+  };
+
+  const backToResetRequest = () => {
+    if (resetBusyRef.current) return;
+    setResetCode('');
+    setResetError('');
+    setResetNotice('');
+    setPasswordResetStep('request');
+  };
+
+  const sendPasswordResetCode = async (email: string) => {
+    if (!supabase) return 'network' as const;
+    const client = supabase;
+    let error: unknown = null;
+    try {
+      ({ error } = await runPasswordResetRequest('send', () => client.auth.resetPasswordForEmail(email)));
+    } catch (requestError) {
+      error = requestError;
+    }
+    const outcome = requestOutcome(error);
+    if (__DEV__) console.log('[auth] Password reset request', { email: maskEmail(email), outcome });
+    if (outcome === 'network') setResetError(passwordResetErrorMessage(error).message);
+    else if (outcome === 'rate-limited') setResetError(PASSWORD_RESET_MESSAGES.rateLimited);
+    return outcome;
+  };
+
+  const requestPasswordReset = async () => {
+    if (!supabase || resetBusyRef.current) return;
+    const email = resetEmail.trim();
+    setResetError('');
+    if (!EMAIL_PATTERN.test(email)) {
+      setResetError(PASSWORD_RESET_MESSAGES.invalidEmail);
+      return;
+    }
+    Keyboard.dismiss();
+    // 같은 주소로 60초 안에 다시 요청하면 새로 보내지 않고 이미 보낸 번호 입력으로 돌아간다(재전송 잠금 유지).
+    if (email === resetRequestedEmail && resetResendAvailableAt !== null && Date.now() < resetResendAvailableAt) {
+      setResetCode('');
+      setResetNotice('');
+      setPasswordResetStep('code');
+      return;
+    }
+    const outcome = await sendPasswordResetCode(email);
+    if (outcome !== 'sent') return;
+    // 가입 안 된 주소·소셜 전용 계정도 같은 화면으로 넘어간다(계정 존재를 드러내지 않음).
+    setResetRequestedEmail(email);
+    setResetCode('');
+    setResetNotice('');
+    startResetWindow();
+    setPasswordResetStep('code');
+  };
+
+  const resendPasswordResetCode = async () => {
+    if (!supabase || resetBusyRef.current || !resetRequestedEmail || resetResendSecondsRemaining > 0) return;
+    setResetError('');
+    setResetNotice('');
+    const outcome = await sendPasswordResetCode(resetRequestedEmail);
+    // 발송 한도에 걸리면 다시 60초를 기다리게 한다.
+    if (outcome === 'rate-limited') setResetResendAvailableAt(Date.now() + 60 * 1000);
+    if (outcome !== 'sent') return;
+    setResetCode('');
+    startResetWindow();
+    setResetNotice(PASSWORD_RESET_MESSAGES.resent);
+  };
+
+  const verifyPasswordResetCode = async (code: string) => {
+    if (!supabase || resetBusyRef.current || !resetRequestedEmail) return;
+    const client = supabase;
+    if (!/^\d{6}$/.test(code)) return;
+    if (resetCodeSecondsRemaining <= 0) {
+      setResetError(PASSWORD_RESET_MESSAGES.invalidCode);
+      return;
+    }
+    Keyboard.dismiss();
+    setResetError('');
+    passwordRecoveryVerifying.current = true;
+    try {
+      const { data, error } = await runPasswordResetRequest('verify', () => client.auth.verifyOtp({
+        email: resetRequestedEmail,
+        token: code,
+        type: 'recovery',
+      }));
+      if (error) throw error;
+      if (!data.session) throw new Error('Missing recovery session');
+      pendingPasswordRecovery.save();
+      setResetCode('');
+      setResetNotice('');
+      clearResetPasswords();
+      setPasswordResetStep('new-password');
+    } catch (error) {
+      setResetError(passwordResetErrorMessage(error).message);
+    } finally {
+      passwordRecoveryVerifying.current = false;
+    }
+  };
+
+  /** 복구 세션을 버리고 로그인 화면(또는 1단계)으로. 로그아웃이 끝난 뒤에 표시를 지운다. */
+  const discardPasswordRecovery = async (next: 'login' | 'request', message = '') => {
+    clearResetPasswords();
+    try {
+      await supabase?.auth.signOut({ scope: 'local' });
+    } catch { /* 로컬 세션은 오류가 나도 지워진다. */ }
+    pendingPasswordRecovery.clear();
+    setResetCode('');
+    setResetNotice('');
+    setResetError(next === 'request' ? message : '');
+    setPasswordResetStep(next === 'request' ? 'request' : null);
+  };
+
+  const confirmLeavePasswordRecovery = () => {
+    if (resetBusyRef.current) return;
+    Keyboard.dismiss();
+    Alert.alert('비밀번호를 바꾸지 않고 나갈까요?', '다시 하려면 인증번호를 새로 받아야 해요.', [
+      { text: '계속 바꾸기', style: 'cancel' },
+      { text: '나가기', style: 'destructive', onPress: () => { void discardPasswordRecovery('login'); } },
+    ]);
+  };
+
+  const submitNewPassword = async () => {
+    if (!supabase || resetBusyRef.current) return;
+    const client = supabase;
+    if (getSignupPasswordError(resetNewPassword, resetNewPasswordConfirmation)) return;
+    Keyboard.dismiss();
+    setResetError('');
+    try {
+      if (pendingPasswordRecovery.status() !== 'active') throw new PasswordRecoveryExpiredError();
+      const { data, error } = await runPasswordResetRequest('update', () => client.auth.updateUser({ password: resetNewPassword }));
+      if (error) throw error;
+      if (!data.user) throw new Error('Missing user');
+      pendingPasswordRecovery.clear();
+      clearResetPasswords();
+      setResetRequestedEmail('');
+      setResetCodeExpiresAt(null);
+      setResetResendAvailableAt(null);
+      setPasswordResetStep(null);
+      setAuthMessage('');
+      setToastMessage('✓ 비밀번호를 바꿨어요');
+      applyAuthUser(data.user);
+    } catch (error) {
+      const { message, restart } = passwordResetErrorMessage(error);
+      if (restart) await discardPasswordRecovery('request', message);
+      else setResetError(message);
+    }
   };
 
   const signInWithSocial = async (provider: 'google' | 'kakao') => {
@@ -2731,6 +2997,213 @@ function AppContent() {
     </>;
   };
 
+  const renderPasswordReset = (step: PasswordResetStep) => {
+    const header = (
+      <View style={styles.resetHeader}>
+        <ScreenBackButton
+          onPress={step === 'new-password' ? confirmLeavePasswordRecovery : step === 'code' ? backToResetRequest : leavePasswordReset}
+          disabled={resetBusy !== null}
+        />
+      </View>
+    );
+    if (step === 'request') {
+      const emailFormatError = resetError === PASSWORD_RESET_MESSAGES.invalidEmail;
+      return (
+        <>
+          {header}
+          <Text style={styles.screenTitle} accessibilityRole="header">비밀번호 찾기</Text>
+          <Text style={styles.screenDescription}>가입한 이메일을 적어 주세요. 새 비밀번호를 정할 수 있는 6자리 인증번호를 보내 드려요.</Text>
+          <GlassSurface blur style={styles.authCard}>
+            <Field
+              label="이메일"
+              value={resetEmail}
+              onChangeText={(value) => {
+                setResetEmail(value);
+                if (resetError) setResetError('');
+              }}
+              placeholder="이메일 주소"
+              keyboardType="email-address"
+              autoCapitalize="none"
+              autoComplete="email"
+              textContentType="emailAddress"
+              editable={resetBusy === null}
+              inputRef={resetEmailInput}
+              returnKeyType="send"
+              onSubmitEditing={() => { void requestPasswordReset(); }}
+              onFocus={() => scrollFocusedInputIntoView(resetEmailInput.current)}
+              error={emailFormatError ? resetError : undefined}
+            />
+            {resetError && !emailFormatError ? (
+              <Text style={[styles.fieldErrorText, styles.resetCardMessage]} accessibilityRole="alert">! {resetError}</Text>
+            ) : null}
+            <PrimaryButton
+              title={resetBusy === 'send' ? '보내는 중…' : '인증번호 받기'}
+              onPress={() => { void requestPasswordReset(); }}
+              disabled={resetBusy !== null}
+            />
+          </GlassSurface>
+          <Pressable onPress={leavePasswordReset} disabled={resetBusy !== null} style={styles.authModeSwitch} accessibilityRole="button">
+            <Text style={styles.authModeSwitchAction}>로그인으로 돌아가기</Text>
+          </Pressable>
+        </>
+      );
+    }
+    if (step === 'code') {
+      const codeExpired = resetCodeSecondsRemaining <= 0;
+      const resendLocked = resetResendSecondsRemaining > 0;
+      return (
+        <>
+          {header}
+          <Text style={styles.screenTitle} accessibilityRole="header">인증번호 입력</Text>
+          <Text style={styles.screenDescription}>입력한 주소로 가입된 계정이 있으면 6자리 인증번호를 보냈어요. 메일함과 스팸함을 확인해 주세요.</Text>
+          {resetNotice ? <Text style={styles.resetNotice} accessibilityLiveRegion="polite">{resetNotice}</Text> : null}
+          <GlassSurface blur style={styles.authCard}>
+            <View style={styles.resetMetaRow}>
+              <View style={[styles.neutralChip, styles.resetEmailChip]}>
+                <Text style={styles.neutralChipText} numberOfLines={1} ellipsizeMode="tail">{resetRequestedEmail}</Text>
+              </View>
+              {codeExpired ? (
+                <Text style={styles.resetTimerExpired} accessibilityRole="alert">시간이 끝났어요</Text>
+              ) : (
+                <Text style={styles.resetTimer}>남은 시간 <Text style={styles.resetTimerValue}>{formatResetCountdown(resetCodeSecondsRemaining)}</Text></Text>
+              )}
+            </View>
+            <Field
+              label="인증번호"
+              value={resetCode}
+              onChangeText={(value) => {
+                const code = sanitizeOtpInput(value);
+                setResetCode(code);
+                if (resetError) setResetError('');
+                if (code.length === 6 && !codeExpired) void verifyPasswordResetCode(code);
+              }}
+              placeholder="6자리 숫자"
+              keyboardType="number-pad"
+              autoComplete="one-time-code"
+              textContentType="oneTimeCode"
+              maxLength={6}
+              inputStyle={styles.resetCodeInput}
+              editable={resetBusy !== 'verify'}
+              inputRef={resetCodeInput}
+              onSubmitEditing={() => { void verifyPasswordResetCode(resetCode); }}
+              onFocus={() => scrollFocusedInputIntoView(resetCodeInput.current)}
+              error={resetError === PASSWORD_RESET_MESSAGES.invalidCode ? resetError : undefined}
+            />
+            {resetError && resetError !== PASSWORD_RESET_MESSAGES.invalidCode ? (
+              <Text style={[styles.fieldErrorText, styles.resetCardMessage]} accessibilityRole="alert">! {resetError}</Text>
+            ) : null}
+            <PrimaryButton
+              title={resetBusy === 'verify' ? '확인 중…' : '확인'}
+              onPress={() => { void verifyPasswordResetCode(resetCode); }}
+              disabled={resetBusy !== null || codeExpired || resetCode.length !== 6}
+            />
+          </GlassSurface>
+          <Pressable
+            onPress={() => { void resendPasswordResetCode(); }}
+            disabled={resetBusy !== null || resendLocked}
+            style={styles.authModeSwitch}
+            accessibilityRole="button"
+            accessibilityState={{ disabled: resetBusy !== null || resendLocked }}
+          >
+            <Text style={[styles.authModeSwitchAction, (resetBusy !== null || resendLocked) && styles.resetLinkDisabled]}>
+              {resetBusy === 'send' ? '보내는 중…' : resendLocked
+                ? `인증번호 다시 받기 ${formatResetCountdown(resetResendSecondsRemaining)}`
+                : '인증번호 다시 받기'}
+            </Text>
+          </Pressable>
+          <Pressable onPress={backToResetRequest} disabled={resetBusy !== null} style={styles.authModeSwitch} accessibilityRole="button">
+            <Text style={styles.authModeSwitchLabel}>이메일을 잘못 입력했나요? </Text>
+            <Text style={styles.authModeSwitchAction}>수정하기</Text>
+          </Pressable>
+          <Pressable onPress={leavePasswordReset} disabled={resetBusy !== null} style={styles.authModeSwitch} accessibilityRole="button">
+            <Text style={styles.authModeSwitchAction}>로그인으로 돌아가기</Text>
+          </Pressable>
+        </>
+      );
+    }
+    const requirements = getSignupPasswordRequirements(resetNewPassword);
+    const mismatch = resetNewPasswordConfirmation.length > 0 && resetNewPassword !== resetNewPasswordConfirmation;
+    const canSubmit = getSignupPasswordError(resetNewPassword, resetNewPasswordConfirmation) === null;
+    return (
+      <>
+        {header}
+        <Text style={styles.screenTitle} accessibilityRole="header">새 비밀번호</Text>
+        <Text style={styles.screenDescription}>앞으로 로그인할 때 쓸 비밀번호를 정해 주세요.</Text>
+        <GlassSurface blur style={styles.authCard}>
+          <Field
+            label="새 비밀번호"
+            value={resetNewPassword}
+            onChangeText={(value) => {
+              setResetNewPassword(value);
+              if (resetError) setResetError('');
+            }}
+            placeholder="새 비밀번호"
+            secureTextEntry={!resetNewPasswordVisible}
+            autoCapitalize="none"
+            autoComplete="new-password"
+            textContentType="newPassword"
+            editable={resetBusy === null}
+            inputRef={resetPasswordInput}
+            returnKeyType="next"
+            trailingActionLabel={resetNewPasswordVisible ? '숨기기' : '보기'}
+            onTrailingActionPress={() => setResetNewPasswordVisible((visible) => !visible)}
+            onSubmitEditing={() => resetConfirmationInput.current?.focus()}
+            onFocus={() => scrollFocusedInputIntoView(resetPasswordInput.current)}
+          />
+          <View style={styles.resetRequirements}>
+            {requirements.map((requirement) => (
+              <View
+                key={requirement.id}
+                style={styles.resetRequirementRow}
+                accessible
+                accessibilityLabel={requirement.met ? `${requirement.label} 완료` : requirement.label}
+              >
+                <View style={[styles.resetRequirementMark, requirement.met && styles.resetRequirementMarkMet]}>
+                  {requirement.met ? <Text style={styles.resetRequirementCheck}>✓</Text> : null}
+                </View>
+                <Text style={[styles.resetRequirementText, requirement.met && styles.resetRequirementTextMet]}>
+                  {requirement.met ? `${requirement.label} 완료` : requirement.label}
+                </Text>
+              </View>
+            ))}
+          </View>
+          <Field
+            label="비밀번호 확인"
+            value={resetNewPasswordConfirmation}
+            onChangeText={(value) => {
+              setResetNewPasswordConfirmation(value);
+              if (resetError) setResetError('');
+            }}
+            placeholder="비밀번호를 한 번 더 입력해 주세요"
+            secureTextEntry={!resetConfirmationVisible}
+            autoCapitalize="none"
+            autoComplete="new-password"
+            textContentType="newPassword"
+            editable={resetBusy === null}
+            inputRef={resetConfirmationInput}
+            returnKeyType="done"
+            trailingActionLabel={resetConfirmationVisible ? '숨기기' : '보기'}
+            onTrailingActionPress={() => setResetConfirmationVisible((visible) => !visible)}
+            onSubmitEditing={() => { void submitNewPassword(); }}
+            onFocus={() => scrollFocusedInputIntoView(resetConfirmationInput.current)}
+            error={mismatch ? '비밀번호 확인이 일치하지 않아요.' : undefined}
+          />
+          {resetError ? (
+            <Text style={[styles.fieldErrorText, styles.resetCardMessage]} accessibilityRole="alert">! {resetError}</Text>
+          ) : null}
+          <PrimaryButton
+            title={resetBusy === 'update' ? '바꾸는 중…' : '비밀번호 바꾸기'}
+            onPress={() => { void submitNewPassword(); }}
+            disabled={resetBusy !== null || !canSubmit}
+          />
+        </GlassSurface>
+        <Pressable onPress={confirmLeavePasswordRecovery} disabled={resetBusy !== null} style={styles.authModeSwitch} accessibilityRole="button">
+          <Text style={styles.authModeSwitchAction}>그만두고 로그인으로</Text>
+        </Pressable>
+      </>
+    );
+  };
+
   const renderAuthPanel = () => (
     <>
       {authUser ? (
@@ -2738,7 +3211,7 @@ function AppContent() {
           <Text style={styles.screenTitle}>내 계정</Text>
           <Text style={styles.screenDescription}>이 계정의 모임과 여행은 이 기기에 따로 저장됩니다.</Text>
         </>
-      ) : (
+      ) : passwordResetStep ? null : (
         <>
           <Text style={styles.authHeadline}>친구와의 여행을,{ '\n' }모여Go에 담아요.</Text>
           <Text style={styles.authDescription}>로그인하고 함께한 순간을 기록해 보세요.</Text>
@@ -2754,7 +3227,7 @@ function AppContent() {
           <Text style={styles.accountEmail}>{authUser.email ?? '이메일 정보 없음'}</Text>
           <PrimaryButton title={authBusy ? '로그아웃 중…' : '로그아웃'} onPress={() => { void signOut(); }} disabled={authBusy} />
         </View>
-      ) : (
+      ) : passwordResetStep ? renderPasswordReset(passwordResetStep) : (
         authVerificationPending ? (
           <>
             <Text style={styles.screenTitle}>이메일 인증</Text>
@@ -2929,6 +3402,17 @@ function AppContent() {
                 : Keyboard.dismiss()}
               onFocus={() => scrollFocusedInputIntoView(authPasswordInput.current)}
             />
+            {authMode === 'sign-in' ? (
+              <Pressable
+                onPress={openPasswordReset}
+                disabled={authBusy}
+                style={styles.forgotPasswordLink}
+                hitSlop={{ left: 24, right: 8 }}
+                accessibilityRole="button"
+              >
+                <Text style={styles.forgotPasswordLinkText}>비밀번호를 잊으셨나요?</Text>
+              </Pressable>
+            ) : null}
             {authMode === 'sign-up' ? (
               <>
                 <View style={[styles.passwordRequirements, styles.compactPasswordRequirements]}>
@@ -4409,12 +4893,14 @@ function AppContent() {
           keyboardDismissMode="on-drag"
           automaticallyAdjustKeyboardInsets
         >
-          <View style={styles.authHero} accessible accessibilityRole="header" accessibilityLabel="모여Go">
-            <GlassSurface style={styles.authLogoTile}>
-              <Image source={require('./assets/moyeogo-route-mark.png')} style={styles.authLogoImage} resizeMode="contain" />
-            </GlassSurface>
-            <Text style={styles.authWordmark}><Text>모여</Text><Text style={styles.wordmarkAccent}>Go</Text></Text>
-          </View>
+          {passwordResetStep ? null : (
+            <View style={styles.authHero} accessible accessibilityRole="header" accessibilityLabel="모여Go">
+              <GlassSurface style={styles.authLogoTile}>
+                <Image source={require('./assets/moyeogo-route-mark.png')} style={styles.authLogoImage} resizeMode="contain" />
+              </GlassSurface>
+              <Text style={styles.authWordmark}><Text>모여</Text><Text style={styles.wordmarkAccent}>Go</Text></Text>
+            </View>
+          )}
           {invitationLink?.kind === 'valid' ? <Text style={styles.cardDescription}>로그인하면 받은 모임 초대를 확인할 수 있어요.</Text> : null}
           {legacyMigration === null ? <ActivityIndicator color={theme.primary} /> : renderAuthPanel()}
         </ScrollView>
@@ -5764,6 +6250,10 @@ function Field({
   autoCapitalize = 'sentences',
   editable = true,
   error,
+  autoComplete,
+  textContentType,
+  inputStyle,
+  maxLength,
 }: {
   label: string;
   value: string;
@@ -5785,6 +6275,10 @@ function Field({
   editable?: boolean;
   /** 입력칸 아래 오류 문구. 테두리 2px + "!" 표시 (색만으로 구분하지 않음) */
   error?: string;
+  autoComplete?: React.ComponentProps<typeof TextInput>['autoComplete'];
+  textContentType?: React.ComponentProps<typeof TextInput>['textContentType'];
+  inputStyle?: StyleProp<TextStyle>;
+  maxLength?: number;
 }) {
   const styles = useAppStyles();
   const { theme } = useTheme();
@@ -5810,7 +6304,10 @@ function Field({
           onBlur={() => setFocused(false)}
           multiline={multiline}
           textAlignVertical={multiline ? 'top' : 'center'}
-          style={[styles.input, multiline && styles.multilineInput, focused && styles.inputFocused, error ? styles.inputError : null, trailingActionLabel && styles.inputWithActionInput]}
+          autoComplete={autoComplete}
+          textContentType={textContentType}
+          maxLength={maxLength}
+          style={[styles.input, multiline && styles.multilineInput, focused && styles.inputFocused, error ? styles.inputError : null, trailingActionLabel && styles.inputWithActionInput, inputStyle]}
           accessibilityLabel={label}
           accessibilityHint={error}
         />
@@ -6315,6 +6812,25 @@ const createAppStyles = (t: Theme) => StyleSheet.create({
   requestStatus: { color: t.muted, fontSize: 11 },
   rejectAction: { minHeight: 48, justifyContent: 'center', paddingHorizontal: 8 },
   rejectActionText: { color: t.muted, fontSize: 12 },
+  resetHeader: { flexDirection: 'row', marginBottom: 16 },
+  resetNotice: { color: t.muted, fontSize: 13, lineHeight: 19, marginTop: -12, marginBottom: 12 },
+  resetMetaRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8, marginBottom: 12 },
+  resetEmailChip: { flexShrink: 1 },
+  resetTimer: { color: t.muted, fontSize: 13, flexShrink: 0 },
+  resetTimerValue: { color: t.ink, fontWeight: '700' },
+  resetTimerExpired: { color: t.dangerText, fontSize: 13, fontWeight: '700', flexShrink: 0 },
+  resetCodeInput: { fontSize: 24, fontWeight: '700', textAlign: 'center', letterSpacing: 8 },
+  resetCardMessage: { marginTop: -4, marginBottom: 12, fontWeight: '700' },
+  resetRequirements: { gap: 0, marginTop: -6, marginBottom: 12 },
+  resetRequirementRow: { minHeight: 26, flexDirection: 'row', alignItems: 'center', gap: 8 },
+  resetRequirementMark: { width: 18, height: 18, borderRadius: 9, borderWidth: 1.5, borderColor: t.faint, alignItems: 'center', justifyContent: 'center' },
+  resetRequirementMarkMet: { borderColor: t.successPale, backgroundColor: t.successPale },
+  resetRequirementCheck: { color: t.successText, fontSize: 11, fontWeight: '800', lineHeight: 14 },
+  resetRequirementText: { flexShrink: 1, color: t.muted, fontSize: 13, fontWeight: '700' },
+  resetRequirementTextMet: { color: t.successText },
+  resetLinkDisabled: { color: t.disabledText },
+  forgotPasswordLink: { alignSelf: 'flex-end', minHeight: 44, justifyContent: 'center', marginTop: -8, marginBottom: 4 },
+  forgotPasswordLinkText: { color: t.link, fontSize: 14, fontWeight: '700' },
   authModeSwitch: { minHeight: 48, flexDirection: 'row', justifyContent: 'center', alignItems: 'center', marginTop: 2 },
   authModeSwitchLabel: { color: t.muted, fontSize: 13 },
   authModeSwitchAction: { color: t.link, fontSize: 13, fontWeight: '700' },

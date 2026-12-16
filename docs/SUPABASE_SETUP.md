@@ -141,6 +141,22 @@ Authentication → **Email Templates → Confirm signup**에서 일회용 번호
 
 앱에서는 `{{ .Token }}`으로 받은 6자리 번호를 입력하고, Supabase `verifyOtp`로 가입을 확인한다. 재전송은 60초 대기 후 가능하며 새 번호를 보내면 앱의 3분 타이머가 다시 시작된다. 이 대기 시간은 UI 재전송 간격이고, 실제 메일 발송 한도는 Supabase의 Auth rate limit 및 SMTP 설정이 적용된다. 테스트용 기본 메일러에는 발송 제한이 있으므로 반복 테스트나 실제 배포 전에는 본인 도메인의 SMTP를 구성하고 발송/스팸함을 확인한다.
 
+### 비밀번호 찾기 메일 (6자리 인증번호)
+
+앱의 비밀번호 찾기는 링크가 아니라 메일 속 6자리 번호를 앱에 입력하는 방식이다(`resetPasswordForEmail` → `verifyOtp({ type: 'recovery' })` → `updateUser({ password })`). 앱 복귀 주소(딥링크)는 쓰지 않는다.
+
+1. Authentication → **Email Templates → Reset Password** 본문에 `{{ .Token }}`을 넣는다. 기본 본문의 `{{ .ConfirmationURL }}` 링크는 지워도 된다(앱은 링크를 쓰지 않음).
+
+```text
+모여Go 비밀번호 찾기 인증번호: {{ .Token }}
+인증번호는 3분 동안 유효합니다. 요청하지 않았다면 이 메일을 무시해 주세요.
+```
+
+2. **Email OTP expiry** `180`초, **Email OTP length** `6`자리를 확인한다(가입 인증과 같은 설정을 쓴다). 앱 타이머 3분, 재전송 60초와 맞는다.
+3. **Custom SMTP**(Resend)가 켜져 있어야 메일이 나간다. 기본 메일러는 받는 사람·시간당 횟수가 매우 적어 테스트가 막힌다.
+4. 가입 안 된 주소나 소셜 로그인 전용 계정으로 요청해도 앱은 똑같이 "인증번호 입력" 화면으로 넘어간다(계정 존재를 드러내지 않음). 이런 주소에는 메일이 가지 않는 것이 정상이다.
+5. 번호 확인 후 새 비밀번호를 정하기 전에는 앱에 들어가지 않는다. 앱을 껐다 켜도 10분 안이면 새 비밀번호 화면으로 열리고, 10분이 지나면 로그아웃된 로그인 화면이 된다.
+
 ## 4. Google 로그인
 
 1. Google Cloud Console에서 OAuth 동의 화면과 OAuth Web client를 만든다.

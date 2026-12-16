@@ -102,6 +102,12 @@ export type Theme = {
   photoText: string;
   photoBlur: number;
   photoScrimBottom: string;
+  /** 사진 유리 안의 강조 알약·로그인 입력칸 바탕 (흰 92%) */
+  photoPill: string;
+  /** photoPill 위 진한 글자 */
+  photoPillText: string;
+  /** 입력칸 글자. 없으면 ink. 사진 카드 테마(photoCardTheme)에서만 흰 입력칸용으로 따로 준다 */
+  fieldText?: string;
   /** + 버튼(primary 단색 원) 안쪽 1px 흰 25% */
   fabEdge: string;
   chromeBlurIntensity: number;
@@ -117,6 +123,8 @@ const COMMON = {
   photoText: '#FFFFFF',
   photoBlur: 40,
   photoScrimBottom: 'rgba(0,0,0,0.50)',
+  photoPill: 'rgba(255,255,255,0.92)',
+  photoPillText: '#0F2A3A',
   fabEdge: 'rgba(255,255,255,0.25)',
   chromeBlurIntensity: 80,
   radiusSurface: 20,
@@ -330,6 +338,44 @@ export const THEME_STORAGE_KEY = 'moyeogo.theme.v1';
 
 /** 사진 위 글자 덮개 — 테마와 무관하게 고정 */
 export const photoOverlay = { bg: 'rgba(0,0,0,0.55)', text: '#FFFFFF' } as const;
+
+/**
+ * 사진 유리 카드 위 테마 (로그인·가입·비밀번호 찾기, 구성안 §5).
+ * 글자·상태색은 어두운 바탕용(A), 글자는 흰색(photoText), 입력칸은 흰 92% + 진한 글자(C 입력 색), 주 버튼은 고른 테마 색.
+ * 테마마다 한 번만 만들어 같은 객체를 돌려준다(스타일 캐시 열쇠).
+ */
+function makePhotoCardTheme(base: Theme): Theme {
+  const dark = themes.A;
+  const light = themes.C;
+  return {
+    ...dark,
+    id: base.id,
+    name: base.name,
+    default: base.default,
+    statusBar: 'light',
+    ink: base.photoText,
+    muted: base.photoText,
+    faint: base.photoText,
+    link: base.photoText,
+    headingFamily: base.headingFamily,
+    headingWeight: base.headingWeight,
+    primary: base.primary,
+    primaryPressed: base.primaryPressed,
+    onPrimary: base.onPrimary,
+    fieldBg: base.photoPill,
+    fieldEdge: light.fieldEdge,
+    fieldText: light.ink,
+    placeholder: light.placeholder,
+    focusEdge: light.focusEdge,
+    keyboardAppearance: 'light',
+  };
+}
+
+export const photoCardThemes: Record<ThemeId, Theme> = {
+  A: makePhotoCardTheme(themes.A),
+  B: makePhotoCardTheme(themes.B),
+  C: makePhotoCardTheme(themes.C),
+};
 
 export function parseThemeId(value: unknown): ThemeId {
   return value === 'A' || value === 'B' || value === 'C' ? value : DEFAULT_THEME_ID;

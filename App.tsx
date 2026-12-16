@@ -46,7 +46,9 @@ import { MapMemoryPoc } from './src/components/MapMemoryPoc';
 import { getMapPhotoRegion, getTripMapRepresentatives, hasMapCoordinates } from './src/domain/photoLocation';
 import { TripFallbackCover } from './src/components/TripFallbackCover';
 import { Toast } from './src/components/Toast';
-import { ContentBlurTargetContext, GlassSurface, type BlurTargetRef } from './src/components/GlassSurface';
+import { ContentBlurTargetContext, GLASS_SHEET_RADIUS, GlassSurface, PhotoBlurFrame, type BlurTargetRef } from './src/components/GlassSurface';
+import { LinearGradient } from 'expo-linear-gradient';
+import Animated, { FadeIn, FadeOut } from 'react-native-reanimated';
 import { GlassButton, GlassToggle } from './src/components/GlassButton';
 import { GlassPrefsProvider, useGlassPrefs } from './src/theme/GlassPrefs';
 import { BlurTargetView } from 'expo-blur';
@@ -56,8 +58,8 @@ import { getExpenseMemberChoices, removeTripExpense, replaceTripExpense } from '
 import { createExpense, nextExpenseFormAfterSave } from './src/domain/expenseCreation';
 import { createSingleFlight } from './src/domain/singleFlight';
 import { getExpenseCreatorName } from './src/domain/expenseAttribution';
-import { makeStyleHook, ThemeProvider, useTheme } from './src/theme/ThemeContext';
-import { THEME_ORDER, themes, type Theme, type ThemeId } from './src/theme/themes';
+import { makeStyleHook, ThemeOverride, ThemeProvider, useTheme } from './src/theme/ThemeContext';
+import { photoCardThemes, THEME_ORDER, themes, type Theme, type ThemeId } from './src/theme/themes';
 import { getTripPhase } from './src/domain/tripLifecycle';
 import { formatTripDday, getMillisecondsUntilNextSeoulDay, getTripDday } from './src/domain/tripDday';
 import { getSignupPasswordError, getSignupPasswordRequirements } from './src/domain/passwordPolicy';
@@ -141,9 +143,13 @@ const ADD_EXPENSE_WIDE_GAP = 10;
 // 내용 판 모서리 (v3 radiusSurface)
 const SURFACE_RADIUS = 20;
 // 떠 있는 헤더(2단계 화면): 위 8 · 원 44. 콘텐츠 위 여백 = 8 + 44 + 16 (구성안 108은 상태바 포함 시안 기준, 여기 몸통은 상태바 아래에서 시작)
-const FLOATING_HEADER_TOP = 8;
 const FLOATING_HEADER_SIZE = 44;
-const FLOATING_HEADER_CONTENT_TOP = FLOATING_HEADER_TOP + FLOATING_HEADER_SIZE + 16;
+// 머리줄 (v3 구성안 §4): 사진 없는 화면은 처음부터 chrome 머리줄, 사진 있는 화면은 스크롤 > 사진 높이 − 96이면 나타남
+const HEADER_BAR_HEIGHT = 56;
+const HEADER_BAR_CONTENT_TOP = HEADER_BAR_HEIGHT + 14;
+const HERO_HEADER_SWITCH = 96;
+const HOME_HERO_HEIGHT = 330;
+const TRIP_HERO_HEIGHT = 300;
 
 const authRedirectUrl = () => ExpoLinking.createURL('auth/callback');
 
@@ -298,8 +304,8 @@ const getAccountNickname = (user: User | null) => {
 };
 
 function AppContent() {
-  const styles = useAppStyles();
-  const { theme } = useTheme();
+  const appStyles = useAppStyles();
+  const { theme: appTheme, themeId } = useTheme();
   const [groups, setGroups] = useState<Group[]>([]);
   const latestPhotoGroups = useRef(groups);
   latestPhotoGroups.current = groups;
@@ -395,6 +401,14 @@ function AppContent() {
   const expenseDraftAction = useRef<symbol | null>(null);
   const [authUser, setAuthUser] = useState<User | null>(null);
   const [authStatus, setAuthStatus] = useState<'checking' | 'unconfigured' | 'signed-out' | 'signed-in'>('checking');
+  // 로그인·가입·비밀번호 찾기(로그아웃 상태)는 표지 사진 위 사진 유리 카드로 그린다 → 흰 글자·흰 입력칸 테마 (구성안 §5)
+  const onAuthPhoto = authStatus === 'signed-out' || authStatus === 'unconfigured';
+  // 표지 사진을 지나 스크롤했는지 (화면·여행 열쇠로 기억 → 다른 화면에서는 자동으로 false)
+  const [pastHeroKey, setPastHeroKey] = useState('');
+  // 아래 버튼 줄(정산·지출 저장) 높이 → 내용 끝 여백
+  const [bottomBarHeight, setBottomBarHeight] = useState(0);
+  const theme = onAuthPhoto ? photoCardThemes[themeId] : appTheme;
+  const styles = onAuthPhoto ? appStylesFor(theme) : appStyles;
   const [authInitAttempt, setAuthInitAttempt] = useState(0);
   const [authInitError, setAuthInitError] = useState('');
   const authLinkAttempt = useRef<AuthAttempt | null>(null);
@@ -1654,7 +1668,7 @@ function AppContent() {
   );
   const settlementRecords = tripRecords.filter(({ trip: item }) => item.expenses.length > 0);
   const isPrimaryTab = primaryTabs.some((tab) => tab.id === screen);
-  const shouldShowBottomNavigation = !['create-group', 'edit-group', 'create-trip', 'edit-trip', 'add-expense', 'edit-expense'].includes(screen);
+  const shouldShowBottomNavigation = !['create-group', 'edit-group', 'create-trip', 'edit-trip', 'add-expense', 'edit-expense', 'settlement'].includes(screen);
   const showAddExpenseButton = screen === 'trip' && Boolean(group && trip && !trip.settledAt) && shouldShowBottomNavigation;
   const addExpenseWide = windowWidth >= ADD_EXPENSE_WIDE_MIN_WIDTH;
   const [toastMessage, setToastMessage] = useState<string | null>(null);
@@ -2549,8 +2563,8 @@ function AppContent() {
   };
 
   const unreadNotificationCount = friendNotifications.filter((notification) => !notification.read_at).length + groupNotifications.filter((notification) => !notification.readAt).length;
-  const renderBellButton = (atIntro = false) => <Pressable onPress={openNotifications} style={[styles.headerBellButton, atIntro && styles.introBellButton]} accessibilityRole="button" accessibilityLabel={`알림${unreadNotificationCount ? `, 읽지 않은 알림 ${unreadNotificationCount}개` : ''}`} accessibilityState={{ selected: screen === 'notifications' }}>
-    <View style={styles.bellIcon}><View style={styles.bellBody} /><View style={styles.bellClapper} /></View>
+  const renderBellButton = (atIntro = false, onPhoto = false) => <Pressable onPress={openNotifications} style={[styles.headerBellButton, atIntro && styles.introBellButton]} accessibilityRole="button" accessibilityLabel={`알림${unreadNotificationCount ? `, 읽지 않은 알림 ${unreadNotificationCount}개` : ''}`} accessibilityState={{ selected: screen === 'notifications' }}>
+    <View style={styles.bellIcon}><View style={[styles.bellBody, onPhoto && styles.bellBodyOnPhoto]} /><View style={[styles.bellClapper, onPhoto && styles.bellClapperOnPhoto]} /></View>
     {unreadNotificationCount ? <View style={styles.headerBellBadge}><Text style={styles.headerBellBadgeText}>{Math.min(99, unreadNotificationCount)}</Text></View> : null}
   </Pressable>;
 
@@ -3030,7 +3044,7 @@ function AppContent() {
           {header}
           <Text style={styles.screenTitle} accessibilityRole="header">비밀번호 찾기</Text>
           <Text style={styles.screenDescription}>가입한 이메일을 적어 주세요. 새 비밀번호를 정할 수 있는 6자리 인증번호를 보내 드려요.</Text>
-          <GlassSurface kind="chrome" radius={theme.radius.card} style={styles.authCard}>
+          <GlassSurface kind="photo" radius={theme.radius.card} style={styles.authCard}>
             <Field
               label="이메일"
               value={resetEmail}
@@ -3074,7 +3088,7 @@ function AppContent() {
           <Text style={styles.screenTitle} accessibilityRole="header">인증번호 입력</Text>
           <Text style={styles.screenDescription}>입력한 주소로 가입된 계정이 있으면 6자리 인증번호를 보냈어요. 메일함과 스팸함을 확인해 주세요.</Text>
           {resetNotice ? <Text style={styles.resetNotice} accessibilityLiveRegion="polite">{resetNotice}</Text> : null}
-          <GlassSurface kind="chrome" radius={theme.radius.card} style={styles.authCard}>
+          <GlassSurface kind="photo" radius={theme.radius.card} style={styles.authCard}>
             <View style={styles.resetMetaRow}>
               <View style={[styles.neutralChip, styles.resetEmailChip]}>
                 <Text style={styles.neutralChipText} numberOfLines={1} ellipsizeMode="tail">{resetRequestedEmail}</Text>
@@ -3146,7 +3160,7 @@ function AppContent() {
         {header}
         <Text style={styles.screenTitle} accessibilityRole="header">새 비밀번호</Text>
         <Text style={styles.screenDescription}>앞으로 로그인할 때 쓸 비밀번호를 정해 주세요.</Text>
-        <GlassSurface kind="chrome" radius={theme.radius.card} style={styles.authCard}>
+        <GlassSurface kind="photo" radius={theme.radius.card} style={styles.authCard}>
           <Field
             label="새 비밀번호"
             value={resetNewPassword}
@@ -3252,7 +3266,7 @@ function AppContent() {
               {authVerificationEmail}로 보낸 6자리 인증번호를 입력해 주세요.{ '\n' }
               남은 시간 {formatAuthCountdown(authOtpSecondsRemaining)}
             </Text>
-            <GlassSurface kind="chrome" radius={theme.radius.card} style={styles.authCard}>
+            <GlassSurface kind="photo" radius={theme.radius.card} style={styles.authCard}>
             <Field
               label="인증번호"
               value={authOtp}
@@ -3289,7 +3303,7 @@ function AppContent() {
           </>
         ) : (
           <>
-            <GlassSurface kind="chrome" radius={theme.radius.card} style={styles.authCard}>
+            <GlassSurface kind="photo" radius={theme.radius.card} style={styles.authCard}>
             {authMode === 'sign-up' ? (
               <Field
                 label="이름 (선택)"
@@ -4890,7 +4904,17 @@ function AppContent() {
   }
 
   if (authStatus !== 'signed-in') {
+    // 표지 사진 전체 화면(5장 중 날짜로 고정) + 가운데 사진 유리 카드 (구성안 §5). 로그인 동작·문구는 그대로
+    const authCoverOption = (new Date().getDate() % 5) + 1;
     return (
+      <ThemeOverride theme={theme}>
+      <PhotoBlurFrame
+        style={styles.authPhotoRoot}
+        photo={<>
+          <TripFallbackCover option={authCoverOption} style={styles.photoFill} />
+          <View style={styles.authPhotoScrim} />
+        </>}
+      >
       <SafeAreaView style={styles.safeArea}>
         {authDiagnostic ? (
           <View style={styles.authGateDiagnostic}>
@@ -4922,6 +4946,8 @@ function AppContent() {
           {legacyMigration === null ? <ActivityIndicator color={theme.primary} /> : renderAuthPanel()}
         </ScrollView>
       </SafeAreaView>
+      </PhotoBlurFrame>
+      </ThemeOverride>
     );
   }
 
@@ -5022,25 +5048,41 @@ function AppContent() {
   const addExpenseBottom = addExpenseWide ? BOTTOM_NAV_GAP : BOTTOM_NAV_GAP + BOTTOM_NAV_HEIGHT + 12;
   // + 원이 탭 위로 올라가는 좁은 화면은 목록 끝 여백에 원 높이도 더한다
   const contentBottomPadding = BOTTOM_NAV_CONTENT_PADDING + (showAddExpenseButton && !addExpenseWide ? ADD_EXPENSE_NARROW_SIZE + 12 : 0);
-  const toastBottom = !shouldShowBottomNavigation
+  const heroHeight = screen === 'home' ? HOME_HERO_HEIGHT : screen === 'trip' && group && trip ? TRIP_HERO_HEIGHT : 0;
+  const heroKey = heroHeight ? `${screen}:${screen === 'trip' ? trip?.id ?? '' : ''}` : '';
+  const headerBarVisible = !heroHeight || pastHeroKey === heroKey;
+  const tripHeroCover = screen === 'trip' && trip ? getTripCoverPhoto(trip.photos, trip.coverPhotoId) : undefined;
+  const tripHeroIndex = screen === 'trip' && trip ? tripRecords.findIndex((record) => record.trip.id === trip.id) : -1;
+  const tripHeroFallback = (tripHeroIndex >= 0 ? getTripFallbackCoverOption(tripsForCoverOrder, tripHeroIndex) : undefined) ?? 2;
+  // 화면 끝에서 하는 동작은 아래 버튼 줄(chrome) 안 (구성안 §4 주 버튼). 버튼·조건·동작은 그대로 옮겼다
+  const settlementBarAction = screen === 'settlement' && group && trip
+    && !settlementRequestLoading && !settlementRequestLoadFailed && !settlementRequestBusy
+    && (!isSharedExpenseGroup || canSyncSelectedTrip()) && (!settlementRequest || trip.settledAt) ? <GlassButton
+      tone={trip.settledAt ? 'secondary' : 'success'}
+      onPress={() => updateSettlementStatus(!trip.settledAt)}
+      style={trip.settledAt ? styles.secondaryButton : styles.settlementStatusAction}
+      accessibilityLabel={trip.settledAt ? '정산 다시 열기' : '정산 완료 처리'}
+    >
+      <Text style={trip.settledAt ? styles.secondaryButtonText : styles.settlementStatusActionText}>
+        {trip.settledAt ? '정산 다시 열기' : '정산 완료 처리'}
+      </Text>
+    </GlassButton> : null;
+  const expenseBarAction = (screen === 'add-expense' || screen === 'edit-expense') && group && trip ? <>
+    <PrimaryButton title={screen === 'edit-expense' ? '수정 완료' : editingExpenseDraftId ? '초안 저장 및 제출' : isSharedExpenseGroup ? '초안 저장' : '지출 저장'}
+      onPress={() => { void saveExpense(); }} disabled={expenseDraftBusy || expenseSaving} />
+    {screen === 'add-expense' && !editingExpenseDraftId && !trip.settledAt ? (
+      <SecondaryButton title="저장하고 계속 추가" onPress={() => { void saveExpense(true); }} disabled={expenseDraftBusy || expenseSaving} />
+    ) : null}
+  </> : null;
+  const bottomBarAction = settlementBarAction ?? expenseBarAction;
+  const toastBottom = bottomBarAction
+    ? bottomBarHeight + 12
+    : !shouldShowBottomNavigation
     ? 24
     : showAddExpenseButton && !addExpenseWide ? addExpenseBottom + ADD_EXPENSE_NARROW_SIZE + 12 : BOTTOM_NAV_GAP + BOTTOM_NAV_HEIGHT + 12;
 
   return (
     <SafeAreaView style={styles.safeArea}>
-      {isPrimaryTab ? (
-        <View style={styles.header}>
-          <BrandLogo editorial />
-          {screen === 'home' ? null : (
-            <Text style={styles.headerContext} numberOfLines={1}>{headerContext}</Text>
-          )}
-          <View style={styles.headerActions}>
-            {renderBellButton()}
-            {renderAccountAvatarButton(false)}
-          </View>
-        </View>
-      ) : null}
-
       <ContentBlurTargetContext.Provider value={contentBlurTarget}>
       <View style={styles.screenBody}>
       {/* 콘텐츠 흐림 대상: 떠 있는 헤더·+ 원은 이 대상의 바깥 형제로 둔다(BlurView가 자기 대상 안에 들어가면 안 됨) */}
@@ -5050,9 +5092,15 @@ function AppContent() {
         style={styles.screenScroll}
         contentContainerStyle={[
           screen === 'home' ? styles.journalContent : styles.content,
-          !isPrimaryTab && { paddingTop: FLOATING_HEADER_CONTENT_TOP },
+          { paddingTop: heroHeight ? 0 : HEADER_BAR_CONTENT_TOP },
           shouldShowBottomNavigation && { paddingBottom: contentBottomPadding },
+          bottomBarAction ? { paddingBottom: bottomBarHeight + 16 } : null,
         ]}
+        onScroll={heroHeight ? (event) => {
+          const next = event.nativeEvent.contentOffset.y > heroHeight - HERO_HEADER_SWITCH ? heroKey : '';
+          if (next !== pastHeroKey) setPastHeroKey(next);
+        } : undefined}
+        scrollEventThrottle={16}
         keyboardShouldPersistTaps="handled"
         keyboardDismissMode="on-drag"
         automaticallyAdjustKeyboardInsets
@@ -5068,49 +5116,55 @@ function AppContent() {
         {screen === 'friends' && renderFriendsPanel()}
         {screen === 'home' && (
           <>
-            <View style={styles.journalIntro}>
-              <Text style={styles.journalHeadline}>
-                좋은 여행이에요,{ '\n' }
-                <Text style={styles.journalHeadlineAccent}>지금도.</Text>
-              </Text>
-              <View style={styles.journalIntroFooter}>
-                <Text style={styles.journalCaption}>여행은 결국,{ '\n' }함께한 시간을 기억하는 일.</Text>
+            {/* 다가오는 여행 표지 330px + 아래 그라데이션 + 사진 유리 요약 카드 + 로고·알림 원 (구성안 §5) */}
+            <PhotoBlurFrame
+              style={[styles.heroFrame, styles.homeHero]}
+              photo={<>
+                {homeTripRecord && homeTripCoverPhoto
+                  ? <Image source={{ uri: homeTripCoverPhoto.uri }} style={styles.photoFill} resizeMode="cover" accessible={false} />
+                  : <TripFallbackCover option={homeTripRecord ? homeFallbackOption : 1} style={styles.photoFill} />}
+                <LinearGradient colors={['rgba(0,0,0,0)', theme.photoScrimBottom]} style={styles.heroScrim} pointerEvents="none" />
+              </>}
+            >
+              <View style={styles.heroTopRow}>
+                <Text style={styles.heroBrand} accessibilityRole="header" accessibilityLabel="모여Go">모여Go</Text>
+                <View style={styles.heroTopActions}>
+                  <GlassSurface kind="photo" radius={FLOATING_HEADER_SIZE / 2} style={styles.heroCircle}>
+                    {renderBellButton(false, true)}
+                  </GlassSurface>
+                  <GlassSurface kind="photo" radius={FLOATING_HEADER_SIZE / 2} style={styles.heroCircle}>
+                    {renderAccountAvatarButton(true)}
+                  </GlassSurface>
+                </View>
+              </View>
+              <View style={styles.heroBottom}>
                 {homeTripRecord ? (
-                  <View style={styles.journalTripStamp}>
-                    <Text style={styles.journalTripStampDate}>{formatJournalDate(homeTripRecord.trip.dateRange)}</Text>
-                    <Text style={styles.journalTripStampPlace} numberOfLines={1}>{homeTripRecord.trip.name}</Text>
-                  </View>
-                ) : null}
+                  <HomeTripCard
+                    group={homeTripRecord.group}
+                    trip={homeTripRecord.trip}
+                    onPress={() => openTrip(homeTripRecord.group.id, homeTripRecord.trip.id)}
+                  />
+                ) : (
+                  <GlassSurface kind="photo" style={[styles.heroCard, styles.heroEmptyCard]}>
+                    <Text style={[styles.heroCardTitle, styles.heroEmptyTitle]}>첫 여행을 만들어 볼까요?</Text>
+                    <PrimaryButton
+                      title={groups.length > 0 ? '새 여행 만들기' : '첫 모임 만들기'}
+                      onPress={() => groups.length > 0 ? openGroup(groups[0].id) : startCreateGroup()}
+                    />
+                  </GlassSurface>
+                )}
               </View>
-            </View>
+            </PhotoBlurFrame>
 
-            {homeTripRecord ? (
-              <HomeTripCard
-                group={homeTripRecord.group}
-                trip={homeTripRecord.trip}
-                coverPhotoUri={homeTripCoverPhoto?.uri}
-                fallbackOption={homeFallbackOption}
-                onPress={() => openTrip(homeTripRecord.group.id, homeTripRecord.trip.id)}
-              />
-            ) : (
-              <View style={styles.homeTripCardShell}>
-                <GlassSurface kind="solid" style={styles.homeTripCardBody}>
-                  <View style={styles.homeTripCardPhoto}><TripFallbackCover option={2} style={styles.homeTripCardPhotoImage} /></View>
-                </GlassSurface>
-              </View>
-            )}
-
-            {!homeTripCoverPhoto ? (
+            {homeTripRecord && !homeTripCoverPhoto ? (
               <SecondaryButton
-                title={homeTripRecord ? '사진 추가' : groups.length > 0 ? '새 여행 만들기' : '첫 모임 만들기'}
-                onPress={() => homeTripRecord
-                  ? openTrip(homeTripRecord.group.id, homeTripRecord.trip.id)
-                  : groups.length > 0 ? openGroup(groups[0].id) : startCreateGroup()}
+                title="사진 추가"
+                onPress={() => openTrip(homeTripRecord.group.id, homeTripRecord.trip.id)}
               />
             ) : null}
 
             <View style={styles.journalSectionHeader}>
-              <Text style={styles.journalSectionTitle}>최근 여행</Text>
+              <Text style={styles.journalSectionTitle}>내 여행</Text>
               <Pressable onPress={() => openTab('trips')} style={styles.journalSeeAllButton} accessibilityRole="button">
                 <Text style={styles.journalSeeAll}>모든 여행 보기 ›</Text>
               </Pressable>
@@ -5694,38 +5748,55 @@ function AppContent() {
 
         {screen === 'trip' && group && trip && (
           <>
-            <GlassCard style={styles.tripSummaryCard}>
-              <View style={styles.tripHeadingRow}>
-                <View style={styles.tripHeadingText}>
-                  <Text style={styles.tripSummaryTitle}>{trip.name}</Text>
-                  <View style={styles.tripStatusRow}>
-                    <TripPhaseBadge phase={getTripPhase(trip)} />
-                    {getTripPhase(trip) === 'planned' && getTripDday(trip.dateRange, tripDateNow) !== null ? (
-                      <Text style={styles.tripDday} accessibilityRole="text">{formatTripDday(getTripDday(trip.dateRange, tripDateNow)!)}</Text>
-                    ) : null}
-                    <SettlementStatusBadge completed={Boolean(trip.settledAt)} />
-                    {trip.settledAt ? <Text style={styles.settledDate}>완료 {new Date(trip.settledAt).toLocaleDateString('ko-KR')}</Text> : null}
+            {/* 표지 300px + 아래 그라데이션 + 흰 제목 + 사진 유리 요약 (구성안 §4·§5). 뒤로·수정은 사진 유리 원·알약 */}
+            <PhotoBlurFrame
+              style={[styles.heroFrame, styles.tripHero]}
+              photo={<>
+                {tripHeroCover
+                  ? <Image source={{ uri: tripHeroCover.uri }} style={styles.photoFill} resizeMode="cover" accessible={false} />
+                  : <TripFallbackCover option={tripHeroFallback} style={styles.photoFill} />}
+                <LinearGradient colors={['rgba(0,0,0,0)', theme.photoScrimBottom]} style={styles.heroScrim} pointerEvents="none" />
+              </>}
+            >
+              <View style={styles.heroTopRow}>
+                <GlassSurface kind="photo" radius={FLOATING_HEADER_SIZE / 2} style={styles.heroCircle}>
+                  <ScreenBackButton bare onPhoto onPress={goBack} />
+                </GlassSurface>
+                <GlassSurface kind="photo" radius={20} style={styles.heroPill}>
+                  <Pressable onPress={startEditTrip} style={styles.heroPillPress} hitSlop={4} accessibilityRole="button" accessibilityLabel="여행 정보 수정">
+                    <Text style={styles.heroPillText}>수정</Text>
+                  </Pressable>
+                </GlassSurface>
+              </View>
+              <View style={styles.heroBottom}>
+                <Text style={styles.heroTitle} numberOfLines={2} accessibilityRole="header">{trip.name}</Text>
+                <Text style={styles.heroSubtitle} numberOfLines={2}>
+                  {trip.destination}{trip.detailAddress ? ` · ${trip.detailAddress}` : ''} · {trip.dateRange} · 총무 {treasurer?.name ?? '미정'}
+                </Text>
+                <GlassSurface kind="photo" style={styles.heroCard}>
+                  <View style={styles.heroStatsRow}>
+                    <View style={styles.heroStat}>
+                      <Text style={styles.heroStatLabel}>총 지출</Text>
+                      <Text style={styles.heroStatValue} numberOfLines={1} adjustsFontSizeToFit>{money(tripTotal)}</Text>
+                    </View>
+                    <View style={styles.heroStat}>
+                      {/* 표시용 평균(총 지출 ÷ 멤버 수). 실제 정산 금액은 정산 결과 화면 */}
+                      <Text style={styles.heroStatLabel}>1인 평균</Text>
+                      <Text style={styles.heroStatValue} numberOfLines={1} adjustsFontSizeToFit>{money(group.members.length ? Math.round(tripTotal / group.members.length) : 0)}</Text>
+                    </View>
+                    <View style={styles.photoPill}><Text style={styles.photoPillText}>사진 {(trip.photos ?? []).length}</Text></View>
                   </View>
-                </View>
-                <Pressable onPress={startEditTrip} style={styles.editTripButton} accessibilityRole="button" accessibilityLabel="여행 정보 수정">
-                  <Text style={styles.editTripButtonText}>수정</Text>
-                </Pressable>
+                </GlassSurface>
               </View>
-              <Text style={styles.tripSummaryMeta}>
-                {trip.destination}{trip.detailAddress ? ` · ${trip.detailAddress}` : ''} · {trip.dateRange} · 총무 {treasurer?.name ?? '미정'}
-              </Text>
-              <View style={styles.tripSummaryStats}>
-                <View style={styles.tripSummaryStat}>
-                  <Text style={styles.summaryLabel}>총 지출</Text>
-                  <Text style={styles.tripSummaryStatValue}>{money(tripTotal)}</Text>
-                </View>
-                <View style={styles.tripSummaryStat}>
-                  {/* 표시용 평균(총 지출 ÷ 멤버 수). 실제 정산 금액은 정산 결과 화면 */}
-                  <Text style={styles.summaryLabel}>1인 평균</Text>
-                  <Text style={styles.tripSummaryStatValue}>{money(group.members.length ? Math.round(tripTotal / group.members.length) : 0)}</Text>
-                </View>
-              </View>
-            </GlassCard>
+            </PhotoBlurFrame>
+            <View style={styles.tripStatusRow}>
+              <TripPhaseBadge phase={getTripPhase(trip)} />
+              {getTripPhase(trip) === 'planned' && getTripDday(trip.dateRange, tripDateNow) !== null ? (
+                <Text style={styles.tripDday} accessibilityRole="text">{formatTripDday(getTripDday(trip.dateRange, tripDateNow)!)}</Text>
+              ) : null}
+              <SettlementStatusBadge completed={Boolean(trip.settledAt)} />
+              {trip.settledAt ? <Text style={styles.settledDate}>완료 {new Date(trip.settledAt).toLocaleDateString('ko-KR')}</Text> : null}
+            </View>
             {getTripPhase(trip) === 'planned' ? (
               authUser && isAccountMember && tripStartPrompt ? <PrimaryButton title={tripStartBusy ? '여행 시작 중' : '여행 시작 확인'} onPress={() => confirmStartTrip(tripStartPrompt.groupDbId, group.id, trip.id)} disabled={tripStartBusy || remoteGroupSnapshotState !== 'ready'} /> : null
             ) : getTripPhase(trip) === 'ended' ? (
@@ -5862,6 +5933,7 @@ function AppContent() {
             <Text style={styles.eyebrow}>{screen === 'edit-expense' ? 'EDIT EXPENSE' : 'NEW EXPENSE'}</Text>
             <Text style={styles.pageTitle}>{screen === 'edit-expense' ? '지출을 수정해요' : '지출을 기록해요'}</Text>
             <Text style={styles.pageDescription}>이번 지출을 실제로 나눌 사람을 선택해 주세요.</Text>
+            <GlassCard style={styles.formCard}>
             <Field
               label="무엇을 결제했나요?"
               value={expenseTitle}
@@ -5948,23 +6020,19 @@ function AppContent() {
                 />
               ))}
             </View>
-            <PrimaryButton title={screen === 'edit-expense' ? '수정 완료' : editingExpenseDraftId ? '초안 저장 및 제출' : isSharedExpenseGroup ? '초안 저장' : '지출 저장'}
-              onPress={() => { void saveExpense(); }} disabled={expenseDraftBusy || expenseSaving} />
-            {screen === 'add-expense' && !editingExpenseDraftId && !trip.settledAt ? (
-              <SecondaryButton title="저장하고 계속 추가" onPress={() => { void saveExpense(true); }} disabled={expenseDraftBusy || expenseSaving} />
-            ) : null}
+            </GlassCard>
+            {/* 저장 버튼은 아래 버튼 줄(chrome) 안 — expenseBarAction */}
           </>
         )}
 
         {screen === 'settlement' && group && trip && (
           <>
-            <Text style={styles.eyebrow}>TRIP SETTLEMENT</Text>
             <Text style={styles.pageTitle}>정산 결과</Text>
-            <Text style={styles.pageDescription}>{trip.name} · 현재 지출 {trip.expenses.length}건 기준</Text>
-            <View style={styles.settlementTotal}>
+            <GlassCard style={styles.settlementTotal}>
+              <Text style={styles.settlementTotalMeta}>{trip.name} · 현재 지출 {trip.expenses.length}건 기준</Text>
               <Text style={styles.summaryLabel}>여행 총 지출</Text>
-              <Text style={styles.summaryAmount}>{money(tripTotal)}</Text>
-            </View>
+              <Text style={styles.settlementTotalAmount}>{money(tripTotal)}</Text>
+            </GlassCard>
             {(() => {
               // Historical expense references and rounding both use the full saved roster.
               const balances = calculateBalances(group.members, trip.expenses);
@@ -5980,20 +6048,6 @@ function AppContent() {
               const me = myMemberId ? group.members.find((member) => member.id === myMemberId) : undefined;
               return (
                 <>
-                  <SectionTitle title="멤버별 정산" />
-                  <View style={styles.balanceCard}>
-                    {group.members.map((member, index) => {
-                      const balance = balances[member.id] ?? 0;
-                      return (
-                        <View key={member.id} style={[styles.balanceRow, index === group.members.length - 1 && styles.lastRow]}>
-                          <Text style={styles.balanceName}>{member.name}</Text>
-                          <Text style={[styles.balanceAmount, balance > 0 ? styles.receive : balance < 0 ? styles.pay : styles.even]}>
-                            {balance > 0 ? `받을 돈 ${money(balance)}` : balance < 0 ? `보낼 돈 ${money(-balance)}` : '정산 완료'}
-                          </Text>
-                        </View>
-                      );
-                    })}
-                  </View>
                   <SectionTitle title="송금 방법" />
                   {(() => {
                     // 표시만: 위에서 계산된 transfers 중 내가 낀 금액을 더해 한 줄로 보여 준다
@@ -6009,7 +6063,7 @@ function AppContent() {
                       </Text>
                     );
                   })()}
-                  <View style={styles.transferCard}>
+                  <GlassCard style={styles.transferCard}>
                     {transfers.length === 0 ? (
                       <Text style={styles.emptyTransfer}>서로 주고받을 금액이 없습니다.</Text>
                     ) : transfers.map((transfer, index) => {
@@ -6050,7 +6104,7 @@ function AppContent() {
                         </View>
                       );
                     })}
-                  </View>
+                  </GlassCard>
                   {settlementRequest && !serverPlanMatches ? <Text style={styles.settlementNote}>
                     서버에 요청된 송금 계획이 현재 기기의 정산 결과와 다릅니다. 최신 여행 정보를 동기화한 뒤 확인해 주세요.
                   </Text> : null}
@@ -6071,6 +6125,20 @@ function AppContent() {
                       ? '지출을 수정하려면 정산을 다시 열어 주세요.'
                       : '송금 횟수를 줄인 결과예요. 모든 송금이 끝나면 정산 완료로 표시할 수 있어요.'}
                   </Text>
+                  <SectionTitle title="멤버별 정산" />
+                  <GlassCard style={styles.balanceCard}>
+                    {group.members.map((member, index) => {
+                      const balance = balances[member.id] ?? 0;
+                      return (
+                        <View key={member.id} style={[styles.balanceRow, index === group.members.length - 1 && styles.lastRow]}>
+                          <Text style={styles.balanceName}>{member.name}</Text>
+                          <Text style={[styles.balanceAmount, balance > 0 ? styles.receive : balance < 0 ? styles.pay : styles.even]}>
+                            {balance > 0 ? `받을 돈 ${money(balance)}` : balance < 0 ? `보낼 돈 ${money(-balance)}` : '정산 완료'}
+                          </Text>
+                        </View>
+                      );
+                    })}
+                  </GlassCard>
                   <GlassCard style={[styles.settlementStatusCard, trip.settledAt && styles.settlementStatusCardDone]}>
                     {trip.settledAt ? (
                       <View style={styles.settlementStatusCopy}>
@@ -6087,17 +6155,7 @@ function AppContent() {
                         <Text style={styles.settlementStatusDescription}>송금을 모두 마친 뒤 정산 완료로 표시해 주세요.</Text>
                       </View>
                     )}
-                    {!settlementRequestLoading && !settlementRequestLoadFailed && !settlementRequestBusy
-                      && (!isSharedExpenseGroup || canSyncSelectedTrip()) && (!settlementRequest || trip.settledAt) ? <GlassButton
-                      tone={trip.settledAt ? 'secondary' : 'success'}
-                      onPress={() => updateSettlementStatus(!trip.settledAt)}
-                      style={trip.settledAt ? [styles.secondaryButton, styles.settlementReopenButton] : styles.settlementStatusAction}
-                      accessibilityLabel={trip.settledAt ? '정산 다시 열기' : '정산 완료 처리'}
-                    >
-                      <Text style={trip.settledAt ? styles.secondaryButtonText : styles.settlementStatusActionText}>
-                        {trip.settledAt ? '정산 다시 열기' : '정산 완료 처리'}
-                      </Text>
-                    </GlassButton> : null}
+                    {/* 정산 완료 처리 / 다시 열기 버튼은 아래 버튼 줄(chrome) 안 — settlementBarAction */}
                   </GlassCard>
                 </>
               );
@@ -6106,25 +6164,49 @@ function AppContent() {
         )}
       </ScrollView>
       </BlurTargetView>
-      {isPrimaryTab ? null : (
-        <View style={styles.floatingHeader} pointerEvents="box-none">
-          <GlassSurface kind="chrome" radius={FLOATING_HEADER_SIZE / 2} style={styles.floatingHeaderCircle}>
-            <ScreenBackButton bare onPress={goBack} disabled={(screen === 'edit-group' && groupEditSaving) || (screen === 'edit-trip' && tripSaving)} />
+      {headerBarVisible ? (
+        // 머리줄 = chrome 1장. 사진 화면은 스크롤 후 180ms에 나타남(움직임 줄이기 → 즉시, reanimated 기본 ReduceMotion.System)
+        <Animated.View
+          key={heroKey || 'header'}
+          entering={heroHeight ? FadeIn.duration(180) : undefined}
+          exiting={heroHeight ? FadeOut.duration(180) : undefined}
+          style={styles.headerBar}
+        >
+          <GlassSurface kind="chrome" radius={0} style={[styles.headerBarSurface, isPrimaryTab && styles.headerBarSurfacePrimary]}>
+            {isPrimaryTab ? (
+              <>
+                <BrandLogo editorial />
+                {screen === 'home' ? null : (
+                  <Text style={styles.headerContext} numberOfLines={1}>{headerContext}</Text>
+                )}
+                <View style={styles.headerActions}>
+                  {renderBellButton()}
+                  {renderAccountAvatarButton(false)}
+                </View>
+              </>
+            ) : (
+              <>
+                <ScreenBackButton bare onPress={goBack} disabled={(screen === 'edit-group' && groupEditSaving) || (screen === 'edit-trip' && tripSaving)} />
+                <Text style={styles.headerBarTitle} numberOfLines={1} accessibilityRole="header" maxFontSizeMultiplier={1.3}>{headerContext ?? ''}</Text>
+                {floatingHeaderHasTrailing ? renderAccountAvatarButton(true) : <View style={styles.floatingHeaderSpacer} />}
+              </>
+            )}
           </GlassSurface>
-          <View style={styles.floatingHeaderTitleSlot} pointerEvents="none">
-            {headerContext ? (
-              <GlassSurface kind="chrome" radius={FLOATING_HEADER_SIZE / 2} style={styles.floatingHeaderTitlePill}>
-                <Text style={styles.floatingHeaderTitle} numberOfLines={1} accessibilityRole="header" maxFontSizeMultiplier={1.3}>{headerContext}</Text>
-              </GlassSurface>
-            ) : null}
-          </View>
-          {floatingHeaderHasTrailing ? (
-            <GlassSurface kind="chrome" radius={FLOATING_HEADER_SIZE / 2} style={styles.floatingHeaderCircle}>
-              {renderAccountAvatarButton(true)}
-            </GlassSurface>
-          ) : <View style={styles.floatingHeaderSpacer} />}
-        </View>
-      )}
+        </Animated.View>
+      ) : null}
+      {bottomBarAction ? (
+        <GlassSurface
+          kind="chrome"
+          radius={GLASS_SHEET_RADIUS}
+          style={styles.bottomActionBar}
+          onLayout={(event) => {
+            const height = Math.round(event.nativeEvent.layout.height);
+            if (height !== bottomBarHeight) setBottomBarHeight(height);
+          }}
+        >
+          {bottomBarAction}
+        </GlassSurface>
+      ) : null}
       {shouldShowBottomNavigation ? (
         <GlassSurface
           kind="chrome"
@@ -6256,7 +6338,7 @@ function AuthDiagnosticDetails({ diagnostic }: { diagnostic: AuthDiagnostic }) {
 }
 
 // bare = 떠 있는 헤더의 유리 원 안에 넣을 때(바탕·테두리는 GlassSurface가 그림)
-function ScreenBackButton({ onPress, disabled = false, bare = false }: { onPress: () => void; disabled?: boolean; bare?: boolean }) {
+function ScreenBackButton({ onPress, disabled = false, bare = false, onPhoto = false }: { onPress: () => void; disabled?: boolean; bare?: boolean; onPhoto?: boolean }) {
   const styles = useAppStyles();
   const goBack = useEffectEvent(onPress);
   useEffect(() => {
@@ -6278,7 +6360,7 @@ function ScreenBackButton({ onPress, disabled = false, bare = false }: { onPress
       accessibilityLabel="뒤로"
       accessibilityState={{ disabled }}
     >
-      <Text style={styles.backText}>‹</Text>
+      <Text style={[styles.backText, onPhoto && styles.onPhotoText]}>‹</Text>
     </Pressable>
   );
 }
@@ -6634,39 +6716,28 @@ function GlassCard({ row: _row = false, children, ...surfaceProps }: Omit<Compon
   );
 }
 
-function HomeTripCard({ group, trip, coverPhotoUri, fallbackOption, onPress }: { group: Group; trip: Trip; coverPhotoUri?: string; fallbackOption: number; onPress: () => void }) {
+// 홈 표지 위 사진 유리 요약 카드: 지금 홈 대표 카드의 정보(이름·날짜·지역·인원·총액·상태)만. 누르면 여행 상세
+function HomeTripCard({ group, trip, onPress }: { group: Group; trip: Trip; onPress: () => void }) {
   const styles = useAppStyles();
-  const { width } = useWindowDimensions();
   const total = trip.expenses.reduce((sum, expense) => sum + expense.amount, 0);
   const status = getJournalTripStatus(trip);
   const region = `${trip.destination}${trip.detailAddress ? ` · ${trip.detailAddress}` : ''}${group.members.length ? ` · ${group.members.length}명` : ''}`;
   return (
     <Pressable
-      style={({ pressed }) => [styles.homeTripCardShell, pressed && styles.homeTripCardPressed]}
+      style={({ pressed }) => pressed && styles.homeTripCardPressed}
       onPress={onPress}
       accessibilityRole="button"
       accessibilityLabel={`${trip.name}, ${region}, ${money(total)}, ${status}. 여행 상세 보기`}
     >
-      <GlassSurface kind="solid" style={styles.homeTripCardBody}>
-      <View style={styles.homeTripCardTop}>
-        <View style={styles.neutralChip}><Text style={styles.neutralChipText} numberOfLines={1}>{formatJournalDate(trip.dateRange)}</Text></View>
-        <Text style={styles.homeTripCardScript} numberOfLines={1}>{trip.name}</Text>
-      </View>
-      <View style={[styles.homeTripCardPhoto, { height: width <= 360 ? 160 : 178 }]}>
-        {coverPhotoUri ? (
-          <Image source={{ uri: coverPhotoUri }} style={styles.homeTripCardPhotoImage} resizeMode="cover" accessible={false} />
-        ) : <TripFallbackCover option={fallbackOption} style={styles.homeTripCardPhotoImage} />}
-      </View>
-      <View style={styles.homeTripCardBottom}>
-        <View style={styles.homeTripCardTitleBlock}>
-          <Text style={styles.homeTripCardTitle} numberOfLines={1}>{trip.name}</Text>
-          <Text style={styles.homeTripCardRegion} numberOfLines={1}>{region}</Text>
+      <GlassSurface kind="photo" style={styles.heroCard}>
+        <View style={styles.heroStatsRow}>
+          <View style={styles.heroCardCopy}>
+            <Text style={styles.heroCardEyebrow} numberOfLines={1}>{formatJournalDate(trip.dateRange)}</Text>
+            <Text style={styles.heroCardTitle} numberOfLines={1}>{trip.name}</Text>
+            <Text style={styles.heroCardMeta} numberOfLines={1}>{region} · {money(total)}</Text>
+          </View>
+          <View style={styles.photoPill}><Text style={styles.photoPillText} numberOfLines={1}>{status}</Text></View>
         </View>
-        <View style={styles.homeTripCardAmountBlock}>
-          <Text style={styles.homeTripCardAmount} numberOfLines={1}>{money(total)}</Text>
-          <JournalStatusChip status={status} />
-        </View>
-      </View>
       </GlassSurface>
     </Pressable>
   );
@@ -6824,18 +6895,17 @@ const createAppStyles = (t: Theme) => StyleSheet.create({
     backgroundColor: 'transparent',
     paddingTop: Platform.OS === 'android' ? (NativeStatusBar.currentHeight ?? 0) : 0,
   },
-  header: { height: 52, flexDirection: 'row', alignItems: 'center', paddingHorizontal: 18 },
   headerActions: { marginLeft: 'auto', flexDirection: 'row', alignItems: 'center', gap: 12 },
   // 헤더 아래 화면 몸통: 스크롤 콘텐츠(흐림 대상) + 떠 있는 헤더·탭·+ 원·토스트(형제)
   screenBody: { flex: 1 },
   screenScroll: { flex: 1 },
-  floatingHeader: { position: 'absolute', top: FLOATING_HEADER_TOP, left: BOTTOM_NAV_SIDE, right: BOTTOM_NAV_SIDE, height: FLOATING_HEADER_SIZE, flexDirection: 'row', alignItems: 'center', gap: 8 },
-  floatingHeaderCircle: { width: FLOATING_HEADER_SIZE, height: FLOATING_HEADER_SIZE, alignItems: 'center', justifyContent: 'center' },
+  headerBar: { position: 'absolute', top: 0, left: 0, right: 0, height: HEADER_BAR_HEIGHT },
+  headerBarSurface: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 10 },
+  headerBarSurfacePrimary: { gap: 0, paddingHorizontal: 18 },
+  headerBarTitle: { flex: 1, minWidth: 0, color: t.ink, fontSize: 16, fontWeight: '800', textAlign: 'center' },
+  bottomActionBar: { position: 'absolute', left: 0, right: 0, bottom: 0, borderBottomLeftRadius: 0, borderBottomRightRadius: 0, paddingHorizontal: 16, paddingTop: 8 },
   floatingHeaderCirclePress: { width: FLOATING_HEADER_SIZE, height: FLOATING_HEADER_SIZE, borderRadius: FLOATING_HEADER_SIZE / 2, alignItems: 'center', justifyContent: 'center' },
   floatingHeaderSpacer: { width: FLOATING_HEADER_SIZE, height: FLOATING_HEADER_SIZE },
-  floatingHeaderTitleSlot: { flex: 1, minWidth: 0, alignItems: 'center' },
-  floatingHeaderTitlePill: { height: FLOATING_HEADER_SIZE, maxWidth: '100%', paddingHorizontal: 18, justifyContent: 'center' },
-  floatingHeaderTitle: { color: t.ink, fontSize: 15, fontWeight: '800' },
   authGateHeader: { height: 64, flexDirection: 'row', alignItems: 'center', paddingHorizontal: 26 },
   authGateDiagnostic: { paddingHorizontal: 26 },
   authGateContent: { flexGrow: 1, paddingHorizontal: 26, paddingTop: 26, paddingBottom: 30, justifyContent: 'center' },
@@ -6848,6 +6918,9 @@ const createAppStyles = (t: Theme) => StyleSheet.create({
   authLogoImage: { width: 48, height: 48 },
   authWordmark: { color: t.ink, fontFamily: Platform.select({ ios: 'AvenirNext-DemiBold', android: 'sans-serif-condensed', default: 'sans-serif' }), fontSize: 32, lineHeight: 40, fontWeight: '800', letterSpacing: -1 },
   authCard: { padding: 18, paddingBottom: 0, marginBottom: 6 },
+  authPhotoRoot: { flex: 1, backgroundColor: t.bg },
+  authPhotoScrim: { ...StyleSheet.absoluteFill, backgroundColor: t.photoScrimBottom },
+  photoFill: { ...StyleSheet.absoluteFill, width: undefined, height: undefined },
   headerAccountButton: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
   headerBellButton: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
   introBellButton: { marginLeft: 'auto' },
@@ -6882,6 +6955,37 @@ const createAppStyles = (t: Theme) => StyleSheet.create({
   backButton: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center', borderRadius: 22, backgroundColor: t.secondaryBg },
   backButtonBare: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center', borderRadius: 22 },
   backButtonDisabled: { opacity: 0.45 },
+  onPhotoText: { color: t.photoText },
+  bellBodyOnPhoto: { borderColor: t.photoText },
+  bellClapperOnPhoto: { backgroundColor: t.photoText },
+  // ---- 표지 히어로 (사진 위 제목·사진 유리, 구성안 §4) ----
+  heroFrame: { marginBottom: 14, backgroundColor: t.skeleton, overflow: 'hidden' },
+  homeHero: { height: HOME_HERO_HEIGHT, marginHorizontal: -24 },
+  tripHero: { height: TRIP_HERO_HEIGHT, marginHorizontal: -22 },
+  heroScrim: { position: 'absolute', left: 0, right: 0, bottom: 0, height: '50%' },
+  heroTopRow: { position: 'absolute', top: 10, left: 16, right: 16, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  heroTopActions: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  heroBrand: { color: t.photoText, fontSize: 22, fontWeight: '800', letterSpacing: -0.6, textShadowColor: t.photoGlass, textShadowOffset: { width: 0, height: 1 }, textShadowRadius: 6 },
+  heroCircle: { width: FLOATING_HEADER_SIZE, height: FLOATING_HEADER_SIZE, alignItems: 'center', justifyContent: 'center' },
+  heroPill: { height: 40, justifyContent: 'center' },
+  heroPillPress: { height: 40, paddingHorizontal: 16, justifyContent: 'center' },
+  heroPillText: { color: t.photoText, fontSize: 14, fontWeight: '700' },
+  heroBottom: { position: 'absolute', left: 16, right: 16, bottom: 14 },
+  heroTitle: { color: t.photoText, fontSize: 26, lineHeight: 32, fontWeight: '800' },
+  heroSubtitle: { color: t.photoText, fontSize: 13, lineHeight: 18, fontWeight: '600', marginTop: 2, marginBottom: 10 },
+  heroCard: { paddingHorizontal: 16, paddingVertical: 12 },
+  heroEmptyCard: { paddingTop: 16, paddingBottom: 0 },
+  heroStatsRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  heroStat: { flex: 1, minWidth: 0 },
+  heroStatLabel: { color: t.photoText, fontSize: 12, fontWeight: '600' },
+  heroStatValue: { color: t.photoText, fontSize: 18, fontWeight: '800', fontVariant: ['tabular-nums'], marginTop: 2 },
+  heroCardCopy: { flex: 1, minWidth: 0 },
+  heroCardEyebrow: { color: t.photoText, fontSize: 12, fontWeight: '600' },
+  heroCardTitle: { color: t.photoText, fontSize: 19, lineHeight: 25, fontWeight: '800', marginTop: 1 },
+  heroEmptyTitle: { marginBottom: 12 },
+  heroCardMeta: { color: t.photoText, fontSize: 12, fontWeight: '600', marginTop: 2 },
+  photoPill: { minHeight: 32, flexShrink: 0, justifyContent: 'center', borderRadius: 16, paddingHorizontal: 12, backgroundColor: t.photoPill },
+  photoPillText: { color: t.photoPillText, fontSize: 13, fontWeight: '800' },
   backText: { color: t.ink, fontSize: 28, lineHeight: 30, marginTop: -3 },
   content: { paddingHorizontal: 22, paddingTop: 14, paddingBottom: 32 },
   screenTitle: { color: t.ink, fontFamily: t.headingFamily, fontWeight: t.headingWeight, fontSize: 25, lineHeight: 33, marginBottom: 9 },
@@ -6967,12 +7071,12 @@ const createAppStyles = (t: Theme) => StyleSheet.create({
   authModeSwitchAction: { color: t.ink, fontSize: 13, fontWeight: '700' },
   disabledText: { opacity: 0.45 },
   emailComposer: { minHeight: 52, flexDirection: 'row', alignItems: 'center', borderRadius: t.radius.field, borderWidth: 1, borderColor: t.fieldEdge, backgroundColor: t.fieldBg, paddingHorizontal: 15 },
-  emailLocalInput: { minWidth: 40, flex: 1, height: 50, color: t.ink, fontSize: 16, paddingVertical: 0 },
+  emailLocalInput: { minWidth: 40, flex: 1, height: 50, color: t.fieldText ?? t.ink, fontSize: 16, paddingVertical: 0 },
   emailAtSign: { color: t.muted, fontSize: 15, marginHorizontal: 6 },
   emailDomainButton: { minHeight: 48, flexDirection: 'row', alignItems: 'center', gap: 5, paddingLeft: 4 },
-  emailDomainText: { color: t.ink, fontSize: 13 },
-  emailDomainChevron: { color: t.muted, fontSize: 16 },
-  emailCustomDomainInput: { width: 112, height: 48, color: t.ink, fontSize: 14, paddingVertical: 0 },
+  emailDomainText: { color: t.fieldText ?? t.ink, fontSize: 13 },
+  emailDomainChevron: { color: t.fieldText ?? t.muted, fontSize: 16 },
+  emailCustomDomainInput: { width: 112, height: 48, color: t.fieldText ?? t.ink, fontSize: 14, paddingVertical: 0 },
   emailDomainOptions: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 9 },
   emailDomainOption: { minHeight: 48, justifyContent: 'center', borderRadius: 24, paddingHorizontal: 11, backgroundColor: t.secondaryBg },
   emailDomainOptionSelected: { backgroundColor: t.primaryPale, borderColor: t.primary },
@@ -7009,35 +7113,8 @@ const createAppStyles = (t: Theme) => StyleSheet.create({
   authDiagnosticText: { color: t.ink, fontSize: 13, lineHeight: 19 },
   accountFootnote: { color: t.muted, fontSize: 11, textAlign: 'center', marginTop: 8 },
   journalContent: { paddingHorizontal: 24, paddingTop: 10, paddingBottom: 28 },
-  journalIntro: { marginBottom: 14 },
-  journalHeadline: {
-    color: t.ink,
-    fontFamily: Platform.select({ ios: 'AvenirNext-DemiBold', android: 'sans-serif-condensed', default: 'sans-serif' }),
-    fontSize: 27,
-    fontWeight: '700',
-    lineHeight: 35,
-    letterSpacing: -0.8,
-  },
-  journalHeadlineAccent: { color: t.accentTeal, fontWeight: '800', letterSpacing: -0.5 },
-  journalIntroFooter: { minHeight: 54, flexDirection: 'row', alignItems: 'flex-end', justifyContent: 'space-between', marginTop: 4 },
-  journalCaption: { color: t.muted, fontFamily: t.headingFamily, fontSize: 12, lineHeight: 17 },
-  journalTripStamp: { maxWidth: '52%', alignItems: 'flex-end', borderRightWidth: 2, borderRightColor: t.accentRust, paddingRight: 8, paddingBottom: 2 },
-  journalTripStampDate: { color: t.muted, fontSize: 9 },
-  journalTripStampPlace: { color: t.ink, fontFamily: Platform.select({ ios: 'Snell Roundhand', android: 'cursive', default: 'serif' }), fontSize: 23, fontStyle: 'italic', letterSpacing: 0.3, marginTop: 1 },
   // 홈 대표 카드 = 내용 판(solid, 모서리 20). 표지 히어로 개편은 261216_16
-  homeTripCardShell: { marginBottom: 12 },
-  homeTripCardBody: { padding: 12, gap: 10 },
   homeTripCardPressed: { transform: [{ scale: 0.98 }] },
-  homeTripCardTop: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  homeTripCardScript: { flex: 1, minWidth: 0, color: t.link, fontSize: 15, fontWeight: '700', fontStyle: 'italic' },
-  homeTripCardPhoto: { height: 178, borderRadius: 14, overflow: 'hidden', backgroundColor: t.skeleton },
-  homeTripCardPhotoImage: { ...StyleSheet.absoluteFill, width: undefined, height: undefined },
-  homeTripCardBottom: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 2 },
-  homeTripCardTitleBlock: { flex: 1, minWidth: 0 },
-  homeTripCardTitle: { color: t.ink, fontSize: 17, fontWeight: '700' },
-  homeTripCardRegion: { color: t.muted, fontSize: 12, marginTop: 2 },
-  homeTripCardAmountBlock: { alignItems: 'flex-end', gap: 4, flexShrink: 0 },
-  homeTripCardAmount: { color: t.ink, fontSize: 14, fontWeight: '700', fontVariant: ['tabular-nums'] },
   neutralChip: { minHeight: 26, justifyContent: 'center', borderRadius: 13, paddingHorizontal: 10, backgroundColor: t.neutralPale },
   neutralChipText: { color: t.neutralText, fontSize: 12, fontWeight: '700' },
   statusChip: { minHeight: 26, justifyContent: 'center', borderRadius: 13, paddingHorizontal: 10 },
@@ -7182,16 +7259,16 @@ const createAppStyles = (t: Theme) => StyleSheet.create({
   field: { marginBottom: 14 },
   fieldLabel: { color: t.ink, fontSize: 13, fontWeight: '700', marginBottom: 6, marginTop: 2 },
   fieldHint: { color: t.ink, fontSize: 12, lineHeight: 18, marginTop: -3, marginBottom: 10 },
-  input: { minHeight: 52, borderRadius: t.radius.field, borderWidth: 1, borderColor: t.fieldEdge, backgroundColor: t.fieldBg, paddingHorizontal: 15, color: t.ink, fontSize: 16 },
+  input: { minHeight: 52, borderRadius: t.radius.field, borderWidth: 1, borderColor: t.fieldEdge, backgroundColor: t.fieldBg, paddingHorizontal: 15, color: t.fieldText ?? t.ink, fontSize: 16 },
   inputFocused: { borderWidth: 2, borderColor: t.focusEdge, paddingHorizontal: 14 },
   inputError: { borderWidth: 2, borderColor: t.dangerText, paddingHorizontal: 14 },
   fieldErrorText: { color: t.dangerText, fontSize: 13, lineHeight: 19, marginTop: 6 },
   inputWithAction: { position: 'relative', justifyContent: 'center' },
   inputWithActionInput: { paddingRight: 68 },
   inputTrailingAction: { position: 'absolute', right: 1, top: 1, bottom: 1, width: 46, alignItems: 'center', justifyContent: 'center' },
-  passwordEyeIcon: { width: 20, height: 14, borderWidth: 1.5, borderColor: t.muted, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
-  passwordEyePupil: { width: 5, height: 5, borderRadius: 3, backgroundColor: t.muted },
-  passwordEyeSlash: { position: 'absolute', width: 24, height: 1.5, backgroundColor: t.muted, transform: [{ rotate: '45deg' }] },
+  passwordEyeIcon: { width: 20, height: 14, borderWidth: 1.5, borderColor: t.fieldText ?? t.muted, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
+  passwordEyePupil: { width: 5, height: 5, borderRadius: 3, backgroundColor: t.fieldText ?? t.muted },
+  passwordEyeSlash: { position: 'absolute', width: 24, height: 1.5, backgroundColor: t.fieldText ?? t.muted, transform: [{ rotate: '45deg' }] },
   amountInputRow: { minHeight: 52, borderRadius: t.radius.field, borderWidth: 1, borderColor: t.fieldEdge, backgroundColor: t.fieldBg, paddingHorizontal: 15, flexDirection: 'row', alignItems: 'center' },
   amountInput: { flex: 1, minHeight: 48, paddingVertical: 0, color: t.ink, fontSize: 17, fontWeight: '700' },
   amountCurrency: { color: t.ink, fontSize: 15, fontWeight: '700', marginLeft: 8 },
@@ -7238,14 +7315,6 @@ const createAppStyles = (t: Theme) => StyleSheet.create({
   selectedChip: { backgroundColor: t.primary },
   chipText: { color: t.ink, fontSize: 13, fontWeight: '600' },
   selectedChipText: { color: t.onPrimary },
-  tripHeadingRow: { flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between', gap: 12 },
-  tripHeadingText: { flex: 1 },
-  tripSummaryCard: { padding: 18, marginBottom: 14 },
-  tripSummaryTitle: { color: t.ink, fontFamily: t.headingFamily, fontSize: 22, lineHeight: 29, fontWeight: t.headingWeight },
-  tripSummaryMeta: { color: t.muted, fontSize: 13, lineHeight: 19, marginTop: 10 },
-  tripSummaryStats: { flexDirection: 'row', gap: 10, marginTop: 14 },
-  tripSummaryStat: { flex: 1, minWidth: 0, backgroundColor: t.fieldBg, borderWidth: 1, borderColor: t.fieldEdge, borderRadius: t.radius.field, paddingHorizontal: 12, paddingVertical: 11, gap: 4 },
-  tripSummaryStatValue: { color: t.ink, fontSize: 18, fontWeight: '800', fontVariant: ['tabular-nums'] },
   expenseLockedNote: { color: t.ink, fontSize: 13, textAlign: 'center', marginBottom: 8 },
   dangerZone: { marginTop: 24 },
   addExpenseFab: { position: 'absolute', right: BOTTOM_NAV_SIDE },
@@ -7258,7 +7327,6 @@ const createAppStyles = (t: Theme) => StyleSheet.create({
   deleteGroupAction: { minHeight: 48, marginTop: 10, alignItems: 'center', justifyContent: 'center' },
   deleteGroupActionText: { color: t.dangerText, fontSize: 13, fontWeight: '700' },
   summaryLabel: { color: t.muted, fontSize: 13 },
-  summaryAmount: { color: t.ink, fontSize: 20, fontWeight: '800' },
   tripStatusRow: { flexDirection: 'row', alignItems: 'center', marginTop: 12, gap: 6, flexWrap: 'wrap' },
   tripPhaseBadge: { minHeight: 24, justifyContent: 'center', paddingHorizontal: 9, borderRadius: 12 },
   tripPhasePlanned: { backgroundColor: t.neutralPale },
@@ -7273,16 +7341,18 @@ const createAppStyles = (t: Theme) => StyleSheet.create({
   expenseActionText: { color: t.link, fontSize: 11, fontWeight: '700' },
   expenseDeleteText: { color: t.warnText, fontSize: 11, fontWeight: '700' },
   expenseAmount: { color: t.ink, fontSize: 14, fontWeight: '800', marginLeft: 10 },
-  settlementTotal: { backgroundColor: t.primaryPale, borderRadius: 5, padding: 18, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 23 },
+  settlementTotal: { padding: 18, marginTop: 14, marginBottom: 20 },
+  settlementTotalMeta: { color: t.muted, fontSize: 13, fontWeight: '600', marginBottom: 8 },
+  settlementTotalAmount: { color: t.ink, fontSize: 32, lineHeight: 40, fontWeight: '800', fontVariant: ['tabular-nums'], marginTop: 2 },
+  formCard: { padding: 16, marginTop: 6, marginBottom: 16 },
   settlementStatusCard: { padding: 16, marginTop: 4, marginBottom: 20 },
   settlementStatusCardDone: { borderWidth: 1, borderColor: t.success },
   settlementStatusCopy: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   settlementStatusDescription: { flex: 1, color: t.muted, fontSize: 12, lineHeight: 18 },
-  settlementStatusAction: { width: '100%', minHeight: 54, marginTop: 16, paddingHorizontal: 18 },
-  settlementReopenButton: { marginTop: 16, marginBottom: 0 },
+  settlementStatusAction: { width: '100%', minHeight: 54, marginTop: 4, marginBottom: 20, paddingHorizontal: 18 },
   settlementDoneText: { flex: 1, color: t.successText, fontSize: 13, fontWeight: '600', lineHeight: 19 },
   settlementStatusActionText: { color: t.onSuccess, fontSize: 17, fontWeight: '700' },
-  balanceCard: { backgroundColor: 'transparent', borderRadius: 0, paddingHorizontal: 3, marginBottom: 21 },
+  balanceCard: { paddingHorizontal: 16, marginBottom: 21 },
   balanceRow: { minHeight: 55, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: t.line },
   lastRow: { borderBottomWidth: 0 },
   balanceName: { color: t.ink, fontSize: 14, fontWeight: '700' },
@@ -7290,7 +7360,7 @@ const createAppStyles = (t: Theme) => StyleSheet.create({
   receive: { color: t.successText },
   pay: { color: t.warnText },
   even: { color: t.ink },
-  transferCard: { backgroundColor: 'transparent', borderRadius: 0, paddingHorizontal: 3, marginBottom: 14 },
+  transferCard: { paddingHorizontal: 12, paddingVertical: 4, marginBottom: 14 },
   transferRow: { minHeight: 46, flexDirection: 'row', alignItems: 'center', paddingVertical: 6, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: t.line },
   transferRowMine: { backgroundColor: t.primaryPale, borderRadius: 12, borderBottomColor: 'transparent', paddingHorizontal: 10, marginVertical: 3 },
   transferCopy: { flex: 1, minWidth: 0, gap: 3 },
@@ -7318,6 +7388,16 @@ const createAppStyles = (t: Theme) => StyleSheet.create({
 });
 
 const useAppStyles = makeStyleHook(createAppStyles);
+// 훅 밖(AppContent의 로그인 사진 화면)에서 고정 테마 객체로 스타일을 얻을 때. 테마 객체별 1회 생성
+const appStylesCache = new WeakMap<Theme, ReturnType<typeof createAppStyles>>();
+function appStylesFor(t: Theme) {
+  let cached = appStylesCache.get(t);
+  if (!cached) {
+    cached = createAppStyles(t);
+    appStylesCache.set(t, cached);
+  }
+  return cached;
+}
 
 
 

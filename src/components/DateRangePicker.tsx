@@ -142,7 +142,7 @@ function CalendarRangeModal({
       <ModalGlassScope>
       <View style={styles.backdrop}>
         <Pressable style={StyleSheet.absoluteFill} onPress={onCancel} accessibilityLabel="닫기" />
-        <GlassSurface surface="blur" blurTarget="content" kind="card" radius={GLASS_SHEET_RADIUS} style={styles.calendarSheet}>
+        <GlassSurface kind="chrome" radius={GLASS_SHEET_RADIUS} style={styles.calendarSheet}>
           <View style={styles.calendarHeader}>
             <View>
               <Text style={styles.calendarTitle}>여행 날짜</Text>
@@ -237,7 +237,7 @@ const useDateRangeStyles = makeStyleHook((t: Theme) => StyleSheet.create({
   dateRangeValue: { color: t.link, fontSize: 12, fontWeight: '600', marginTop: 5 },
   dateRangeChevron: { color: t.muted, fontSize: 25, marginLeft: 8 },
   placeholder: { color: t.muted },
-  // 떠 있는 시트: 좌우 8 · 아래 8, 모서리 34 (GlassSurface radius)
+  // 떠 있는 시트: 좌우 8 · 아래 8, 모서리 24 (GLASS_SHEET_RADIUS, chrome)
   backdrop: { flex: 1, justifyContent: 'flex-end', backgroundColor: t.scrim, paddingHorizontal: 8, paddingBottom: 8 },
   calendarSheet: { maxHeight: '90%', paddingHorizontal: 20, paddingTop: 20, paddingBottom: 22 },
   calendarHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },

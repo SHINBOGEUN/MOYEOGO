@@ -25,8 +25,8 @@ export function Toast({ message, onHide, style }: { message: string; onHide: () 
 
   return (
     <Animated.View pointerEvents="none" style={[styles.wrap, style, { opacity }]}>
-      {/* 콘텐츠 흐림(구성안 §3) + 광택. 렌즈 금지(움직이는 요소) */}
-      <GlassSurface surface="blur" blurTarget="content" kind="bar" radius={24} style={styles.surface} accessibilityLiveRegion="polite" accessibilityRole="alert">
+      {/* 떠 있는 유리 chrome (v3 구성안 §2) */}
+      <GlassSurface kind="chrome" radius={24} style={styles.surface} accessibilityLiveRegion="polite" accessibilityRole="alert">
         <Text style={[styles.text, { color: theme.ink }]} numberOfLines={1}>{message}</Text>
       </GlassSurface>
     </Animated.View>

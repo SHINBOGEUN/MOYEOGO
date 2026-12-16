@@ -7070,7 +7070,7 @@ const createAppStyles = (t: Theme) => StyleSheet.create({
   resetRequirementCheck: { color: t.successText, fontSize: 11, fontWeight: '800', lineHeight: 14 },
   resetRequirementText: { flexShrink: 1, color: t.muted, fontSize: 13, fontWeight: '700' },
   resetRequirementTextMet: { color: t.successText },
-  resetLinkDisabled: { color: t.disabledText },
+  resetLinkDisabled: { color: t.ink, fontWeight: '400' }, // 맨 배경 위: 굵기만 낮춰 비활성 표시(대비 3:1 이상 유지)
   forgotPasswordLink: { alignSelf: 'flex-end', minHeight: 44, justifyContent: 'center', marginTop: -8, marginBottom: 4 },
   forgotPasswordLinkText: { color: t.link, fontSize: 14, fontWeight: '700' },
   authModeSwitch: { minHeight: 48, flexDirection: 'row', justifyContent: 'center', alignItems: 'center', marginTop: 2 },

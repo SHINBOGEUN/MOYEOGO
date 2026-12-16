@@ -118,6 +118,7 @@ function contrastPairs(t) {
     ['v2 맨 배경 위 ink(큰 글자)', 'ink', bg, 3.0],
     ['v2 비활성 탭(지도) disabledText / 탭 렌즈', 'disabledText', cardBlur, 3.0],
     ['v2 유리 효과 줄이기: muted / glassStrong', 'muted', strong, 4.5],
+    ['비활성 재전송 링크 ink(얇은 굵기) / 맨 배경(실제 그림 포함)', 'ink', bg, 3.0],
   ].map(([label, tok, bases, need]) => ({ label, ratio: worst(t[tok] ?? tok, bases), need }));
 }
 
@@ -181,10 +182,10 @@ test('liquid glass v2: 13 tokens in every theme as rgba strings, A faint/warnTex
   assert.deepEqual(lens, { ior: 1.3, edge: 12, blur: 5, highlight: 0.55, inner: 0.10, maxScale: 2 });
 });
 
-test('all 59 contrast pairs (incl. v2 + real background pixels) pass in every theme (worst case over background extremes)', () => {
+test('all 60 contrast pairs (incl. v2 + real background pixels) pass in every theme (worst case over background extremes)', () => {
   for (const id of THEME_ORDER) {
     const pairs = contrastPairs(themes[id]);
-    assert.equal(pairs.length, 59);
+    assert.equal(pairs.length, 60);
     for (const p of pairs) {
       assert.ok(p.ratio >= p.need, `${id} ${p.label}: ${p.ratio.toFixed(2)} < ${p.need}`);
     }
@@ -198,6 +199,11 @@ test('contrast numbers match contrast_result.md (2 decimals)', () => {
   assert.equal(pick('B', '실제 배경 그림: ink / 전 영역'), 6.08);
   assert.equal(pick('C', '본문 ink / 카드'), 11.64);
   assert.equal(pick('C', '보조 muted / 카드'), 6.52);
+  // 비밀번호 재설정 '다시 받기' 비활성 링크 (맨 배경 위, 261216_이미지v2_구현점검)
+  const resend = '비활성 재전송 링크 ink(얇은 굵기) / 맨 배경(실제 그림 포함)';
+  assert.equal(pick('A', resend), 3.96);
+  assert.equal(pick('B', resend), 6.08);
+  assert.equal(pick('C', resend), 6.16);
   assert.equal(pick('C', '제목 ink / 맨 배경(큰 글자)'), 6.16);
   assert.equal(pick('C', 'placeholder / 입력칸'), 5);
   assert.equal(pick('C', '보조버튼 글자 / 보조버튼'), 14.11);

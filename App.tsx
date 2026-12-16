@@ -49,6 +49,7 @@ import { getTripCoverPhoto, getTripFallbackCoverOption } from './src/domain/trip
 import { parseTripDateRange, type EditableTripDetails } from './src/domain/tripEditing';
 import { getExpenseMemberChoices, removeTripExpense, replaceTripExpense } from './src/domain/expenseEditing';
 import { createExpense, nextExpenseFormAfterSave } from './src/domain/expenseCreation';
+import { createSingleFlight } from './src/domain/singleFlight';
 import { getExpenseCreatorName } from './src/domain/expenseAttribution';
 import { makeStyleHook, ThemeProvider, useTheme } from './src/theme/ThemeContext';
 import { THEME_ORDER, themes, type Theme, type ThemeId } from './src/theme/themes';
@@ -360,6 +361,13 @@ function AppContent() {
   const [editingExpenseId, setEditingExpenseId] = useState<string | null>(null);
   const [editingExpenseDraftId, setEditingExpenseDraftId] = useState<string | null>(null);
   const [expenseDraftBusy, setExpenseDraftBusy] = useState(false);
+  // 지출 저장 중복 실행 방지(같은 프레임 두 번 탭 포함). 해제는 다음 프레임에 — 그 사이 화면 상태가 갱신된다
+  const expenseSaveFlight = useRef<ReturnType<typeof createSingleFlight> | null>(null);
+  if (!expenseSaveFlight.current) expenseSaveFlight.current = createSingleFlight((release) => requestAnimationFrame(() => {
+    release();
+    setExpenseSaving(false);
+  }));
+  const [expenseSaving, setExpenseSaving] = useState(false);
   const expenseDraftAction = useRef<symbol | null>(null);
   const [authUser, setAuthUser] = useState<User | null>(null);
   const [authStatus, setAuthStatus] = useState<'checking' | 'unconfigured' | 'signed-out' | 'signed-in'>('checking');
@@ -4072,7 +4080,12 @@ function AppContent() {
     setTimeout(() => expenseTitleInput.current?.focus(), 0);
   };
 
-  const saveExpense = async (continueAdding = false) => {
+  const saveExpense = (continueAdding = false) => expenseSaveFlight.current!.run(() => {
+    setExpenseSaving(true);
+    return saveExpenseOnce(continueAdding);
+  });
+
+  const saveExpenseOnce = async (continueAdding: boolean) => {
     Keyboard.dismiss();
     if (!group || !trip) return;
     if (trip.settledAt) {
@@ -5414,9 +5427,9 @@ function AppContent() {
               ))}
             </View>
             <PrimaryButton title={screen === 'edit-expense' ? '수정 완료' : editingExpenseDraftId ? '초안 저장 및 제출' : isSharedExpenseGroup ? '초안 저장' : '지출 저장'}
-              onPress={() => { void saveExpense(); }} disabled={expenseDraftBusy} />
+              onPress={() => { void saveExpense(); }} disabled={expenseDraftBusy || expenseSaving} />
             {screen === 'add-expense' && !editingExpenseDraftId && !trip.settledAt ? (
-              <SecondaryButton title="저장하고 계속 추가" onPress={() => { void saveExpense(true); }} disabled={expenseDraftBusy} />
+              <SecondaryButton title="저장하고 계속 추가" onPress={() => { void saveExpense(true); }} disabled={expenseDraftBusy || expenseSaving} />
             ) : null}
           </>
         )}

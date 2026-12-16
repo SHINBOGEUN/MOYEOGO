@@ -30,3 +30,4 @@ coverage/
 *.log
 .ui-*.png
 moyeogo-screen.png
+__pycache__/

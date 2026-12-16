@@ -33,7 +33,7 @@ def css_vars(t):
      "field": t["fieldBg"], "fieldEdge": t["fieldEdge"],
      "teal": t["accentTeal"], "rust": t["accentRust"], "navIcon": t["navIcon"], "navRing": t["navSelectedRing"],
      "navDot": t["navSelectedDot"], "navSel": rgba(t["navSelectedRing"], 0.14),
-     "togOn": t["toggleOn"], "togOff": t["toggleOff"],
+     "togOn": t["toggleOn"], "disBg": t["disabledBg"], "disText": t["disabledText"], "togOff": t["toggleOff"],
      "head": serif if t["headingFamily"] == "serif" else sans, "headW": t["headingWeight"], "line": t["line"],
     }
     return "".join(f"--{k}:{val};" for k, val in v.items())
@@ -145,9 +145,9 @@ def login():
  </div>
  <div class="g blur" style="padding:22px 18px 18px">
   <div class="lbl">이메일</div><div class="fld" style="margin-bottom:14px">bogeun@example.com</div>
-  <div class="lbl">비밀번호</div><div class="fld" style="margin-bottom:18px;letter-spacing:3px">••••••••</div>
+  <div class="lbl">비밀번호</div><div class="fld" style="letter-spacing:3px">••••••••</div>
+  <div style="height:44px;display:flex;align-items:center;justify-content:flex-end;font-size:14px;margin-bottom:4px" class="link">비밀번호를 잊으셨나요?</div>
   <button class="btn">로그인</button>
-  <div style="height:44px;display:flex;align-items:center;justify-content:center;font-size:14px;margin-top:4px" class="muted">비밀번호를 잊으셨나요?</div>
  </div>
  <div style="margin-top:18px;height:48px;display:flex;align-items:center;justify-content:center;font-size:15px" class="muted">처음 오셨나요?&nbsp;<span class="link">회원가입</span></div>
 </div></div></div>"""
@@ -233,6 +233,64 @@ def settings(cur):
 <div class="faint" style="font-size:12px;text-align:center;margin-top:12px">모여Go 1.0.0</div>
 </div>{nav('')}</div>"""
 
+
+def auth_shell(title, desc, card, below, blobkey='login'):
+    return f"""<div class="phone">{blobs(blobkey)}<div class="scr">{sb()}
+<div class="top row"><div class="av" style="font-size:28px;font-weight:300;justify-content:flex-start">‹</div><div class="sp"></div></div>
+<div style="padding:8px 4px 0"><div class="h" style="font-size:24px">{title}</div><div class="muted" style="font-size:15px;line-height:1.55;margin-top:8px">{desc}</div></div>
+<div class="g blur" style="padding:20px 18px 18px;margin-top:18px">{card}</div>
+{below}
+</div></div>"""
+
+def lnk(t, pre="", disabled=False):
+    col = "color:var(--faint)" if disabled else ""
+    return f'<div style="min-height:48px;display:flex;align-items:center;justify-content:center;font-size:14px"><span class="muted">{pre}</span><span class="link" style="{col}">{t}</span></div>'
+
+def reset_email():
+    card = """<div class="lbl">이메일</div><div class="fld" style="margin-bottom:18px">bogeun@naver.com</div>
+<button class="btn">인증번호 받기</button>"""
+    return auth_shell("비밀번호 찾기", "가입한 이메일을 적어 주세요.<br>새 비밀번호를 정할 수 있는 6자리 인증번호를 보내 드려요.", card, lnk("로그인으로 돌아가기"))
+
+def reset_code(err=False):
+    edge = "border:2px solid var(--danger)" if err else "border:2px solid var(--teal)"
+    msg = ('<div class="row" style="gap:6px;margin:8px 2px 0;font-size:13px;color:var(--danger);font-weight:700"><span style="width:18px;height:18px;border-radius:50%;border:1.6px solid var(--danger);display:inline-flex;align-items:center;justify-content:center;font-size:11px">!</span>번호가 맞지 않거나 시간이 지났어요. 다시 받아 주세요.</div>' if err else "")
+    timer = ('<span style="color:var(--danger);font-weight:800">시간이 끝났어요</span>' if err else '남은 시간 <b class="num" style="color:var(--ink)">2:41</b>')
+    card = f"""<div class="row" style="margin:0 2px 10px"><span class="chip cN">bogeun@naver.com</span><div class="sp"></div><span style="font-size:13px" class="muted">{timer}</span></div>
+<div class="lbl">인증번호</div><div class="fld num" style="{edge};font-size:24px;font-weight:800;letter-spacing:10px;justify-content:center">{'482915' if err else '4829<span style="opacity:.35">__</span>'}</div>{msg}
+<button class="btn" style="margin-top:18px;{'background:var(--disBg);color:var(--disText);box-shadow:none' if err else ''}">확인</button>"""
+    below = (lnk("인증번호 다시 받기") if err else lnk("인증번호 다시 받기 0:42", disabled=True)) + lnk("수정하기", "이메일을 잘못 입력했나요?&nbsp;") + lnk("로그인으로 돌아가기")
+    desc = "입력한 주소로 가입된 계정이 있으면 6자리 인증번호를 보냈어요. 메일함과 스팸함을 확인해 주세요."
+    return auth_shell("인증번호 입력", desc, card, below)
+
+def reset_pw():
+    def req(t, ok):
+        ic = ('<span style="width:20px;height:20px;border-radius:50%;background:var(--chipG);color:var(--chipGT);display:inline-flex;align-items:center;justify-content:center;font-size:12px;font-weight:900">✓</span>' if ok
+              else '<span style="width:20px;height:20px;border-radius:50%;border:1.6px solid var(--faint);display:inline-block"></span>')
+        return f'<div class="row" style="gap:8px;min-height:26px;font-size:13px;font-weight:700;color:{"var(--chipGT)" if ok else "var(--muted)"}">{ic}{t}{" 완료" if ok else ""}</div>'
+    eye = '<span class="sp"></span><span class="muted" style="font-size:13px;font-weight:700;min-width:44px;text-align:right">보기</span>'
+    card = f"""<div class="lbl">새 비밀번호</div><div class="fld" style="letter-spacing:3px;border:2px solid var(--teal)">••••••••••{eye}</div>
+<div style="margin:10px 4px 14px">{req('8자 이상', True)}{req('영문 대문자 포함', True)}{req('특수문자 포함', False)}</div>
+<div class="lbl">비밀번호 확인</div><div class="fld" style="letter-spacing:3px;border:2px solid var(--danger)">•••••••{eye}</div>
+<div class="row" style="gap:6px;margin:8px 2px 0;font-size:13px;color:var(--danger);font-weight:700"><span style="width:18px;height:18px;border-radius:50%;border:1.6px solid var(--danger);display:inline-flex;align-items:center;justify-content:center;font-size:11px">!</span>비밀번호 확인이 일치하지 않아요.</div>
+<button class="btn" style="margin-top:18px;background:var(--disBg);color:var(--disText);box-shadow:none">비밀번호 바꾸기</button>"""
+    return auth_shell("새 비밀번호", "앞으로 로그인할 때 쓸 비밀번호를 정해 주세요.", card, lnk("그만두고 로그인으로"))
+
+def home_toast(u):
+    h = home(u)
+    toast = '<div class="blur" style="position:absolute;left:50%;transform:translateX(-50%);bottom:102px;height:48px;border-radius:24px;padding:0 20px;display:flex;align-items:center;gap:8px;font-size:14px;font-weight:700;border:1px solid var(--edge);box-shadow:var(--shadow);background:var(--glass2);white-space:nowrap"><span style="color:var(--chipGT)">✓</span>비밀번호를 바꿨어요</div>'
+    i = h.rfind("</div>")
+    return h[:i] + toast + h[i:]
+
+def reset_page(k):
+    t = TOKENS[k]
+    page_bg = "#0d0c1c" if t["isDark"] else "#dcecf4"
+    capc = "rgba(255,255,255,.7)" if t["isDark"] else "#4a4a4a"
+    cols = [(login(), "0 로그인 · 비밀번호 칸 아래 링크"), (reset_email(), "1 이메일 입력"), (reset_code(), "2 인증번호 입력 (타이머)"),
+            (reset_code(True), "2' 틀림·만료"), (reset_pw(), "3 새 비밀번호 (조건·불일치)"), (home_toast(k), "4 완료 → 홈 + 토스트")]
+    body = "".join(f'<div class="col">{h}<div class="cap">{c}</div></div>' for h, c in cols)
+    return f"""<!DOCTYPE html><html lang="ko"><head><meta charset="utf-8"><title>모여Go 비밀번호 찾기 {k}</title>
+<style>:root{{--page:{page_bg};--capc:{capc};{css_vars(t)}}}{BASE_CSS}</style></head><body><div class="stage">{body}</div></body></html>"""
+
 def page(k):
     t = TOKENS[k]
     page_bg = "#0d0c1c" if t["isDark"] else ("#dcecf4" if k == "C" else "#efe8da")
@@ -255,4 +313,6 @@ iframe{{width:100%;max-width:1760px;height:960px;border:0;border-radius:18px;dis
 <header><h1>모여Go 화면 테마 3종 (설정에서 선택)</h1><p>처음엔 C 맑은 바다로 시작하고, 내 계정 › 앱 설정 › 화면 테마에서 바꿀 수 있습니다. 흐림은 로그인 카드·하단 탭·창(모달)에만 쓰고, 나머지 카드는 흐림 없이도 읽히는 반투명 유리입니다.</p></header>
 {secs}</body></html>"""
     (OUT / "index.html").write_text(idx, encoding="utf-8")
+    for k in ("C", "A"):
+        (OUT / f"reset_{k}.html").write_text(reset_page(k), encoding="utf-8")
     print("ok")

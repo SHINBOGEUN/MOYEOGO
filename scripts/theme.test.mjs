@@ -145,7 +145,7 @@ test('three themes share the same keys (incl. nested radius) and value types', (
   assert.equal(themes.C.radius.card, 20);
 });
 
-test('v3 tokens: gen_v3 values, A "깊은 밤", removed v2/lens tokens are gone', () => {
+test('v3 tokens: gen_v3 values, A "깊은 밤", removed v2/lens tokens are gone (v4c glass tokens are new)', () => {
   assert.equal(themes.A.name, '깊은 밤');
   assert.equal(themes.C.bg, '#F2F6F8');
   assert.equal(themes.A.bg, '#0A0C16');
@@ -168,7 +168,7 @@ test('v3 tokens: gen_v3 values, A "깊은 밤", removed v2/lens tokens are gone'
     const [r, g, b] = parse(t.surface);
     assert.equal(t.chromeSolid, `rgba(${r},${g},${b},0.96)`);
     for (const gone of ['glassV2', 'glassBarV2', 'rimTop', 'rimBottom', 'sheenTop', 'sheenBottom', 'specular', 'buttonSheen',
-      'primaryGlass', 'successGlass', 'secondaryGlass', 'blobs', 'blobAlpha', 'bgBase', 'pageBg', 'glass', 'glassStrong', 'glassOnBlur']) {
+      'blobs', 'blobAlpha', 'bgBase', 'pageBg', 'glassOnBlur']) {
       assert.ok(!(gone in t), `${id}.${gone} should be removed`);
     }
   }
@@ -210,4 +210,82 @@ test('parseThemeId falls back to the default C theme', () => {
   assert.equal(themes[DEFAULT_THEME_ID].default, true);
   assert.equal(THEME_STORAGE_KEY, 'moyeogo.theme.v1');
   assert.deepEqual(photoOverlay, { bg: 'rgba(0,0,0,0.55)', text: '#FFFFFF' });
+});
+
+// ---- 글래스 v4c: 사진 배경 위 투명 유리 + 글자 후광 (gen_v4c.py checks() 이식) ----
+// 표지 5장을 화면에 채워 15px 흐린 뒤 가장 어두운·밝은 픽셀 (gen_v4.bg_extremes(15) 결과)
+const BG_V4_EXTREMES = [[57, 63, 77, 1], [231, 226, 222, 1]];
+const HALO_A = 0.70; // 획 바로 옆 실효 덮임 (겹친 그림자 2겹 근사)
+const rgbOf = (c) => parse(c.replace(/^rgb\(/, 'rgba(')).slice(0, 3);
+
+function v4cPairs(t) {
+  const rows = [];
+  const pair = (label, fg, bases) => {
+    const halo = rgbOf(lum(fg) < 0.3 ? t.haloLight : t.haloDark);
+    rows.push({
+      label,
+      body: Math.min(...bases.map((b) => ratio(fg, b))),
+      halo: Math.min(...bases.map((b) => ratio(fg, over([...halo, HALO_A], b)))),
+    });
+  };
+  const spec = parse(t.buttonSpecular)[3];
+  const base = BG_V4_EXTREMES.map((x) => over(t.veil, x));
+  const card = base.map((x) => over(t.glass, x));
+  const cardS = [...card.map((c) => over(t.sheen, c)), ...card];
+  const row = cardS.map((c) => over(t.rowGlass, c));
+  pair('판 본문 ink', t.ink, cardS);
+  pair('판 보조 glassMuted', t.glassMuted, cardS);
+  pair('행 제목·금액', t.ink, row);
+  pair('행 보조', t.glassMuted, row);
+  pair('진행 칩', t.glassChipProgressText, row.map((r) => over(t.glassChipProgress, r)));
+  pair('완료 칩', t.glassChipDoneText, row.map((r) => over(t.glassChipDone, r)));
+  pair('대기 칩', t.glassChipWaitText, row.map((r) => over(t.glassChipWait, r)));
+  for (const [where, unders] of [['맨 사진 위', base], ['판 위', card]]) {
+    const withSpec = (fill) => {
+      const layer = unders.map((u) => over(fill, u));
+      return [...layer, ...layer.map((p) => over([255, 255, 255, spec * 0.3], p))]; // 글자 윗줄에 걸리는 반사광 꼬리
+    };
+    pair(`주 버튼 글자 · ${where}`, t.onPrimaryGlass, withSpec(t.primaryGlass));
+    pair(`보조 버튼 글자 · ${where}`, t.onSecondaryGlass, withSpec(t.secondaryGlass));
+  }
+  const tab = base.map((x) => over(t.glass, x));
+  pair('탭 글자', t.glassMuted, tab);
+  pair('고른 탭', t.glassTabOn, tab.map((x) => over(t.glassTabSelected, x)));
+  return rows;
+}
+
+test('v4c contrast (halo model) matches v4시안/contrast_v4c.md for C·A, and B passes 4.5', () => {
+  // [채움만, 후광 포함] — contrast_v4c.md 순서
+  const expected = {
+    C: [[3.21, 10.18], [2.23, 7.08], [4.04, 10.68], [2.81, 7.43], [5.54, 6.93], [5.55, 7.03], [5.31, 6.51], [1.71, 7.99], [2.62, 9.77], [1.65, 7.87], [4.04, 10.68], [2.23, 7.08], [3.34, 6.09]],
+    A: [[3.11, 12.04], [2.56, 9.91], [2.89, 11.74], [2.38, 9.66], [2.61, 11.19], [2.77, 11.53], [2.63, 11.20], [2.04, 11.01], [2.11, 11.14], [2.71, 12.30], [3.05, 12.80], [3.06, 10.47], [2.47, 10.22]],
+  };
+  for (const id of ['C', 'A']) {
+    const rows = v4cPairs(themes[id]);
+    assert.equal(rows.length, expected[id].length);
+    rows.forEach((row, i) => {
+      assert.ok(Math.abs(round2(row.body) - expected[id][i][0]) <= 0.011, `${id} ${row.label} body ${row.body.toFixed(2)} vs ${expected[id][i][0]}`);
+      assert.ok(Math.abs(round2(row.halo) - expected[id][i][1]) <= 0.011, `${id} ${row.label} halo ${row.halo.toFixed(2)} vs ${expected[id][i][1]}`);
+    });
+  }
+  for (const id of THEME_ORDER) {
+    for (const row of v4cPairs(themes[id])) assert.ok(row.halo >= 4.5, `${id} ${row.label}: ${row.halo.toFixed(2)} < 4.5`);
+  }
+});
+
+test('v4c fallbacks: flat panels (blur unavailable) are readable without halo', () => {
+  for (const id of THEME_ORDER) {
+    const t = themes[id];
+    const base = BG_V4_EXTREMES.map((x) => over(t.veil, x));
+    for (const key of ['glassFlat', 'glassStrongFlat']) {
+      const fills = base.map((b) => over(t[key], b));
+      for (const fg of ['ink', 'glassMuted']) {
+        const r = Math.min(...fills.map((f) => ratio(t[fg], f)));
+        assert.ok(r >= 4.5, `${id} ${fg} / ${key}: ${r.toFixed(2)}`);
+      }
+      // 대체값은 같은 채움보다 진하다 (알파가 더 크다)
+      assert.ok(parse(t[key])[3] > parse(t[key === 'glassFlat' ? 'glass' : 'glassStrong'])[3]);
+    }
+    for (const key of ['haloLight', 'haloDark']) assert.match(t[key], /^rgb\(\d+,\d+,\d+\)$/);
+  }
 });

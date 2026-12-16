@@ -1,32 +1,36 @@
 import { BlurTargetView, BlurView } from 'expo-blur';
+import { LinearGradient } from 'expo-linear-gradient';
 import { createContext, useContext, useRef, type ComponentRef, type ReactNode, type RefObject } from 'react';
 import { Platform, StyleSheet, View, type StyleProp, type ViewProps, type ViewStyle } from 'react-native';
 import { resolveGlassSurface, type GlassSurfaceKind, type GlassSurfaceResolved } from '../domain/glassSurface';
+import { withAlpha } from '../theme/color';
 import { useGlassPrefs } from '../theme/GlassPrefs';
 import { useTheme } from '../theme/ThemeContext';
 import type { Theme } from '../theme/themes';
 import { GLASS_BLUR_ENABLED } from './glassConfig';
 
-// 표면 3종 (글래스 v3 구성안 §2). 흐림(expo-blur)은 이 부품 안에서만 쓴다. 스위치는 ./glassConfig.ts.
-//  chrome = 떠 있는 유리(탭 바·머리줄·시트·토스트): 흐림 80 + chrome 채움 + 안쪽 1px chromeEdge + 바깥 0.5px chromeHair + 그림자
-//  photo  = 사진 위 유리: 흐림 40 dark + photoGlass + 안쪽 1px photoGlassEdge
-//  solid  = 내용 판: surface + 1px surfaceEdge (+ C·B 옅은 그림자)
-// 흐림 불가(Android 11 이하·대상 없음)·유리 효과 줄이기 → chrome = chromeSolid, photo = 검정 62%. 유리 위에 유리를 올리지 않는다.
+// 글래스 v4c 표면 (구성안 docs/02_디자인/글래스_v4_구성안.md §2·§10). 흐림(expo-blur)은 이 부품과 GlassButton 안에서만 쓴다.
+//  panel  = 유리 판: 그림자 0 12 32 → 흐림 → glass 채움 → 위 0→42% 광택 → 1px 테두리(왼쪽 위 rimA → rimB → 오른쪽 아래 rimEnd)
+//  strong = 시트·확인창: panel과 같고 채움만 glassStrong
+//  row    = 판 안 행: 흐림 없음, rowGlass + 위 1px 빛 + 둘레
+//  field  = 입력칸: 흐림 없음, fieldGlass + 안쪽 그림자
+//  photo  = v3 사진 위 유리, solid = v3 내용 판 (둘 다 261217_18에서 정리)
+// 흐림 불가(Android 11 이하·대상 없음) → 같은 층 + 진한 대체 채움(glassFlat·glassStrongFlat). 유리 효과 줄이기 → v3 불투명 판. 렌즈 없음.
 export { GLASS_BLUR_ENABLED } from './glassConfig';
 export type { GlassSurfaceKind } from '../domain/glassSurface';
 
 export type BlurTargetRef = ComponentRef<typeof View>;
-// Android 흐림 대상 ①: 화면 스크롤 콘텐츠를 감싼 BlurTargetView (chrome: 떠 있는 헤더·탭 바·토스트). BlurView가 자기 대상 안에 들어가면 안 된다.
-export const ContentBlurTargetContext = createContext<RefObject<BlurTargetRef | null> | null>(null);
-// Android 흐림 대상 ②: 표지 사진을 감싼 BlurTargetView (photo). PhotoBlurFrame이 넣어 준다.
+// Android 흐림 대상 ①: 화면 전체 배경 사진(GlassBackgroundProvider의 BlurTargetView). 모든 유리 판·버튼이 이 배경을 흐린다.
+export const BackgroundBlurTargetContext = createContext<RefObject<BlurTargetRef | null> | null>(null);
+// Android 흐림 대상 ②: v3 표지 사진 프레임(PhotoBlurFrame). 없으면 배경 대상을 쓴다.
 const PhotoBlurTargetContext = createContext<RefObject<BlurTargetRef | null> | null>(null);
 
-/** Modal 안(별도 창): 흐림 대상이 다른 창에 있으므로 비워 둔다 → Android는 불투명 대체, iOS는 대상 없이 흐림 */
+/** Modal 안(별도 창): 흐림 대상이 다른 창에 있으므로 비워 둔다 → Android는 진한 대체 채움, iOS는 대상 없이 흐림 */
 export function ModalGlassScope({ children }: { children: ReactNode }) {
   return (
-    <ContentBlurTargetContext.Provider value={null}>
+    <BackgroundBlurTargetContext.Provider value={null}>
       <PhotoBlurTargetContext.Provider value={null}>{children}</PhotoBlurTargetContext.Provider>
-    </ContentBlurTargetContext.Provider>
+    </BackgroundBlurTargetContext.Provider>
   );
 }
 
@@ -41,16 +45,31 @@ export function PhotoBlurFrame({ photo, children, style }: { photo: ReactNode; c
   );
 }
 
-/** 떠 있는 시트 모서리 (구성안 §4: 시트·확인창 chrome 모서리 24) */
+/** 떠 있는 시트 모서리 (구성안 §2: 판 24) */
 export const GLASS_SHEET_RADIUS = 24;
 
 const CORNER_KEYS = ['borderTopLeftRadius', 'borderTopRightRadius', 'borderBottomLeftRadius', 'borderBottomRightRadius'] as const;
 
-const API_LEVEL = Platform.OS === 'android' ? Number(Platform.Version) : 0;
+export const ANDROID_API_LEVEL = Platform.OS === 'android' ? Number(Platform.Version) : 0;
+
+/** 지금 흐림을 쓸 수 있는지 (GlassButton용). 판 안 버튼은 흐림을 쓰지 않으므로 떠 있는 버튼만 묻는다 */
+export function useGlassBlurAvailable(): { reduced: boolean; blur: boolean; target: RefObject<BlurTargetRef | null> | null } {
+  const { reduced } = useGlassPrefs();
+  const target = useContext(BackgroundBlurTargetContext);
+  const resolved = resolveGlassSurface({
+    kind: 'panel',
+    reduced,
+    platform: Platform.OS,
+    apiLevel: ANDROID_API_LEVEL,
+    blurEnabled: GLASS_BLUR_ENABLED,
+    blurTargetReady: target !== null,
+  });
+  return { reduced, blur: resolved === 'blur', target };
+}
 
 type GlassSurfaceProps = ViewProps & {
   kind: GlassSurfaceKind;
-  /** 기본 = radiusSurface(20) */
+  /** 기본 = 판·시트 24, 행 16, 입력 14 (v3 photo·solid는 radiusSurface) */
   radius?: number;
   style?: StyleProp<ViewStyle>;
   children?: ReactNode;
@@ -64,54 +83,86 @@ function cornerStyle(flat: ViewStyle, radius: number): ViewStyle {
   };
 }
 
+function defaultRadius(theme: Theme, kind: GlassSurfaceKind): number {
+  if (kind === 'panel' || kind === 'strong') return GLASS_SHEET_RADIUS;
+  if (kind === 'row') return 16;
+  if (kind === 'field') return theme.radius.field;
+  return theme.radiusSurface;
+}
+
 export function GlassSurface({ kind, radius: radiusProp, style, children, ...viewProps }: GlassSurfaceProps) {
   const { theme } = useTheme();
   const { reduced } = useGlassPrefs();
-  const contentTarget = useContext(ContentBlurTargetContext);
+  const backgroundTarget = useContext(BackgroundBlurTargetContext);
   const photoTarget = useContext(PhotoBlurTargetContext);
-  const target = kind === 'photo' ? photoTarget : contentTarget;
+  const target = kind === 'photo' ? photoTarget ?? backgroundTarget : backgroundTarget;
 
   const resolved = resolveGlassSurface({
     kind,
     reduced,
     platform: Platform.OS,
-    apiLevel: API_LEVEL,
+    apiLevel: ANDROID_API_LEVEL,
     blurEnabled: GLASS_BLUR_ENABLED,
     blurTargetReady: target !== null,
   });
 
   const flat = StyleSheet.flatten(style) ?? {};
-  const radius = radiusProp ?? (typeof flat.borderRadius === 'number' ? flat.borderRadius : theme.radiusSurface);
+  const radius = radiusProp ?? (typeof flat.borderRadius === 'number' ? flat.borderRadius : defaultRadius(theme, kind));
   const radiusStyle = cornerStyle(flat, radius);
+  const isPanel = (kind === 'panel' || kind === 'strong') && resolved !== 'solid';
 
   return (
     <View {...viewProps} style={[shellStyle(theme, kind, resolved, radius), style]}>
-      {resolved === 'blur' ? (
+      {resolved === 'blur' || isPanel ? (
         <View pointerEvents="none" style={[StyleSheet.absoluteFill, radiusStyle, { overflow: 'hidden' }]}>
-          <BlurView
-            tint={kind === 'photo' ? 'dark' : theme.chromeTint}
-            intensity={kind === 'photo' ? theme.photoBlur : theme.chromeBlurIntensity}
-            blurTarget={target ?? undefined}
-            blurMethod="dimezisBlurViewSdk31Plus"
-            style={StyleSheet.absoluteFill}
-          />
-          <View style={[StyleSheet.absoluteFill, { backgroundColor: kind === 'photo' ? theme.photoGlass : theme.chrome }]} />
+          {resolved === 'blur' ? (
+            <BlurView
+              tint={kind === 'photo' ? 'dark' : theme.chromeTint}
+              intensity={kind === 'photo' ? theme.photoBlur : theme.glassBlurIntensity}
+              blurTarget={target ?? undefined}
+              blurMethod="dimezisBlurViewSdk31Plus"
+              style={StyleSheet.absoluteFill}
+            />
+          ) : null}
+          <View style={[StyleSheet.absoluteFill, { backgroundColor: fillColor(theme, kind, resolved) }]} />
+          {isPanel ? (
+            <LinearGradient
+              colors={[theme.sheen, withAlpha(theme.sheen, 0)]}
+              locations={[0, 0.42]}
+              style={StyleSheet.absoluteFill}
+            />
+          ) : null}
         </View>
       ) : null}
-      {kind === 'solid' ? null : (
-        // 안쪽 1px 테두리 (chromeEdge / photoGlassEdge)
+      {isPanel ? (
+        // 1px 테두리: 135° 그라데이션을 변마다 색으로 근사 (왼쪽·위 rimA, 오른쪽 rimB, 아래 rimEnd)
         <View
           pointerEvents="none"
-          style={[StyleSheet.absoluteFill, radiusStyle, { borderWidth: 1, borderColor: kind === 'photo' ? theme.photoGlassEdge : theme.chromeEdge }]}
+          style={[
+            StyleSheet.absoluteFill,
+            radiusStyle,
+            { borderWidth: 1, borderTopColor: theme.rimA, borderLeftColor: theme.rimA, borderRightColor: theme.rimB, borderBottomColor: theme.rimEnd },
+          ]}
         />
-      )}
+      ) : null}
+      {kind === 'photo' ? (
+        <View pointerEvents="none" style={[StyleSheet.absoluteFill, radiusStyle, { borderWidth: 1, borderColor: theme.photoGlassEdge }]} />
+      ) : null}
       {children}
     </View>
   );
 }
 
+function fillColor(theme: Theme, kind: GlassSurfaceKind, resolved: GlassSurfaceResolved): string {
+  if (kind === 'photo') return theme.photoGlass;
+  if (kind === 'strong') return resolved === 'blur' ? theme.glassStrong : theme.glassStrongFlat;
+  return resolved === 'blur' ? theme.glass : theme.glassFlat;
+}
+
 function shellStyle(theme: Theme, kind: GlassSurfaceKind, resolved: GlassSurfaceResolved, radius: number): ViewStyle {
-  if (kind === 'solid') {
+  if (resolved === 'solid') {
+    // v3 불투명 판 (solid 종류, 또는 유리 효과 줄이기)
+    if (kind === 'field') return { borderRadius: radius, backgroundColor: theme.fieldBg, borderWidth: 1, borderColor: theme.fieldEdge };
     return {
       borderRadius: radius,
       backgroundColor: theme.surface,
@@ -123,9 +174,18 @@ function shellStyle(theme: Theme, kind: GlassSurfaceKind, resolved: GlassSurface
   if (kind === 'photo') {
     return { borderRadius: radius, backgroundColor: resolved === 'flat' ? theme.photoGlassSolid : 'transparent' };
   }
-  return {
-    borderRadius: radius,
-    backgroundColor: resolved === 'flat' ? theme.chromeSolid : 'transparent',
-    boxShadow: `0px 0px 0px 0.5px ${theme.chromeHair}, 0px 8px 24px ${theme.chromeShadow}`,
-  };
+  if (kind === 'row') {
+    return { borderRadius: radius, backgroundColor: theme.rowGlass, borderWidth: 1, borderColor: theme.rimB, borderTopColor: theme.rimA };
+  }
+  if (kind === 'field') {
+    return {
+      borderRadius: radius,
+      backgroundColor: theme.fieldGlass,
+      borderWidth: 1,
+      borderColor: theme.rimB,
+      boxShadow: `inset 0px 2px 6px ${theme.glassShadow}`,
+    };
+  }
+  // panel·strong: 채움은 안쪽 층이 그리고, 바깥은 그림자만
+  return { borderRadius: radius, backgroundColor: 'transparent', boxShadow: `0px 12px 32px ${theme.glassShadow}` };
 }

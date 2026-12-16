@@ -46,12 +46,13 @@ import { MapMemoryPoc } from './src/components/MapMemoryPoc';
 import { getMapPhotoRegion, getTripMapRepresentatives, hasMapCoordinates } from './src/domain/photoLocation';
 import { TripFallbackCover } from './src/components/TripFallbackCover';
 import { Toast } from './src/components/Toast';
-import { ContentBlurTargetContext, GLASS_SHEET_RADIUS, GlassSurface, PhotoBlurFrame, type BlurTargetRef } from './src/components/GlassSurface';
+import { GLASS_SHEET_RADIUS, GlassSurface, PhotoBlurFrame } from './src/components/GlassSurface';
+import { GlassBackgroundProvider, coverBackground, photoBackground, useGlassBackground } from './src/components/GlassBackground';
+import { GlassText } from './src/components/GlassText';
 import { LinearGradient } from 'expo-linear-gradient';
 import Animated, { FadeIn, FadeOut } from 'react-native-reanimated';
-import { GlassButton, GlassToggle } from './src/components/GlassButton';
+import { GlassButton, GlassToggle, useGlassButtonTextColor } from './src/components/GlassButton';
 import { GlassPrefsProvider, useGlassPrefs } from './src/theme/GlassPrefs';
-import { BlurTargetView } from 'expo-blur';
 import { getTripCoverPhoto, getTripFallbackCoverOption } from './src/domain/tripCoverPhoto';
 import { parseTripDateRange, type EditableTripDetails } from './src/domain/tripEditing';
 import { getExpenseMemberChoices, removeTripExpense, replaceTripExpense } from './src/domain/expenseEditing';
@@ -565,8 +566,6 @@ function AppContent() {
   const attachContentScroll = useCallback((node: ScrollViewInstance | null) => {
     contentScroll.current = node;
   }, []);
-  // Android 흐림 대상: 스크롤 콘텐츠를 감싼 BlurTargetView (chrome: 떠 있는 헤더·탭 바·토스트가 흐림)
-  const contentBlurTarget = useRef<BlurTargetRef>(null);
   const { width: windowWidth } = useWindowDimensions();
   const authNameInput = useRef<TextInputInstance>(null);
   const authEmailInput = useRef<TextInputInstance>(null);
@@ -1655,6 +1654,19 @@ function AppContent() {
   const homeTripRecord = tripRecords[0];
   const homeTripCoverPhoto = homeTripRecord ? getTripCoverPhoto(homeTripRecord.trip.photos, homeTripRecord.trip.coverPhotoId) : undefined;
   const homeFallbackOption = getTripFallbackCoverOption(tripsForCoverOrder, 0) ?? 2;
+  // 화면 전체 배경 사진 (글래스 v4c §1): 로그인 계열 = 날짜로 고른 표지, 홈 = 다가오는 여행 표지, 여행 상세·정산 = 그 여행 표지,
+  // 그 밖·여행 없음 = 표지 1번. 사용자 사진 표지가 있으면 그것, 없으면 TripFallbackCover 번호 규칙
+  const authCoverOption = (new Date().getDate() % 5) + 1;
+  const backgroundTripIndex = (screen === 'trip' || screen === 'settlement') && trip
+    ? tripRecords.findIndex((record) => record.trip.id === trip.id)
+    : screen === 'home' && homeTripRecord ? 0 : -1;
+  const backgroundTrip = backgroundTripIndex >= 0 ? tripRecords[backgroundTripIndex]?.trip : undefined;
+  const backgroundTripPhoto = backgroundTrip ? getTripCoverPhoto(backgroundTrip.photos, backgroundTrip.coverPhotoId) : undefined;
+  useGlassBackground(authStatus !== 'signed-in'
+    ? coverBackground(authCoverOption)
+    : backgroundTripPhoto ? photoBackground(backgroundTripPhoto.uri)
+    : backgroundTrip ? coverBackground(getTripFallbackCoverOption(tripsForCoverOrder, backgroundTripIndex) ?? 2)
+    : coverBackground(1));
   const geotaggedPhotos = tripRecords.flatMap(({ group: photoGroup, trip: photoTrip }) =>
     (photoTrip.photos ?? [])
       .filter(hasMapCoordinates)
@@ -4904,17 +4916,11 @@ function AppContent() {
   }
 
   if (authStatus !== 'signed-in') {
-    // 표지 사진 전체 화면(5장 중 날짜로 고정) + 가운데 사진 유리 카드 (구성안 §5). 로그인 동작·문구는 그대로
-    const authCoverOption = (new Date().getDate() % 5) + 1;
+    // 표지 사진 전체 화면(5장 중 날짜로 고정, 루트 배경 GlassBackgroundProvider) + 덮개 + 가운데 사진 유리 카드. 로그인 동작·문구는 그대로
     return (
       <ThemeOverride theme={theme}>
-      <PhotoBlurFrame
-        style={styles.authPhotoRoot}
-        photo={<>
-          <TripFallbackCover option={authCoverOption} style={styles.photoFill} />
-          <View style={styles.authPhotoScrim} />
-        </>}
-      >
+      <View style={styles.authPhotoRoot}>
+      <View style={styles.authPhotoScrim} pointerEvents="none" />
       <SafeAreaView style={styles.safeArea}>
         {authDiagnostic ? (
           <View style={styles.authGateDiagnostic}>
@@ -4946,7 +4952,7 @@ function AppContent() {
           {legacyMigration === null ? <ActivityIndicator color={theme.primary} /> : renderAuthPanel()}
         </ScrollView>
       </SafeAreaView>
-      </PhotoBlurFrame>
+      </View>
       </ThemeOverride>
     );
   }
@@ -5063,9 +5069,9 @@ function AppContent() {
       style={trip.settledAt ? styles.secondaryButton : styles.settlementStatusAction}
       accessibilityLabel={trip.settledAt ? '정산 다시 열기' : '정산 완료 처리'}
     >
-      <Text style={trip.settledAt ? styles.secondaryButtonText : styles.settlementStatusActionText}>
+      <GlassText style={trip.settledAt ? styles.secondaryButtonText : styles.settlementStatusActionText}>
         {trip.settledAt ? '정산 다시 열기' : '정산 완료 처리'}
-      </Text>
+      </GlassText>
     </GlassButton> : null;
   const expenseBarAction = (screen === 'add-expense' || screen === 'edit-expense') && group && trip ? <>
     <PrimaryButton title={screen === 'edit-expense' ? '수정 완료' : editingExpenseDraftId ? '초안 저장 및 제출' : isSharedExpenseGroup ? '초안 저장' : '지출 저장'}
@@ -5083,10 +5089,9 @@ function AppContent() {
 
   return (
     <SafeAreaView style={styles.safeArea}>
-      <ContentBlurTargetContext.Provider value={contentBlurTarget}>
       <View style={styles.screenBody}>
-      {/* 콘텐츠 흐림 대상: 떠 있는 헤더·+ 원은 이 대상의 바깥 형제로 둔다(BlurView가 자기 대상 안에 들어가면 안 됨) */}
-      <BlurTargetView ref={contentBlurTarget} style={StyleSheet.absoluteFill}>
+      {/* Android 흐림 대상은 루트 배경 사진(GlassBackgroundProvider). 콘텐츠·떠 있는 유리 모두 그 배경을 흐린다 */}
+      <View style={StyleSheet.absoluteFill}>
       <ScrollView
         ref={attachContentScroll}
         style={styles.screenScroll}
@@ -6163,16 +6168,16 @@ function AppContent() {
           </>
         )}
       </ScrollView>
-      </BlurTargetView>
+      </View>
       {headerBarVisible ? (
-        // 머리줄 = chrome 1장. 사진 화면은 스크롤 후 180ms에 나타남(움직임 줄이기 → 즉시, reanimated 기본 ReduceMotion.System)
+        // 머리줄 = 유리 판 1장. 사진 화면은 스크롤 후 180ms에 나타남(움직임 줄이기 → 즉시, reanimated 기본 ReduceMotion.System)
         <Animated.View
           key={heroKey || 'header'}
           entering={heroHeight ? FadeIn.duration(180) : undefined}
           exiting={heroHeight ? FadeOut.duration(180) : undefined}
           style={styles.headerBar}
         >
-          <GlassSurface kind="chrome" radius={0} style={[styles.headerBarSurface, isPrimaryTab && styles.headerBarSurfacePrimary]}>
+          <GlassSurface kind="panel" radius={0} style={[styles.headerBarSurface, isPrimaryTab && styles.headerBarSurfacePrimary]}>
             {isPrimaryTab ? (
               <>
                 <BrandLogo editorial />
@@ -6196,7 +6201,7 @@ function AppContent() {
       ) : null}
       {bottomBarAction ? (
         <GlassSurface
-          kind="chrome"
+          kind="panel"
           radius={GLASS_SHEET_RADIUS}
           style={styles.bottomActionBar}
           onLayout={(event) => {
@@ -6209,7 +6214,7 @@ function AppContent() {
       ) : null}
       {shouldShowBottomNavigation ? (
         <GlassSurface
-          kind="chrome"
+          kind="panel"
           radius={BOTTOM_NAV_HEIGHT / 2}
           style={[styles.bottomNavigation, { right: navRight }]}
           accessibilityRole="tablist"
@@ -6252,32 +6257,19 @@ function AppContent() {
         </GlassSurface>
       ) : null}
       {showAddExpenseButton ? (
-        <Pressable
+        // + 버튼 = 사진 위에 떠 있는 색 유리 원 (v4c §9·§10, 흐림 30)
+        <GlassButton
+          tone="primary"
+          shape="circle"
+          floating
           onPress={() => startAddExpense()}
           disabled={expenseDraftBusy}
           style={[styles.addExpenseFab, { width: addExpenseSize, height: addExpenseSize, bottom: addExpenseBottom }]}
-          accessibilityRole="button"
           accessibilityLabel="지출 추가"
           accessibilityState={{ disabled: expenseDraftBusy }}
         >
-          {({ pressed }) => (
-            // + 버튼은 유리가 아니라 primary 단색 원 + 안쪽 1px 흰 25% + 그림자 (v3 구성안 §4)
-            <View
-              pointerEvents="none"
-              style={[
-                StyleSheet.absoluteFill,
-                { borderRadius: addExpenseSize / 2 },
-                styles.addExpenseFabFill,
-                pressed && styles.addExpenseFabPressed,
-                expenseDraftBusy && styles.disabledButton,
-              ]}
-            >
-              <View style={styles.addExpenseFabCenter}>
-                <Text style={styles.addExpenseFabText} accessible={false}>+</Text>
-              </View>
-            </View>
-          )}
-        </Pressable>
+          <GlassText style={styles.addExpenseFabText} accessible={false}>+</GlassText>
+        </GlassButton>
       ) : null}
       {toastMessage ? (
         <Toast
@@ -6288,7 +6280,6 @@ function AppContent() {
         />
       ) : null}
       </View>
-      </ContentBlurTargetContext.Provider>
     </SafeAreaView>
   );
 }
@@ -6509,7 +6500,7 @@ function Field({
 // 진행 중(문구가 '…'로 끝남)이면 바탕은 그대로 두고 버튼 안에 스피너를 보인다. 폭은 유지.
 function PrimaryButton({ title, onPress, compact = false, accountCompact = false, disabled = false }: { title: string; onPress: () => void; compact?: boolean; accountCompact?: boolean; disabled?: boolean }) {
   const styles = useAppStyles();
-  const { theme } = useTheme();
+  const labelColor = useGlassButtonTextColor('primary');
   const busy = title.endsWith('…');
   const showDisabled = disabled && !busy;
   return (
@@ -6522,8 +6513,8 @@ function PrimaryButton({ title, onPress, compact = false, accountCompact = false
       accessibilityState={{ disabled, busy }}
     >
       <View style={styles.buttonContent}>
-        {busy ? <ActivityIndicator size="small" color={theme.onPrimary} /> : null}
-        <Text style={[styles.primaryButtonText, showDisabled && styles.disabledButtonText]}>{title}</Text>
+        {busy ? <ActivityIndicator size="small" color={labelColor} /> : null}
+        <GlassText style={[styles.primaryButtonText, showDisabled && styles.disabledButtonText]}>{title}</GlassText>
       </View>
     </GlassButton>
   );
@@ -6546,6 +6537,7 @@ function SecondaryButton({
   danger?: boolean;
 }) {
   const styles = useAppStyles();
+  const { theme } = useTheme();
   return (
     <GlassButton
       tone="secondary"
@@ -6555,7 +6547,12 @@ function SecondaryButton({
     >
       <View style={styles.buttonContent}>
         {danger && !disabled ? <View style={styles.dangerIcon} accessible={false}><Text style={styles.dangerIconText}>!</Text></View> : null}
-        <Text style={[styles.secondaryButtonText, danger && styles.dangerButtonText, disabled && styles.disabledButtonText]}>{title}</Text>
+        <GlassText
+          style={[styles.secondaryButtonText, danger && styles.dangerButtonText, disabled && styles.disabledButtonText]}
+          color={disabled ? theme.disabledText : danger ? theme.dangerText : undefined}
+        >
+          {title}
+        </GlassText>
       </View>
     </GlassButton>
   );
@@ -6850,17 +6847,15 @@ const themeBackgrounds: Record<ThemeId, number> = {
   C: require('./assets/theme/bg-C.jpg'),
 };
 
-// 루트에 테마 배경 1장 + 상태바 1개만 둔다. 화면 바탕(safeArea)은 투명이라 배경이 비친다.
-// 배경 = 단색 bg + 빛 번짐 JPG(assets/theme/bg-*.jpg, 고정). 흐림 대상은 화면 콘텐츠(chrome용)와 표지 사진(photo용)만.
+// 루트에 배경 사진 1장(GlassBackgroundProvider: 표지 사진 + veil, 화면이 고른 사진으로 교차 페이드, Android 흐림 대상) + 상태바 1개.
+// 화면 바탕(safeArea)은 투명이라 배경이 비친다. 유리 효과 줄이기 → v3 단색 바탕(assets/theme/bg-*.jpg). 상태바: C·B dark, A light.
 function ThemedRoot() {
-  const styles = useAppStyles();
   const { theme } = useTheme();
   return (
-    <View style={styles.themeRoot}>
-      <Image source={themeBackgrounds[theme.id]} resizeMode="cover" style={styles.themeRootImage} fadeDuration={0} accessible={false} />
+    <GlassBackgroundProvider>
       <StatusBar style={theme.statusBar} />
       <AppContent />
-    </View>
+    </GlassBackgroundProvider>
   );
 }
 
@@ -6875,8 +6870,6 @@ export default function App() {
 }
 
 const createAppStyles = (t: Theme) => StyleSheet.create({
-  themeRoot: { flex: 1, backgroundColor: t.bg },
-  themeRootImage: { ...StyleSheet.absoluteFill, width: undefined, height: undefined },
   themeOptions: { flexDirection: 'row', gap: 10, marginTop: 12 },
   themeOption: { flex: 1, minHeight: 150, borderRadius: 16, borderWidth: 2.5, borderColor: 'transparent', padding: 4, paddingBottom: 8 },
   themeOptionSelected: { borderColor: t.primary },
@@ -6918,7 +6911,7 @@ const createAppStyles = (t: Theme) => StyleSheet.create({
   authLogoImage: { width: 48, height: 48 },
   authWordmark: { color: t.ink, fontFamily: Platform.select({ ios: 'AvenirNext-DemiBold', android: 'sans-serif-condensed', default: 'sans-serif' }), fontSize: 32, lineHeight: 40, fontWeight: '800', letterSpacing: -1 },
   authCard: { padding: 18, paddingBottom: 0, marginBottom: 6 },
-  authPhotoRoot: { flex: 1, backgroundColor: t.bg },
+  authPhotoRoot: { flex: 1 },
   authPhotoScrim: { ...StyleSheet.absoluteFill, backgroundColor: t.photoScrimBottom },
   photoFill: { ...StyleSheet.absoluteFill, width: undefined, height: undefined },
   headerAccountButton: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
@@ -7318,9 +7311,6 @@ const createAppStyles = (t: Theme) => StyleSheet.create({
   expenseLockedNote: { color: t.ink, fontSize: 13, textAlign: 'center', marginBottom: 8 },
   dangerZone: { marginTop: 24 },
   addExpenseFab: { position: 'absolute', right: BOTTOM_NAV_SIDE },
-  addExpenseFabFill: { backgroundColor: t.primary, borderWidth: 1, borderColor: t.fabEdge, boxShadow: `0px 8px 24px ${t.chromeShadow}` },
-  addExpenseFabPressed: { backgroundColor: t.primaryPressed },
-  addExpenseFabCenter: { ...StyleSheet.absoluteFill, alignItems: 'center', justifyContent: 'center' },
   addExpenseFabText: { color: t.onPrimary, fontSize: 30, lineHeight: 34, fontWeight: '500' },
   editTripButton: { minWidth: 52, minHeight: 48, marginTop: 2, paddingHorizontal: 12, borderRadius: 24, backgroundColor: t.secondaryBg, alignItems: 'center', justifyContent: 'center' },
   editTripButtonText: { color: t.link, fontSize: 12, fontWeight: '700' },

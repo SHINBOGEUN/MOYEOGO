@@ -156,7 +156,7 @@ export function RegionPicker({
         <ModalGlassScope>
         <View style={styles.backdrop}>
           <Pressable style={StyleSheet.absoluteFill} onPress={close} accessibilityLabel="닫기" />
-          <GlassSurface kind="chrome" radius={GLASS_SHEET_RADIUS} style={styles.sheet}>
+          <GlassSurface kind="strong" radius={GLASS_SHEET_RADIUS} style={styles.sheet}>
             <View style={styles.sheetHeader}>
               <View>
                 <Text style={styles.sheetTitle}>여행 지역 선택</Text>
@@ -221,7 +221,7 @@ const useRegionPickerStyles = makeStyleHook((t: Theme) => StyleSheet.create({
   chevron: { color: t.link, fontSize: 24, marginLeft: 10 },
   textInput: { minHeight: 52, borderRadius: 5, borderWidth: 1, borderColor: t.fieldEdge, backgroundColor: t.fieldBg, paddingHorizontal: 15, color: t.ink, fontSize: 14 },
   detailField: { marginTop: 13 },
-  // 떠 있는 시트: 좌우 8 · 아래 8, 모서리 24 (GLASS_SHEET_RADIUS, chrome)
+  // 떠 있는 시트: 좌우 8 · 아래 8, 모서리 24 (GLASS_SHEET_RADIUS, strong)
   backdrop: { flex: 1, justifyContent: 'flex-end', backgroundColor: t.scrim, paddingHorizontal: 8, paddingBottom: 8 },
   sheet: { maxHeight: '86%', paddingHorizontal: 20, paddingTop: 21, paddingBottom: 24 },
   sheetHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 15 },

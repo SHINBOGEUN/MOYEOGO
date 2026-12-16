@@ -1,16 +1,30 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { BlurView } from 'expo-blur';
+import { LinearGradient } from 'expo-linear-gradient';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { AccessibilityInfo, Animated, Pressable, StyleSheet, View, type AccessibilityState, type StyleProp, type ViewStyle } from 'react-native';
-import { makeStyleHook } from '../theme/ThemeContext';
+import { withAlpha } from '../theme/color';
+import { makeStyleHook, useTheme } from '../theme/ThemeContext';
 import type { Theme } from '../theme/themes';
+import { useGlassBlurAvailable } from './GlassSurface';
+import { GlassButtonLabelContext, type GlassButtonLabel } from './GlassText';
 
-// 단색 알약 버튼·토글 (글래스 v3 구성안 §4, 작업지시 261216_15). 유리·광택 없음 → 유리 효과 줄이기와 무관하게 같은 모양.
-// 주 = primary 단색(높이 52, 글자 17/700), 보조 = surfaceAlt(48, 글자 ink 700), 정산 완료 = success 단색.
-// 눌림 = pressed 색 + 0.97배 100ms (움직임 줄이기면 크기 변화 없음).
+// 유리 버튼 (글래스 v4c 구성안 §9 만드는 법 + §10 투명도). 아래에서 위로:
+//  1 그림자: 주 = 색 그림자 0 10 26 + 접촉 그림자 0 2 4, 보조 = 0 8 20 — 모두 바깥 0.5px 흰 머리카락 선
+//  2 흐림 30 (떠 있는 버튼만, floating) — 판 위 버튼은 판이 이미 흐리므로 흐림 없음(흐림 개수 ≤12)
+//  3 몸통 채움: 주 primaryGlass(전체 26%) / 정산 successGlass / 보조 secondaryGlass. 원 버튼은 가운데 원 1개를 더 겹쳐 원형 그라데이션 근사
+//  4 아래 38% 안쪽 빛  5 위 초승달 반사광(좌우 9% 안쪽, 높이 6~36%)  6 1.5px 테두리(위 밝게·가운데 옅게·아래 중간)
+// 눌림 = 1.04배 스프링 + 주 버튼 바깥 빛 번짐, 보조는 10% 밝게. 글자 밑은 밝히지 않는다. 움직임 줄이기면 크기 변화 없음.
+// 글자는 GlassText로 넣으면 800 굵기·4% 크게·후광이 붙는다(GlassButtonLabelContext).
+// 유리 효과 줄이기 → v3 단색 버튼(주 primary, 정산 success, 보조 surfaceAlt), 눌림 0.97배.
 
 export type GlassButtonTone = 'primary' | 'success' | 'secondary';
+export type GlassButtonShape = 'pill' | 'circle';
 
-const PRESS_SCALE = 0.97;
+const PRESS_SCALE_GLASS = 1.04;
+const PRESS_SCALE_SOLID = 0.97;
 const PRESS_MS = 100;
+const BUTTON_BLUR_INTENSITY = 30;
+const GLOW_START = 0.62;
 
 /** 시스템 "움직임 줄이기" */
 export function useReduceMotion() {
@@ -27,6 +41,15 @@ export function useReduceMotion() {
   return reduce;
 }
 
+/** 이 버튼 안 글자·스피너 색 (유리면 onPrimaryGlass/onSecondaryGlass, 줄이기면 v3 글자색) */
+export function useGlassButtonTextColor(tone: GlassButtonTone): string {
+  const { theme } = useTheme();
+  const { reduced } = useGlassBlurAvailable();
+  if (tone === 'secondary') return reduced ? theme.secondaryText : theme.onSecondaryGlass;
+  if (reduced) return tone === 'success' ? theme.onSuccess : theme.onPrimary;
+  return theme.onPrimaryGlass;
+}
+
 const AnimatedPressable = Animated.createAnimatedComponent(Pressable);
 
 type GlassButtonProps = {
@@ -35,22 +58,44 @@ type GlassButtonProps = {
   disabled?: boolean;
   /** 비활성 바탕(disabledBg)을 보일지. 진행 중(busy)처럼 눌림만 막고 바탕은 유지할 때 false */
   showDisabled?: boolean;
+  /** 원 버튼(+ 60·뒤로 등). 크기는 style의 width·height */
+  shape?: GlassButtonShape;
+  /** 사진 위에 떠 있는 버튼이면 흐림 30을 쓴다. 판 위 버튼은 false(기본) */
+  floating?: boolean;
   style?: StyleProp<ViewStyle>;
   accessibilityLabel?: string;
   accessibilityState?: AccessibilityState;
   children: ReactNode;
 };
 
-export function GlassButton({ tone, onPress, disabled = false, showDisabled = disabled, style, accessibilityLabel, accessibilityState, children }: GlassButtonProps) {
+export function GlassButton({
+  tone,
+  onPress,
+  disabled = false,
+  showDisabled = disabled,
+  shape = 'pill',
+  floating = false,
+  style,
+  accessibilityLabel,
+  accessibilityState,
+  children,
+}: GlassButtonProps) {
   const styles = useGlassButtonStyles();
+  const { theme } = useTheme();
+  const { reduced, blur, target } = useGlassBlurAvailable();
   const reduceMotion = useReduceMotion();
   const [pressed, setPressed] = useState(false);
   const scale = useRef(new Animated.Value(1)).current;
-  const animateTo = (value: number) => {
-    Animated.timing(scale, { toValue: value, duration: PRESS_MS, useNativeDriver: true }).start();
+  const glass = !reduced && !showDisabled;
+  const textColor = useGlassButtonTextColor(tone);
+  const label = useMemo<GlassButtonLabel>(() => ({ glass, color: glass ? textColor : undefined }), [glass, textColor]);
+
+  const pressTo = (value: number) => {
+    if (glass) Animated.spring(scale, { toValue: value, speed: 40, bounciness: 8, useNativeDriver: true }).start();
+    else Animated.timing(scale, { toValue: value, duration: PRESS_MS, useNativeDriver: true }).start();
   };
 
-  const toneStyle = showDisabled
+  const solidStyle = showDisabled
     ? styles.disabled
     : tone === 'primary' ? [styles.primary, pressed && styles.primaryPressed]
       : tone === 'success' ? [styles.success, pressed && styles.successPressed]
@@ -61,21 +106,74 @@ export function GlassButton({ tone, onPress, disabled = false, showDisabled = di
       onPress={onPress}
       onPressIn={() => {
         setPressed(true);
-        if (!reduceMotion) animateTo(PRESS_SCALE);
+        if (!reduceMotion) pressTo(glass ? PRESS_SCALE_GLASS : PRESS_SCALE_SOLID);
       }}
       onPressOut={() => {
         setPressed(false);
         if (reduceMotion) scale.setValue(1);
-        else animateTo(1);
+        else pressTo(1);
       }}
       disabled={disabled}
-      style={[styles.base, toneStyle, style, { transform: [{ scale }] }]}
+      style={[
+        styles.base,
+        glass ? { boxShadow: glassShadow(theme, tone, pressed) } : solidStyle,
+        style,
+        { transform: [{ scale }] },
+      ]}
       accessibilityRole="button"
       accessibilityLabel={accessibilityLabel}
       accessibilityState={accessibilityState ?? { disabled }}
     >
-      {children}
+      {glass ? (
+        <GlassButtonLayers tone={tone} shape={shape} pressed={pressed} blur={blur && floating} target={target} />
+      ) : null}
+      <GlassButtonLabelContext.Provider value={label}>{children}</GlassButtonLabelContext.Provider>
     </AnimatedPressable>
+  );
+}
+
+function glassShadow(theme: Theme, tone: GlassButtonTone, pressed: boolean): string {
+  const hair = `0px 0px 0px 0.5px ${theme.buttonHairline}`;
+  if (tone === 'secondary') return `0px 8px 20px ${theme.buttonShadow}, ${hair}`;
+  const color = tone === 'success' ? theme.successGlassShadow : theme.primaryGlassShadow;
+  return pressed
+    ? `0px 14px 32px ${color}, 0px 2px 4px ${theme.buttonContactShadow}, 0px 0px 18px ${theme.buttonPressGlow}, ${hair}`
+    : `0px 10px 26px ${color}, 0px 2px 4px ${theme.buttonContactShadow}, ${hair}`;
+}
+
+function GlassButtonLayers({ tone, shape, pressed, blur, target }: {
+  tone: GlassButtonTone;
+  shape: GlassButtonShape;
+  pressed: boolean;
+  blur: boolean;
+  target: ReturnType<typeof useGlassBlurAvailable>['target'];
+}) {
+  const styles = useGlassButtonStyles();
+  const { theme } = useTheme();
+  const fill = tone === 'primary' ? theme.primaryGlass : tone === 'success' ? theme.successGlass : theme.secondaryGlass;
+  const glow = tone === 'secondary' ? theme.secondaryGlow : theme.primaryGlow;
+  const circle = shape === 'circle';
+  return (
+    <View pointerEvents="none" style={styles.layers}>
+      {blur ? (
+        <BlurView
+          tint={theme.chromeTint}
+          intensity={BUTTON_BLUR_INTENSITY}
+          blurTarget={target ?? undefined}
+          blurMethod="dimezisBlurViewSdk31Plus"
+          style={StyleSheet.absoluteFill}
+        />
+      ) : null}
+      <View style={[StyleSheet.absoluteFill, { backgroundColor: fill }]} />
+      {/* 원 버튼: 가운데가 조금 더 진한 원형 그라데이션을 겹친 원으로 근사 */}
+      {circle ? <View style={[styles.circleCore, { backgroundColor: withAlpha(fill, 0.12) }]} /> : null}
+      <LinearGradient colors={[withAlpha(glow, 0), glow]} locations={[GLOW_START, 1]} style={StyleSheet.absoluteFill} />
+      {pressed && tone === 'secondary' ? <View style={[StyleSheet.absoluteFill, { backgroundColor: theme.buttonPressLift }]} /> : null}
+      <View style={[styles.specular, circle && styles.specularCircle]}>
+        <LinearGradient colors={[theme.buttonSpecular, withAlpha(theme.buttonSpecular, 0)]} style={StyleSheet.absoluteFill} />
+      </View>
+      <View style={styles.rim} />
+    </View>
   );
 }
 
@@ -97,6 +195,32 @@ const useGlassButtonStyles = makeStyleHook((t: Theme) => StyleSheet.create({
   successPressed: { backgroundColor: t.successPressed },
   secondary: { backgroundColor: t.secondaryBg },
   disabled: { backgroundColor: t.disabledBg },
+  layers: { ...StyleSheet.absoluteFill, borderRadius: 999, overflow: 'hidden' },
+  circleCore: { position: 'absolute', left: '18%', top: '18%', width: '64%', height: '64%', borderRadius: 999 },
+  // 위 초승달: 좌우 9% 안쪽, 높이 6% → 36%
+  specular: {
+    position: 'absolute',
+    left: '9%',
+    right: '9%',
+    top: '6%',
+    height: '30%',
+    borderTopLeftRadius: 999,
+    borderTopRightRadius: 999,
+    borderBottomLeftRadius: 999,
+    borderBottomRightRadius: 999,
+    overflow: 'hidden',
+  },
+  specularCircle: { left: '18%', right: '18%' },
+  // 1.5px 테두리: 위 밝게 · 옆(가운데) 옅게 · 아래 중간
+  rim: {
+    ...StyleSheet.absoluteFill,
+    borderRadius: 999,
+    borderWidth: 1.5,
+    borderTopColor: t.buttonRimTop,
+    borderLeftColor: t.buttonRimMid,
+    borderRightColor: t.buttonRimMid,
+    borderBottomColor: t.buttonRimBottom,
+  },
   track: { width: 52, height: 32, borderRadius: 16, backgroundColor: t.toggleOff, paddingHorizontal: 3, justifyContent: 'center' },
   trackOn: { backgroundColor: t.toggleOn },
   trackDisabled: { opacity: 0.5 },

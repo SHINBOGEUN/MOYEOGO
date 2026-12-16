@@ -1,5 +1,5 @@
 // 글래스 v3 테마 3종 토큰. 정본: docs/02_디자인/글래스_시안/gen_v3.py `T`·`COMMON` (구성안 docs/02_디자인/글래스_v3_구성안.md §3).
-// 원칙: 내용은 단색 판(surface), 유리는 떠 있는 것(chrome*)과 사진 위(photo*)에만.
+// v4c 유리 토큰(veil·glass…halo)은 docs/02_디자인/글래스_v4_구성안.md §10·§9·§4 / gen_v4c.py 정본. v3 값(surface 등)은 '유리 효과 줄이기' 대체로 쓴다.
 // 기존 역할 키(…Pale = gen_v3 …Tonal, secondaryBg = surfaceAlt 등)는 이름을 유지하고 v3 값을 넣었다.
 // React Native import 금지 — node 단위 테스트(scripts/theme.test.mjs)에서 직접 읽는다.
 
@@ -108,10 +108,78 @@ export type Theme = {
   photoPillText: string;
   /** 입력칸 글자. 없으면 ink. 사진 카드 테마(photoCardTheme)에서만 흰 입력칸용으로 따로 준다 */
   fieldText?: string;
-  /** + 버튼(primary 단색 원) 안쪽 1px 흰 25% */
-  fabEdge: string;
   chromeBlurIntensity: number;
   radiusSurface: number;
+  // ---- 글래스 v4c: 사진 배경 위 투명 유리 (구성안 docs/02_디자인/글래스_v4_구성안.md §10 > §9 > §4, gen_v4c.py) ----
+  /** 배경 표지 사진 위 전체 베일 */
+  veil: string;
+  /** 유리 판(panel) 채움 */
+  glass: string;
+  /** 시트·확인창(strong) 채움 */
+  glassStrong: string;
+  /** 흐림 불가(Android 11 이하·대상 없음) 때 panel 대체 = 같은 채움보다 진한 v3 surface 혼합 */
+  glassFlat: string;
+  /** 흐림 불가 때 strong 대체 */
+  glassStrongFlat: string;
+  /** 판 안 행(흐림 없음) */
+  rowGlass: string;
+  /** 입력칸(흐림 없음) */
+  fieldGlass: string;
+  /** 유리 1px 테두리: 왼쪽 위 rimA → 가운데 rimB → 오른쪽 아래 rimEnd(rimA 절반) */
+  rimA: string;
+  rimB: string;
+  rimEnd: string;
+  /** 위 0→42% 광택 */
+  sheen: string;
+  /** 유리 판 그림자 0 12 32 */
+  glassShadow: string;
+  /** 판·시트 흐림 세기 (CSS 30px 근사) */
+  glassBlurIntensity: number;
+  /** 유리 위 보조 글자 (muted·faint 대신) */
+  glassMuted: string;
+  amount: string;
+  accent: string;
+  /** 주 버튼 몸통 (전체 26%) */
+  primaryGlass: string;
+  primaryGlassShadow: string;
+  /** 주 버튼 아래 38% 안쪽 빛 */
+  primaryGlow: string;
+  successGlass: string;
+  successGlassShadow: string;
+  secondaryGlass: string;
+  secondaryGlow: string;
+  /** 유리 주·정산 버튼 글자 (A도 흰색) */
+  onPrimaryGlass: string;
+  /** 유리 보조 버튼 글자 */
+  onSecondaryGlass: string;
+  /** 버튼 위 초승달 반사광 시작색 */
+  buttonSpecular: string;
+  /** 버튼 1.5px 테두리 위·가운데·아래 */
+  buttonRimTop: string;
+  buttonRimMid: string;
+  buttonRimBottom: string;
+  /** 버튼 접촉 그림자 0 2 4 / 보조 버튼 그림자 0 8 20 */
+  buttonContactShadow: string;
+  buttonShadow: string;
+  /** 버튼 바깥 0.5px 머리카락 선 */
+  buttonHairline: string;
+  /** 주 버튼 눌림 바깥 빛 번짐 0 0 18 */
+  buttonPressGlow: string;
+  /** 보조 버튼 눌림 10% 밝게 */
+  buttonPressLift: string;
+  /** 탭 바 고른 캡슐 / 글자 */
+  glassTabSelected: string;
+  glassTabOn: string;
+  /** 유리 위 칩 (진행·완료·대기) 바탕 / 글자 */
+  glassChipProgress: string;
+  glassChipProgressText: string;
+  glassChipDone: string;
+  glassChipDoneText: string;
+  glassChipWait: string;
+  glassChipWaitText: string;
+  /** 글자 후광: 어두운 글자 뒤(haloLight) / 밝은 글자 뒤(haloDark). rgb(r,g,b) — 알파는 GlassText가 붙인다 */
+  haloLight: string;
+  haloDark: string;
 };
 
 const RADIUS: ThemeRadius = { card: 20, photo: 26, nav: 31, row: 20, field: 14, button: 999 };
@@ -125,7 +193,6 @@ const COMMON = {
   photoScrimBottom: 'rgba(0,0,0,0.50)',
   photoPill: 'rgba(255,255,255,0.92)',
   photoPillText: '#0F2A3A',
-  fabEdge: 'rgba(255,255,255,0.25)',
   chromeBlurIntensity: 80,
   radiusSurface: 20,
 } as const;
@@ -195,6 +262,50 @@ export const themes: Record<ThemeId, Theme> = {
     tabIcon: '#35525F',
     tabIconOn: '#0A5D65',
     navSelectedDot: '#E0603F',
+    veil: 'rgba(255,255,255,0.10)',
+    glass: 'rgba(255,255,255,0.20)',
+    glassStrong: 'rgba(255,255,255,0.34)',
+    glassFlat: 'rgba(255,255,255,0.72)',
+    glassStrongFlat: 'rgba(255,255,255,0.86)',
+    rowGlass: 'rgba(255,255,255,0.12)',
+    fieldGlass: 'rgba(255,255,255,0.30)',
+    rimA: 'rgba(255,255,255,0.90)',
+    rimB: 'rgba(255,255,255,0.18)',
+    rimEnd: 'rgba(255,255,255,0.45)',
+    sheen: 'rgba(255,255,255,0.30)',
+    glassShadow: 'rgba(10,40,60,0.18)',
+    glassBlurIntensity: 70,
+    glassMuted: '#264452',
+    amount: '#0F2A3A',
+    accent: '#06444A',
+    primaryGlass: 'rgba(6,74,81,0.26)',
+    primaryGlassShadow: 'rgba(10,95,103,0.42)',
+    primaryGlow: 'rgba(170,245,240,0.30)',
+    successGlass: 'rgba(36,115,79,0.26)',
+    successGlassShadow: 'rgba(36,115,79,0.40)',
+    secondaryGlass: 'rgba(255,255,255,0.12)',
+    secondaryGlow: 'rgba(255,255,255,0.24)',
+    onPrimaryGlass: '#FFFFFF',
+    onSecondaryGlass: '#0F2A3A',
+    buttonSpecular: 'rgba(255,255,255,0.60)',
+    buttonRimTop: 'rgba(255,255,255,0.98)',
+    buttonRimMid: 'rgba(255,255,255,0.16)',
+    buttonRimBottom: 'rgba(255,255,255,0.55)',
+    buttonContactShadow: 'rgba(0,0,0,0.18)',
+    buttonShadow: 'rgba(0,0,0,0.16)',
+    buttonHairline: 'rgba(255,255,255,0.50)',
+    buttonPressGlow: 'rgba(255,255,255,0.35)',
+    buttonPressLift: 'rgba(255,255,255,0.10)',
+    glassTabSelected: 'rgba(255,255,255,0.40)',
+    glassTabOn: '#0A5D65',
+    glassChipProgress: 'rgba(221,239,241,0.85)',
+    glassChipProgressText: '#0A5D65',
+    glassChipDone: 'rgba(220,238,227,0.85)',
+    glassChipDoneText: '#1B5E3E',
+    glassChipWait: 'rgba(248,230,214,0.90)',
+    glassChipWaitText: '#8A4612',
+    haloLight: 'rgb(255,255,255)',
+    haloDark: 'rgb(0,36,42)',
     ...COMMON,
   },
   A: {
@@ -261,6 +372,50 @@ export const themes: Record<ThemeId, Theme> = {
     tabIcon: '#CDD2E0',
     tabIconOn: '#F7D98A',
     navSelectedDot: '#FF6B81',
+    veil: 'rgba(10,12,22,0.30)',
+    glass: 'rgba(16,18,32,0.26)',
+    glassStrong: 'rgba(16,18,32,0.40)',
+    glassFlat: 'rgba(21,24,39,0.78)',
+    glassStrongFlat: 'rgba(21,24,39,0.90)',
+    rowGlass: 'rgba(255,255,255,0.05)',
+    fieldGlass: 'rgba(16,18,32,0.30)',
+    rimA: 'rgba(255,255,255,0.45)',
+    rimB: 'rgba(255,255,255,0.06)',
+    rimEnd: 'rgba(255,255,255,0.22)',
+    sheen: 'rgba(255,255,255,0.10)',
+    glassShadow: 'rgba(0,0,0,0.45)',
+    glassBlurIntensity: 70,
+    glassMuted: '#DADEE9',
+    amount: '#FFFFFF',
+    accent: '#FBE3A6',
+    primaryGlass: 'rgba(242,193,78,0.26)',
+    primaryGlassShadow: 'rgba(242,193,78,0.40)',
+    primaryGlow: 'rgba(255,232,170,0.28)',
+    successGlass: 'rgba(76,195,143,0.26)',
+    successGlassShadow: 'rgba(76,195,143,0.40)',
+    secondaryGlass: 'rgba(255,255,255,0.06)',
+    secondaryGlow: 'rgba(255,255,255,0.22)',
+    onPrimaryGlass: '#FFFFFF',
+    onSecondaryGlass: '#FFFFFF',
+    buttonSpecular: 'rgba(255,255,255,0.40)',
+    buttonRimTop: 'rgba(255,255,255,0.85)',
+    buttonRimMid: 'rgba(255,255,255,0.16)',
+    buttonRimBottom: 'rgba(255,255,255,0.35)',
+    buttonContactShadow: 'rgba(0,0,0,0.18)',
+    buttonShadow: 'rgba(0,0,0,0.16)',
+    buttonHairline: 'rgba(255,255,255,0.50)',
+    buttonPressGlow: 'rgba(255,255,255,0.35)',
+    buttonPressLift: 'rgba(255,255,255,0.10)',
+    glassTabSelected: 'rgba(255,255,255,0.16)',
+    glassTabOn: '#FBE3A6',
+    glassChipProgress: 'rgba(242,193,78,0.12)',
+    glassChipProgressText: '#FFF0C8',
+    glassChipDone: 'rgba(76,195,143,0.12)',
+    glassChipDoneText: '#DAFAEA',
+    glassChipWait: 'rgba(255,177,92,0.12)',
+    glassChipWaitText: '#FFEEDA',
+    haloLight: 'rgb(255,240,200)',
+    haloDark: 'rgb(6,8,18)',
     ...COMMON,
   },
   B: {
@@ -327,6 +482,51 @@ export const themes: Record<ThemeId, Theme> = {
     tabIcon: '#5B554B',
     tabIconOn: '#8F3526',
     navSelectedDot: '#B84731',
+    // v4c 유리 (B는 design 확인 대기: docs/02_디자인/글래스_v4_B값_요청.md)
+    veil: 'rgba(255,252,245,0.10)',
+    glass: 'rgba(255,252,245,0.20)',
+    glassStrong: 'rgba(255,252,245,0.34)',
+    glassFlat: 'rgba(255,253,248,0.72)',
+    glassStrongFlat: 'rgba(255,253,248,0.86)',
+    rowGlass: 'rgba(255,252,245,0.12)',
+    fieldGlass: 'rgba(255,252,245,0.30)',
+    rimA: 'rgba(255,255,255,0.90)',
+    rimB: 'rgba(255,255,255,0.18)',
+    rimEnd: 'rgba(255,255,255,0.45)',
+    sheen: 'rgba(255,255,255,0.30)',
+    glassShadow: 'rgba(110,80,40,0.18)',
+    glassBlurIntensity: 70,
+    glassMuted: '#4A453D',
+    amount: '#20221F',
+    accent: '#8F3526',
+    primaryGlass: 'rgba(143,53,38,0.26)',
+    primaryGlassShadow: 'rgba(184,71,49,0.40)',
+    primaryGlow: 'rgba(255,224,200,0.30)',
+    successGlass: 'rgba(36,115,79,0.26)',
+    successGlassShadow: 'rgba(36,115,79,0.40)',
+    secondaryGlass: 'rgba(255,252,245,0.12)',
+    secondaryGlow: 'rgba(255,255,255,0.24)',
+    onPrimaryGlass: '#FFFFFF',
+    onSecondaryGlass: '#20221F',
+    buttonSpecular: 'rgba(255,255,255,0.60)',
+    buttonRimTop: 'rgba(255,255,255,0.98)',
+    buttonRimMid: 'rgba(255,255,255,0.16)',
+    buttonRimBottom: 'rgba(255,255,255,0.55)',
+    buttonContactShadow: 'rgba(0,0,0,0.18)',
+    buttonShadow: 'rgba(0,0,0,0.16)',
+    buttonHairline: 'rgba(255,255,255,0.50)',
+    buttonPressGlow: 'rgba(255,255,255,0.35)',
+    buttonPressLift: 'rgba(255,255,255,0.10)',
+    glassTabSelected: 'rgba(255,252,245,0.40)',
+    glassTabOn: '#8F3526',
+    glassChipProgress: 'rgba(245,225,216,0.85)',
+    glassChipProgressText: '#8F3526',
+    glassChipDone: 'rgba(225,237,227,0.85)',
+    glassChipDoneText: '#1F5A3F',
+    glassChipWait: 'rgba(246,231,210,0.90)',
+    glassChipWaitText: '#7F4F1D',
+    haloLight: 'rgb(255,255,255)',
+    haloDark: 'rgb(40,24,16)',
     ...COMMON,
   },
 };

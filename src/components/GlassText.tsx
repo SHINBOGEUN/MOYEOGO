@@ -39,7 +39,9 @@ export function GlassText({ variant = 'full', color: colorProp, style, children,
   const flat: TextStyle = StyleSheet.flatten(style) ?? {};
 
   const inGlassButton = button?.glass === true && !reduced;
-  const color = colorProp ?? (inGlassButton ? button?.color : undefined) ?? (typeof flat.color === 'string' ? flat.color : theme.ink);
+  // 색을 아무도 정하지 않았으면 부모 글자색을 물려받게 둔다(중첩 글자). 후광 색은 ink 기준
+  const explicitColor = colorProp ?? (inGlassButton ? button?.color : undefined) ?? (typeof flat.color === 'string' ? flat.color : undefined);
+  const color = explicitColor ?? theme.ink;
   const textStyle: TextStyle = inGlassButton
     ? {
       ...flat,
@@ -48,7 +50,7 @@ export function GlassText({ variant = 'full', color: colorProp, style, children,
       ...(typeof flat.fontSize === 'number' ? { fontSize: flat.fontSize * BUTTON_TEXT_SCALE } : null),
       ...(typeof flat.lineHeight === 'number' ? { lineHeight: flat.lineHeight * BUTTON_TEXT_SCALE } : null),
     }
-    : { ...flat, color };
+    : explicitColor ? { ...flat, color } : flat;
 
   if (reduced || variant === 'none') return <Text {...textProps} style={textStyle}>{children}</Text>;
 

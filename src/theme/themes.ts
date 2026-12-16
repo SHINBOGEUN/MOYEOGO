@@ -563,6 +563,8 @@ function makePhotoCardTheme(base: Theme): Theme {
     primaryPressed: base.primaryPressed,
     onPrimary: base.onPrimary,
     fieldBg: base.photoPill,
+    // 로그인 입력칸은 흰 입력칸 그대로(진한 글자) — 유리 입력칸(field)도 같은 흰 바탕
+    fieldGlass: base.photoPill,
     fieldEdge: light.fieldEdge,
     fieldText: light.ink,
     placeholder: light.placeholder,

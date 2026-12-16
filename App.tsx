@@ -17,7 +17,7 @@ import {
   ScrollView,
   StyleSheet,
   StatusBar as NativeStatusBar,
-  Text,
+  Text as RNText,
   TextInput,
   View,
   useWindowDimensions,
@@ -26,6 +26,7 @@ import {
   type StyleProp,
   type TextInputInstance,
   type TextStyle,
+  type ViewStyle,
 } from 'react-native';
 import {
   calculateBalances,
@@ -46,11 +47,9 @@ import { MapMemoryPoc } from './src/components/MapMemoryPoc';
 import { getMapPhotoRegion, getTripMapRepresentatives, hasMapCoordinates } from './src/domain/photoLocation';
 import { TripFallbackCover } from './src/components/TripFallbackCover';
 import { Toast } from './src/components/Toast';
-import { GLASS_SHEET_RADIUS, GlassSurface, PhotoBlurFrame } from './src/components/GlassSurface';
+import { GLASS_SHEET_RADIUS, GlassSurface } from './src/components/GlassSurface';
 import { GlassBackgroundProvider, coverBackground, photoBackground, useGlassBackground } from './src/components/GlassBackground';
 import { GlassText } from './src/components/GlassText';
-import { LinearGradient } from 'expo-linear-gradient';
-import Animated, { FadeIn, FadeOut } from 'react-native-reanimated';
 import { GlassButton, GlassToggle, useGlassButtonTextColor } from './src/components/GlassButton';
 import { GlassPrefsProvider, useGlassPrefs } from './src/theme/GlassPrefs';
 import { getTripCoverPhoto, getTripFallbackCoverOption } from './src/domain/tripCoverPhoto';
@@ -142,15 +141,11 @@ const ADD_EXPENSE_WIDE_SIZE = 58;
 const ADD_EXPENSE_NARROW_SIZE = 58;
 const ADD_EXPENSE_WIDE_GAP = 10;
 // 내용 판 모서리 (v3 radiusSurface)
-const SURFACE_RADIUS = 20;
 // 떠 있는 헤더(2단계 화면): 위 8 · 원 44. 콘텐츠 위 여백 = 8 + 44 + 16 (구성안 108은 상태바 포함 시안 기준, 여기 몸통은 상태바 아래에서 시작)
 const FLOATING_HEADER_SIZE = 44;
 // 머리줄 (v3 구성안 §4): 사진 없는 화면은 처음부터 chrome 머리줄, 사진 있는 화면은 스크롤 > 사진 높이 − 96이면 나타남
 const HEADER_BAR_HEIGHT = 56;
 const HEADER_BAR_CONTENT_TOP = HEADER_BAR_HEIGHT + 14;
-const HERO_HEADER_SWITCH = 96;
-const HOME_HERO_HEIGHT = 330;
-const TRIP_HERO_HEIGHT = 300;
 
 const authRedirectUrl = () => ExpoLinking.createURL('auth/callback');
 
@@ -404,8 +399,6 @@ function AppContent() {
   const [authStatus, setAuthStatus] = useState<'checking' | 'unconfigured' | 'signed-out' | 'signed-in'>('checking');
   // 로그인·가입·비밀번호 찾기(로그아웃 상태)는 표지 사진 위 사진 유리 카드로 그린다 → 흰 글자·흰 입력칸 테마 (구성안 §5)
   const onAuthPhoto = authStatus === 'signed-out' || authStatus === 'unconfigured';
-  // 표지 사진을 지나 스크롤했는지 (화면·여행 열쇠로 기억 → 다른 화면에서는 자동으로 false)
-  const [pastHeroKey, setPastHeroKey] = useState('');
   // 아래 버튼 줄(정산·지출 저장) 높이 → 내용 끝 여백
   const [bottomBarHeight, setBottomBarHeight] = useState(0);
   const theme = onAuthPhoto ? photoCardThemes[themeId] : appTheme;
@@ -2575,8 +2568,8 @@ function AppContent() {
   };
 
   const unreadNotificationCount = friendNotifications.filter((notification) => !notification.read_at).length + groupNotifications.filter((notification) => !notification.readAt).length;
-  const renderBellButton = (atIntro = false, onPhoto = false) => <Pressable onPress={openNotifications} style={[styles.headerBellButton, atIntro && styles.introBellButton]} accessibilityRole="button" accessibilityLabel={`알림${unreadNotificationCount ? `, 읽지 않은 알림 ${unreadNotificationCount}개` : ''}`} accessibilityState={{ selected: screen === 'notifications' }}>
-    <View style={styles.bellIcon}><View style={[styles.bellBody, onPhoto && styles.bellBodyOnPhoto]} /><View style={[styles.bellClapper, onPhoto && styles.bellClapperOnPhoto]} /></View>
+  const renderBellButton = (atIntro = false) => <Pressable onPress={openNotifications} style={[styles.headerBellButton, atIntro && styles.introBellButton]} accessibilityRole="button" accessibilityLabel={`알림${unreadNotificationCount ? `, 읽지 않은 알림 ${unreadNotificationCount}개` : ''}`} accessibilityState={{ selected: screen === 'notifications' }}>
+    <View style={styles.bellIcon}><View style={styles.bellBody} /><View style={styles.bellClapper} /></View>
     {unreadNotificationCount ? <View style={styles.headerBellBadge}><Text style={styles.headerBellBadgeText}>{Math.min(99, unreadNotificationCount)}</Text></View> : null}
   </Pressable>;
 
@@ -2655,7 +2648,7 @@ function AppContent() {
       <View style={styles.authGateHeader}><BrandLogo editorial />{renderBellButton(true)}</View>
       <View style={styles.friendIntroContent}>
         <Text style={styles.eyebrow}>TOGETHER</Text>
-        <Text style={styles.screenTitle}>친구와 함께 시작해요</Text>
+        <GlassText style={styles.screenTitle}>친구와 함께 시작해요</GlassText>
         <Text style={styles.screenDescription}>친구를 연결해 두면 모임을 만들 때 목록에서 여러 명을 쉽게 고를 수 있어요.</Text>
         <PrimaryButton title="친구 ID로 찾기" onPress={() => { void finishFriendIntro('find'); }} />
         <SecondaryButton title="내 ID 공유" onPress={() => { void finishFriendIntro('share'); }} />
@@ -2671,7 +2664,7 @@ function AppContent() {
     <SafeAreaView style={styles.safeArea}>
       <View style={styles.authGateHeader}><BrandLogo editorial />{renderBellButton(true)}</View>
       <ScrollView contentContainerStyle={styles.authGateContent} keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets>
-        <Text style={styles.screenTitle}>어떤 이름으로 불러드릴까요?</Text>
+        <GlassText style={styles.screenTitle}>어떤 이름으로 불러드릴까요?</GlassText>
         <Text style={styles.screenDescription}>모임과 친구 목록에 표시할 닉네임을 정해 주세요. 닉네임은 다른 계정과 겹칠 수 없어요.</Text>
         <Field label="사용할 닉네임" value={nicknameDraft} onChangeText={updateNicknameDraft} placeholder="예: 여행하는모여" autoCapitalize="none" />
         {nicknameMessage ? <Text style={nicknameCheckState === 'available' ? styles.formSuccess : nicknameCheckState === 'checking' ? [styles.nicknameCheckPending, styles.onBareInk] : styles.nicknameCheckError}>{nicknameMessage}</Text> : null}
@@ -2753,7 +2746,7 @@ function AppContent() {
     }
     if (!originals.length) return <Text style={styles.screenDescription}>이전할 기존 기록이 없습니다.</Text>;
     if (job?.complete) return <>
-      <Text style={styles.screenTitle}>이전을 완료했습니다</Text>
+      <GlassText style={styles.screenTitle}>이전을 완료했습니다</GlassText>
       <Text style={styles.screenDescription}>서버에서 기록을 확인했습니다. 기존 기록과 사진 원본은 이 휴대폰에 보관됩니다.</Text>
       <PrimaryButton title="내 모임 열기" onPress={() => setScreen('groups')} />
     </>;
@@ -2764,7 +2757,7 @@ function AppContent() {
     };
     const progress = job ? Object.values(job.photoProgress) : [];
     return <>
-      <Text style={styles.screenTitle}>이 휴대폰 기록 이전</Text>
+      <GlassText style={styles.screenTitle}>이 휴대폰 기록 이전</GlassText>
       <Text style={styles.screenDescription}>받을 계정은 {authUser?.email ?? ownerNickname}입니다. 옮긴 모임의 소유자는 이 계정이며, 기존 멤버는 초대를 수락한 뒤 계정이 연결됩니다.</Text>
       {renderLegacyPreview()}
       {job ? <GlassCard style={styles.accountCard}>
@@ -2781,7 +2774,7 @@ function AppContent() {
       </GlassCard> : <>
         {originals.map((item) => {
           const choice = migrationChoices.get(item.id);
-          return <GlassCard key={item.id} style={styles.accountCard}>
+          return <GlassCard row key={item.id} style={styles.accountCard}>
             <Text style={styles.cardTitle}>{item.name}</Text>
             <Text style={styles.fieldLabel}>소유자로 연결할 본인 항목</Text>
             {item.members.map((member, index) => {
@@ -2895,7 +2888,7 @@ function AppContent() {
 
   const renderNotificationsPanel = () => (
     <>
-      <Text style={styles.screenTitle}>알림</Text>
+      <GlassText style={styles.screenTitle}>알림</GlassText>
       <SectionTitle title="모임 알림" trailing={groupNotifications.length ? `${groupNotifications.length}개` : undefined} onRefresh={() => { void refreshGroupNotifications(); }} />
       {groupNotificationState === 'loading' ? <ActivityIndicator color={theme.primary} style={{ marginVertical: 12 }} /> : null}
       {groupNotificationState === 'error' ? <GlassCard style={styles.accountCard}><Text style={styles.accountRowDescription}>모임 알림을 불러오지 못했어요.</Text><SecondaryButton title="다시 시도" compact onPress={() => { void refreshGroupNotifications(); }} /></GlassCard> : null}
@@ -2984,7 +2977,7 @@ function AppContent() {
     const incoming = requests.filter((request) => request.direction === 'incoming');
     const outgoing = requests.filter((request) => request.direction === 'outgoing');
     return <>
-      <Text style={styles.screenTitle}>친구 관리</Text>
+      <GlassText style={styles.screenTitle}>친구 관리</GlassText>
       <Text style={styles.screenDescription}>친구 ID로 연결하고, 받은 요청과 보낸 요청을 확인하세요.</Text>
       <Pressable style={styles.friendAddAction} onPress={() => {
         setFriendSearchVisible((visible) => !visible);
@@ -3054,9 +3047,9 @@ function AppContent() {
       return (
         <>
           {header}
-          <Text style={styles.screenTitle} accessibilityRole="header">비밀번호 찾기</Text>
+          <GlassText style={styles.screenTitle} accessibilityRole="header">비밀번호 찾기</GlassText>
           <Text style={styles.screenDescription}>가입한 이메일을 적어 주세요. 새 비밀번호를 정할 수 있는 6자리 인증번호를 보내 드려요.</Text>
-          <GlassSurface kind="photo" radius={theme.radius.card} style={styles.authCard}>
+          <GlassSurface kind="panel" style={styles.authCard}>
             <Field
               label="이메일"
               value={resetEmail}
@@ -3097,10 +3090,10 @@ function AppContent() {
       return (
         <>
           {header}
-          <Text style={styles.screenTitle} accessibilityRole="header">인증번호 입력</Text>
+          <GlassText style={styles.screenTitle} accessibilityRole="header">인증번호 입력</GlassText>
           <Text style={styles.screenDescription}>입력한 주소로 가입된 계정이 있으면 6자리 인증번호를 보냈어요. 메일함과 스팸함을 확인해 주세요.</Text>
           {resetNotice ? <Text style={styles.resetNotice} accessibilityLiveRegion="polite">{resetNotice}</Text> : null}
-          <GlassSurface kind="photo" radius={theme.radius.card} style={styles.authCard}>
+          <GlassSurface kind="panel" style={styles.authCard}>
             <View style={styles.resetMetaRow}>
               <View style={[styles.neutralChip, styles.resetEmailChip]}>
                 <Text style={styles.neutralChipText} numberOfLines={1} ellipsizeMode="tail">{resetRequestedEmail}</Text>
@@ -3170,9 +3163,9 @@ function AppContent() {
     return (
       <>
         {header}
-        <Text style={styles.screenTitle} accessibilityRole="header">새 비밀번호</Text>
+        <GlassText style={styles.screenTitle} accessibilityRole="header">새 비밀번호</GlassText>
         <Text style={styles.screenDescription}>앞으로 로그인할 때 쓸 비밀번호를 정해 주세요.</Text>
-        <GlassSurface kind="photo" radius={theme.radius.card} style={styles.authCard}>
+        <GlassSurface kind="panel" style={styles.authCard}>
           <Field
             label="새 비밀번호"
             value={resetNewPassword}
@@ -3251,7 +3244,7 @@ function AppContent() {
     <>
       {authUser ? (
         <>
-          <Text style={styles.screenTitle}>내 계정</Text>
+          <GlassText style={styles.screenTitle}>내 계정</GlassText>
           <Text style={styles.screenDescription}>이 계정의 모임과 여행은 이 기기에 따로 저장됩니다.</Text>
         </>
       ) : passwordResetStep ? null : (
@@ -3273,12 +3266,12 @@ function AppContent() {
       ) : passwordResetStep ? renderPasswordReset(passwordResetStep) : (
         authVerificationPending ? (
           <>
-            <Text style={styles.screenTitle}>이메일 인증</Text>
+            <GlassText style={styles.screenTitle}>이메일 인증</GlassText>
             <Text style={styles.screenDescription}>
               {authVerificationEmail}로 보낸 6자리 인증번호를 입력해 주세요.{ '\n' }
               남은 시간 {formatAuthCountdown(authOtpSecondsRemaining)}
             </Text>
-            <GlassSurface kind="photo" radius={theme.radius.card} style={styles.authCard}>
+            <GlassSurface kind="panel" style={styles.authCard}>
             <Field
               label="인증번호"
               value={authOtp}
@@ -3315,7 +3308,7 @@ function AppContent() {
           </>
         ) : (
           <>
-            <GlassSurface kind="photo" radius={theme.radius.card} style={styles.authCard}>
+            <GlassSurface kind="panel" style={styles.authCard}>
             {authMode === 'sign-up' ? (
               <Field
                 label="이름 (선택)"
@@ -4942,7 +4935,7 @@ function AppContent() {
         >
           {passwordResetStep ? null : (
             <View style={styles.authHero} accessible accessibilityRole="header" accessibilityLabel="모여Go">
-              <GlassSurface kind="solid" radius={24} style={styles.authLogoTile}>
+              <GlassSurface kind="panel" radius={24} style={styles.authLogoTile}>
                 <BrandMark style={styles.authLogoImage} />
               </GlassSurface>
               <Text style={styles.authWordmark}><Text>모여</Text><Text style={styles.wordmarkAccent}>Go</Text></Text>
@@ -5014,7 +5007,7 @@ function AppContent() {
     return (
       <SafeAreaView style={styles.safeArea}>
         <ScrollView contentContainerStyle={styles.authGateContent}>
-          <Text style={styles.pageTitle}>모임 초대</Text>
+          <GlassText style={styles.pageTitle}>모임 초대</GlassText>
           {failure ? <Text style={styles.pageDescription} accessibilityLiveRegion="polite">{failure.message}</Text> : null}
           {!details && !failure ? <ActivityIndicator color={theme.primary} accessibilityLabel="초대 확인 중" /> : null}
           {details ? <>
@@ -5054,12 +5047,8 @@ function AppContent() {
   const addExpenseBottom = addExpenseWide ? BOTTOM_NAV_GAP : BOTTOM_NAV_GAP + BOTTOM_NAV_HEIGHT + 12;
   // + 원이 탭 위로 올라가는 좁은 화면은 목록 끝 여백에 원 높이도 더한다
   const contentBottomPadding = BOTTOM_NAV_CONTENT_PADDING + (showAddExpenseButton && !addExpenseWide ? ADD_EXPENSE_NARROW_SIZE + 12 : 0);
-  const heroHeight = screen === 'home' ? HOME_HERO_HEIGHT : screen === 'trip' && group && trip ? TRIP_HERO_HEIGHT : 0;
-  const heroKey = heroHeight ? `${screen}:${screen === 'trip' ? trip?.id ?? '' : ''}` : '';
-  const headerBarVisible = !heroHeight || pastHeroKey === heroKey;
-  const tripHeroCover = screen === 'trip' && trip ? getTripCoverPhoto(trip.photos, trip.coverPhotoId) : undefined;
-  const tripHeroIndex = screen === 'trip' && trip ? tripRecords.findIndex((record) => record.trip.id === trip.id) : -1;
-  const tripHeroFallback = (tripHeroIndex >= 0 ? getTripFallbackCoverOption(tripsForCoverOrder, tripHeroIndex) : undefined) ?? 2;
+  // 유리 위 칩 글자: C·B는 칩 바탕만으로 읽혀 후광 없음, A는 후광 (v4c §10)
+  const chipHalo = theme.isDark ? 'light' as const : 'none' as const;
   // 화면 끝에서 하는 동작은 아래 버튼 줄(chrome) 안 (구성안 §4 주 버튼). 버튼·조건·동작은 그대로 옮겼다
   const settlementBarAction = screen === 'settlement' && group && trip
     && !settlementRequestLoading && !settlementRequestLoadFailed && !settlementRequestBusy
@@ -5097,15 +5086,10 @@ function AppContent() {
         style={styles.screenScroll}
         contentContainerStyle={[
           screen === 'home' ? styles.journalContent : styles.content,
-          { paddingTop: heroHeight ? 0 : HEADER_BAR_CONTENT_TOP },
+          { paddingTop: HEADER_BAR_CONTENT_TOP },
           shouldShowBottomNavigation && { paddingBottom: contentBottomPadding },
           bottomBarAction ? { paddingBottom: bottomBarHeight + 16 } : null,
         ]}
-        onScroll={heroHeight ? (event) => {
-          const next = event.nativeEvent.contentOffset.y > heroHeight - HERO_HEADER_SWITCH ? heroKey : '';
-          if (next !== pastHeroKey) setPastHeroKey(next);
-        } : undefined}
-        scrollEventThrottle={16}
         keyboardShouldPersistTaps="handled"
         keyboardDismissMode="on-drag"
         automaticallyAdjustKeyboardInsets
@@ -5121,45 +5105,23 @@ function AppContent() {
         {screen === 'friends' && renderFriendsPanel()}
         {screen === 'home' && (
           <>
-            {/* 다가오는 여행 표지 330px + 아래 그라데이션 + 사진 유리 요약 카드 + 로고·알림 원 (구성안 §5) */}
-            <PhotoBlurFrame
-              style={[styles.heroFrame, styles.homeHero]}
-              photo={<>
-                {homeTripRecord && homeTripCoverPhoto
-                  ? <Image source={{ uri: homeTripCoverPhoto.uri }} style={styles.photoFill} resizeMode="cover" accessible={false} />
-                  : <TripFallbackCover option={homeTripRecord ? homeFallbackOption : 1} style={styles.photoFill} />}
-                <LinearGradient colors={['rgba(0,0,0,0)', theme.photoScrimBottom]} style={styles.heroScrim} pointerEvents="none" />
-              </>}
-            >
-              <View style={styles.heroTopRow}>
-                <Text style={styles.heroBrand} accessibilityRole="header" accessibilityLabel="모여Go">모여Go</Text>
-                <View style={styles.heroTopActions}>
-                  <GlassSurface kind="photo" radius={FLOATING_HEADER_SIZE / 2} style={styles.heroCircle}>
-                    {renderBellButton(false, true)}
-                  </GlassSurface>
-                  <GlassSurface kind="photo" radius={FLOATING_HEADER_SIZE / 2} style={styles.heroCircle}>
-                    {renderAccountAvatarButton(true)}
-                  </GlassSurface>
-                </View>
-              </View>
-              <View style={styles.heroBottom}>
-                {homeTripRecord ? (
-                  <HomeTripCard
-                    group={homeTripRecord.group}
-                    trip={homeTripRecord.trip}
-                    onPress={() => openTrip(homeTripRecord.group.id, homeTripRecord.trip.id)}
-                  />
-                ) : (
-                  <GlassSurface kind="photo" style={[styles.heroCard, styles.heroEmptyCard]}>
-                    <Text style={[styles.heroCardTitle, styles.heroEmptyTitle]}>첫 여행을 만들어 볼까요?</Text>
-                    <PrimaryButton
-                      title={groups.length > 0 ? '새 여행 만들기' : '첫 모임 만들기'}
-                      onPress={() => groups.length > 0 ? openGroup(groups[0].id) : startCreateGroup()}
-                    />
-                  </GlassSurface>
-                )}
-              </View>
-            </PhotoBlurFrame>
+            {/* 위쪽은 배경 사진이 비치는 빈 공간 + 다가오는 여행 유리 판 (v4c 시안 home). 로고·알림·내 계정은 유리 머리줄 */}
+            <View style={styles.photoGap} />
+            {homeTripRecord ? (
+              <HomeTripCard
+                group={homeTripRecord.group}
+                trip={homeTripRecord.trip}
+                onPress={() => openTrip(homeTripRecord.group.id, homeTripRecord.trip.id)}
+              />
+            ) : (
+              <GlassSurface kind="panel" style={[styles.heroCard, styles.heroEmptyCard]}>
+                <GlassText style={[styles.heroCardTitle, styles.heroEmptyTitle]}>첫 여행을 만들어 볼까요?</GlassText>
+                <PrimaryButton
+                  title={groups.length > 0 ? '새 여행 만들기' : '첫 모임 만들기'}
+                  onPress={() => groups.length > 0 ? openGroup(groups[0].id) : startCreateGroup()}
+                />
+              </GlassSurface>
+            )}
 
             {homeTripRecord && !homeTripCoverPhoto ? (
               <SecondaryButton
@@ -5169,7 +5131,7 @@ function AppContent() {
             ) : null}
 
             <View style={styles.journalSectionHeader}>
-              <Text style={styles.journalSectionTitle}>내 여행</Text>
+              <GlassText style={styles.journalSectionTitle}>내 여행</GlassText>
               <Pressable onPress={() => openTab('trips')} style={styles.journalSeeAllButton} accessibilityRole="button">
                 <Text style={styles.journalSeeAll}>모든 여행 보기 ›</Text>
               </Pressable>
@@ -5210,7 +5172,8 @@ function AppContent() {
             </View> : null}
             {groupInvitationState === 'ready' && groupInvitations.length === 0 ? <Text style={styles.groupInvitationEmpty}>새로운 초대가 여기에 표시돼요.</Text> : null}
             {groupInvitationState === 'ready' && groupInvitations.length > 0 ? <GlassCard style={styles.listCard}>{groupInvitations.map((invitation) => (
-              <View key={invitation.invitationId} style={styles.groupInvitationCard} accessibilityLabel={invitation.groupName + " 모임 초대, " + invitation.memberName + " 이름으로 초대됨, 대기 중"}>
+              <View key={invitation.invitationId} style={[styles.groupInvitationCard, styles.rowTile]} accessibilityLabel={invitation.groupName + " 모임 초대, " + invitation.memberName + " 이름으로 초대됨, 대기 중"}>
+                <RowGlass />
                 <View style={styles.cardMain}>
                   <Text style={styles.cardTitle}>{invitation.groupName}</Text>
                   <Text style={styles.cardDescription}>내 이름을 {invitation.memberName}(으)로 등록해 초대했어요. 아직 대기 중이에요.</Text>
@@ -5229,7 +5192,7 @@ function AppContent() {
                 </Pressable>
               </View>
             ))}</GlassCard> : null}
-            <Text style={styles.pageTitle}>내 모임</Text>
+            <GlassText style={styles.pageTitle}>내 모임</GlassText>
             <Text style={[styles.pageDescription, styles.onBareInk]}>친구 모임을 나누어 여행과 지출을 관리해요.</Text>
             <PrimaryButton title="새 모임 만들기" onPress={startCreateGroup} />
             <SectionTitle title="모임 목록" trailing={`${groups.length}개`} />
@@ -5239,6 +5202,7 @@ function AppContent() {
               <EmptyCard icon="groups" title="아직 만든 모임이 없어요" description="친구 이름을 추가해 첫 모임을 만들어 보세요." />
             ) : <GlassCard style={styles.listCard}>{groups.map((item) => (
               <Pressable key={item.id} style={styles.groupCard} onPress={() => openGroup(item.id)} accessibilityRole="button">
+                <RowGlass />
                 <View style={styles.groupIcon}><Text style={styles.groupIconText}>{item.name.slice(0, 1)}</Text></View>
                 <View style={styles.cardMain}>
                   <Text style={styles.cardTitle}>{item.name}</Text>
@@ -5253,7 +5217,7 @@ function AppContent() {
         {screen === 'trips' && (
           <>
             <Text style={styles.eyebrow}>ALL TRIPS</Text>
-            <Text style={styles.pageTitle}>여행 기록</Text>
+            <GlassText style={styles.pageTitle}>여행 기록</GlassText>
             <Text style={styles.pageDescription}>모든 모임의 여행을 날짜순으로 모아봤어요.</Text>
             <View style={styles.dashboardStatsRow}>
               <DashboardStat label="여행" value={`${tripRecords.length}`} unit="개" />
@@ -5285,7 +5249,7 @@ function AppContent() {
         {screen === 'map' && (
           <>
             <Text style={styles.eyebrow}>TRAVEL MEMORIES</Text>
-            <Text style={styles.pageTitle}>추억 지도</Text>
+            <GlassText style={styles.pageTitle}>추억 지도</GlassText>
             <Text style={styles.pageDescription}>사진에 기록된 위치를 여행별로 모아봐요.</Text>
             <View style={styles.mapCanvas}>
               <MapView
@@ -5358,7 +5322,7 @@ function AppContent() {
         {screen === 'settlements' && (
           <>
             <Text style={styles.eyebrow}>SETTLEMENTS</Text>
-            <Text style={styles.pageTitle}>여행 정산</Text>
+            <GlassText style={styles.pageTitle}>여행 정산</GlassText>
             <Text style={styles.pageDescription}>진행 중인 정산과 완료된 정산을 확인해요.</Text>
             <SectionTitle title="정산 기록" trailing={`${settlementRecords.length}개`} />
             {settlementRecords.length === 0 ? (
@@ -5372,6 +5336,7 @@ function AppContent() {
                   onPress={() => openTrip(recordGroup.id, recordTrip.id, 'settlement')}
                   accessibilityRole="button"
                 >
+                  <RowGlass />
                   <View style={styles.tripCardTop}>
                     <Text style={[styles.cardTitle, styles.settlementTripTitle]} numberOfLines={1}>{recordTrip.name}</Text>
                     <View style={styles.tripRecordTrailing}>
@@ -5393,7 +5358,7 @@ function AppContent() {
         {screen === 'create-group' && (
           <>
             <Text style={styles.eyebrow}>NEW CIRCLE</Text>
-            <Text style={styles.pageTitle}>친구 모임 만들기</Text>
+            <GlassText style={styles.pageTitle}>친구 모임 만들기</GlassText>
             <Text style={styles.pageDescription}>내 닉네임은 자동으로 멤버에 들어가요. 이름을 직접 쓰거나 연결된 친구를 여러 명 선택해 주세요.</Text>
             <Field
               label="모임 이름"
@@ -5415,6 +5380,7 @@ function AppContent() {
             </View>
             <Text style={styles.fieldLabel}>친구 추가</Text>
             <View style={styles.memberEntryRow}>
+              <GlassSurface kind="field" style={[styles.inputShell, styles.memberEntryInput]}>
               <TextInput
                 value={memberNameDraft}
                 onChangeText={setMemberNameDraft}
@@ -5428,8 +5394,9 @@ function AppContent() {
                 placeholder="친구 닉네임 또는 이름"
                 placeholderTextColor={theme.placeholder} selectionColor={theme.focusEdge} cursorColor={theme.focusEdge} keyboardAppearance={theme.keyboardAppearance}
                 returnKeyType="send"
-                style={[styles.input, styles.memberEntryInput]}
+                style={styles.input}
               />
+              </GlassSurface>
               <KeyboardActionAccessory
                 nativeID="member-name-keyboard-action"
                 label="멤버 추가"
@@ -5555,6 +5522,7 @@ function AppContent() {
                 setSelectedTripId(item.id);
                 setScreen('trip');
               }}>
+                <RowGlass />
                 <View style={styles.tripCardTop}>
                   <Text style={styles.cardTitle}>{item.name}</Text>
                   <Text style={styles.chevron}>›</Text>
@@ -5576,7 +5544,7 @@ function AppContent() {
         {screen === 'edit-group' && group && (
           <>
             <Text style={styles.eyebrow}>EDIT CIRCLE</Text>
-            <Text style={styles.pageTitle}>모임 수정</Text>
+            <GlassText style={styles.pageTitle}>모임 수정</GlassText>
             <Text style={styles.pageDescription}>모임 이름과 멤버 명단을 수정해요. 여행과 정산 기록은 그대로 유지돼요.</Text>
             <Field
               label="모임 이름"
@@ -5602,6 +5570,7 @@ function AppContent() {
               {editableMembers.map((member, index) => (
                 <View key={member.id} style={styles.memberListItem}>
                   <View style={styles.memberListNumber}><Text style={styles.memberListNumberText}>{index + 2}</Text></View>
+                  <GlassSurface kind="field" style={[styles.inputShell, styles.editMemberInput]}>
                   <TextInput
                     value={member.name}
                     editable={!groupEditSaving}
@@ -5609,13 +5578,14 @@ function AppContent() {
                     ref={(input) => { editMemberInputs.current[member.id] = input; }}
                     onFocus={() => scrollFocusedInputIntoView(editMemberInputs.current[member.id])}
                     returnKeyType="done"
-                    style={[styles.input, styles.editMemberInput]}
+                    style={styles.input}
                     placeholderTextColor={theme.placeholder}
                     selectionColor={theme.focusEdge}
                     cursorColor={theme.focusEdge}
                     keyboardAppearance={theme.keyboardAppearance}
                     accessibilityLabel={`${index + 2}번째 멤버 이름`}
                   />
+                  </GlassSurface>
                   {!isProtectedEditMember(member.id) ? <Pressable
                     onPress={() => removeEditMember(member.id)}
                     disabled={groupEditSaving}
@@ -5632,6 +5602,7 @@ function AppContent() {
             <Text style={styles.memberHint}>여행의 총무·결제자·지출 참여자는 기록 보호를 위해 삭제할 수 없어요.</Text>
             <Text style={styles.fieldLabel}>친구 추가</Text>
             <View style={styles.memberEntryRow}>
+              <GlassSurface kind="field" style={[styles.inputShell, styles.memberEntryInput]}>
               <TextInput
                 value={editMemberDraft}
                 editable={!groupEditSaving}
@@ -5646,8 +5617,9 @@ function AppContent() {
                 placeholder="친구 닉네임 또는 이름"
                 placeholderTextColor={theme.placeholder} selectionColor={theme.focusEdge} cursorColor={theme.focusEdge} keyboardAppearance={theme.keyboardAppearance}
                 returnKeyType="send"
-                style={[styles.input, styles.memberEntryInput]}
+                style={styles.input}
               />
+              </GlassSurface>
               <KeyboardActionAccessory
                 nativeID="edit-member-name-keyboard-action"
                 label="멤버 추가"
@@ -5711,7 +5683,7 @@ function AppContent() {
         {(screen === 'create-trip' || screen === 'edit-trip') && group && (
           <>
             <Text style={styles.eyebrow}>{screen === 'edit-trip' ? 'EDIT TRIP' : 'NEW TRIP'}</Text>
-            <Text style={styles.pageTitle}>{screen === 'edit-trip' ? '여행 정보를 수정해요' : '여행을 준비해요'}</Text>
+            <GlassText style={styles.pageTitle}>{screen === 'edit-trip' ? '여행 정보를 수정해요' : '여행을 준비해요'}</GlassText>
             <Text style={styles.pageDescription}>국내 여행의 기본 정보를 입력해 주세요.</Text>
             <Field
               label="여행 이름"
@@ -5753,47 +5725,26 @@ function AppContent() {
 
         {screen === 'trip' && group && trip && (
           <>
-            {/* 표지 300px + 아래 그라데이션 + 흰 제목 + 사진 유리 요약 (구성안 §4·§5). 뒤로·수정은 사진 유리 원·알약 */}
-            <PhotoBlurFrame
-              style={[styles.heroFrame, styles.tripHero]}
-              photo={<>
-                {tripHeroCover
-                  ? <Image source={{ uri: tripHeroCover.uri }} style={styles.photoFill} resizeMode="cover" accessible={false} />
-                  : <TripFallbackCover option={tripHeroFallback} style={styles.photoFill} />}
-                <LinearGradient colors={['rgba(0,0,0,0)', theme.photoScrimBottom]} style={styles.heroScrim} pointerEvents="none" />
-              </>}
-            >
-              <View style={styles.heroTopRow}>
-                <GlassSurface kind="photo" radius={FLOATING_HEADER_SIZE / 2} style={styles.heroCircle}>
-                  <ScreenBackButton bare onPhoto onPress={goBack} />
-                </GlassSurface>
-                <GlassSurface kind="photo" radius={20} style={styles.heroPill}>
-                  <Pressable onPress={startEditTrip} style={styles.heroPillPress} hitSlop={4} accessibilityRole="button" accessibilityLabel="여행 정보 수정">
-                    <Text style={styles.heroPillText}>수정</Text>
-                  </Pressable>
-                </GlassSurface>
+            {/* 위쪽은 배경(이 여행 표지)이 비치는 빈 공간 + 유리 요약 판 (v4c 시안 trip). 뒤로·수정은 유리 머리줄 */}
+            <View style={styles.photoGapSmall} />
+            <GlassSurface kind="panel" style={styles.heroCard}>
+              <GlassText style={styles.heroTitle} numberOfLines={2} accessibilityRole="header">{trip.name}</GlassText>
+              <Text style={styles.heroSubtitle} numberOfLines={2}>
+                {trip.destination}{trip.detailAddress ? ` · ${trip.detailAddress}` : ''} · {trip.dateRange} · 총무 {treasurer?.name ?? '미정'}
+              </Text>
+              <View style={styles.heroStatsRow}>
+                <View style={styles.heroStat}>
+                  <Text style={styles.heroStatLabel}>총 지출</Text>
+                  <GlassText style={styles.heroStatValue} numberOfLines={1} adjustsFontSizeToFit>{money(tripTotal)}</GlassText>
+                </View>
+                <View style={styles.heroStat}>
+                  {/* 표시용 평균(총 지출 ÷ 멤버 수). 실제 정산 금액은 정산 결과 화면 */}
+                  <Text style={styles.heroStatLabel}>1인 평균</Text>
+                  <GlassText style={styles.heroStatValue} numberOfLines={1} adjustsFontSizeToFit>{money(group.members.length ? Math.round(tripTotal / group.members.length) : 0)}</GlassText>
+                </View>
+                <View style={styles.photoPill}><Text variant={chipHalo} style={styles.photoPillText}>사진 {(trip.photos ?? []).length}</Text></View>
               </View>
-              <View style={styles.heroBottom}>
-                <Text style={styles.heroTitle} numberOfLines={2} accessibilityRole="header">{trip.name}</Text>
-                <Text style={styles.heroSubtitle} numberOfLines={2}>
-                  {trip.destination}{trip.detailAddress ? ` · ${trip.detailAddress}` : ''} · {trip.dateRange} · 총무 {treasurer?.name ?? '미정'}
-                </Text>
-                <GlassSurface kind="photo" style={styles.heroCard}>
-                  <View style={styles.heroStatsRow}>
-                    <View style={styles.heroStat}>
-                      <Text style={styles.heroStatLabel}>총 지출</Text>
-                      <Text style={styles.heroStatValue} numberOfLines={1} adjustsFontSizeToFit>{money(tripTotal)}</Text>
-                    </View>
-                    <View style={styles.heroStat}>
-                      {/* 표시용 평균(총 지출 ÷ 멤버 수). 실제 정산 금액은 정산 결과 화면 */}
-                      <Text style={styles.heroStatLabel}>1인 평균</Text>
-                      <Text style={styles.heroStatValue} numberOfLines={1} adjustsFontSizeToFit>{money(group.members.length ? Math.round(tripTotal / group.members.length) : 0)}</Text>
-                    </View>
-                    <View style={styles.photoPill}><Text style={styles.photoPillText}>사진 {(trip.photos ?? []).length}</Text></View>
-                  </View>
-                </GlassSurface>
-              </View>
-            </PhotoBlurFrame>
+            </GlassSurface>
             <View style={styles.tripStatusRow}>
               <TripPhaseBadge phase={getTripPhase(trip)} />
               {getTripPhase(trip) === 'planned' && getTripDday(trip.dateRange, tripDateNow) !== null ? (
@@ -5841,6 +5792,7 @@ function AppContent() {
                     const eventDate = new Date(event.occurredAt);
                     const occurredLabel = Number.isNaN(eventDate.getTime()) ? '' : eventDate.toLocaleString('ko-KR', { year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' });
                     return <View key={event.id} style={styles.groupActivityRow}>
+                      <RowGlass />
                       <View style={styles.groupActivityDot} />
                       <View style={styles.groupActivityContent}>
                         <Text style={styles.groupActivityMeta}>여행: {trip.name}</Text>
@@ -5897,6 +5849,7 @@ function AppContent() {
               const participants = group.members.filter((member) => expense.participantIds.includes(member.id));
               return (
                 <View key={expense.id} style={styles.expenseCard}>
+                  <RowGlass />
                   <View style={styles.expenseTop}>
                     <View style={styles.cardMain}>
                       <Text style={styles.cardTitle}>{expense.title}</Text>
@@ -5936,7 +5889,7 @@ function AppContent() {
         {(screen === 'add-expense' || screen === 'edit-expense') && group && trip && (
           <>
             <Text style={styles.eyebrow}>{screen === 'edit-expense' ? 'EDIT EXPENSE' : 'NEW EXPENSE'}</Text>
-            <Text style={styles.pageTitle}>{screen === 'edit-expense' ? '지출을 수정해요' : '지출을 기록해요'}</Text>
+            <GlassText style={styles.pageTitle}>{screen === 'edit-expense' ? '지출을 수정해요' : '지출을 기록해요'}</GlassText>
             <Text style={styles.pageDescription}>이번 지출을 실제로 나눌 사람을 선택해 주세요.</Text>
             <GlassCard style={styles.formCard}>
             <Field
@@ -5965,7 +5918,7 @@ function AppContent() {
             </View>
             <View style={styles.field}>
               <Text style={styles.fieldLabel}>결제 금액</Text>
-              <View style={styles.amountInputRow}>
+              <GlassSurface kind="field" style={styles.amountInputRow}>
                 <TextInput
                   ref={expenseAmountInput}
                   value={expenseAmount ? new Intl.NumberFormat('ko-KR').format(Number(expenseAmount)) : ''}
@@ -5990,7 +5943,7 @@ function AppContent() {
                     <Text style={styles.inlineKeyboardDoneText}>완료</Text>
                   </Pressable>
                 ) : null}
-              </View>
+              </GlassSurface>
               <View style={styles.quickAmountWrap}>
                 {[1_000, 5_000, 10_000, 100_000, 200_000].map((amount) => (
                   <Pressable
@@ -6032,11 +5985,11 @@ function AppContent() {
 
         {screen === 'settlement' && group && trip && (
           <>
-            <Text style={styles.pageTitle}>정산 결과</Text>
+            <GlassText style={styles.pageTitle}>정산 결과</GlassText>
             <GlassCard style={styles.settlementTotal}>
               <Text style={styles.settlementTotalMeta}>{trip.name} · 현재 지출 {trip.expenses.length}건 기준</Text>
               <Text style={styles.summaryLabel}>여행 총 지출</Text>
-              <Text style={styles.settlementTotalAmount}>{money(tripTotal)}</Text>
+              <GlassText style={styles.settlementTotalAmount}>{money(tripTotal)}</GlassText>
             </GlassCard>
             {(() => {
               // Historical expense references and rounding both use the full saved roster.
@@ -6087,6 +6040,7 @@ function AppContent() {
                           accessible={!settlementRequest}
                           accessibilityLabel={!settlementRequest ? `${mineRole === 'send' ? '내가 보낼 돈, ' : mineRole === 'receive' ? '내가 받을 돈, ' : ''}${from?.name}님이 ${to?.name}님에게 ${money(transfer.amount)}` : undefined}
                         >
+                          <RowGlass />
                           <View style={styles.transferNumber}><Text style={styles.transferNumberText}>{index + 1}</Text></View>
                           <View style={styles.transferCopy}>
                             {mineRole ? <View style={styles.transferMineChip}><Text style={styles.transferMineChipText}>{mineRole === 'send' ? '내가 보낼 돈' : '내가 받을 돈'}</Text></View> : null}
@@ -6094,7 +6048,7 @@ function AppContent() {
                               <Text style={styles.transferName}>{from?.name}</Text><Text style={styles.transferArrow}> → </Text><Text style={styles.transferName}>{to?.name}</Text>
                             </Text>
                           </View>
-                          <Text style={[styles.transferAmount, mineRole && styles.transferAmountMine]}>{money(transfer.amount)}</Text>
+                          <GlassText style={[styles.transferAmount, mineRole && styles.transferAmountMine]}>{money(transfer.amount)}</GlassText>
                           {settlementRequest ? (
                             <Pressable
                               accessibilityRole="button"
@@ -6136,10 +6090,11 @@ function AppContent() {
                       const balance = balances[member.id] ?? 0;
                       return (
                         <View key={member.id} style={[styles.balanceRow, index === group.members.length - 1 && styles.lastRow]}>
-                          <Text style={styles.balanceName}>{member.name}</Text>
-                          <Text style={[styles.balanceAmount, balance > 0 ? styles.receive : balance < 0 ? styles.pay : styles.even]}>
+                          <RowGlass />
+                          <GlassText style={styles.balanceName}>{member.name}</GlassText>
+                          <GlassText style={[styles.balanceAmount, balance > 0 ? styles.receive : balance < 0 ? styles.pay : styles.even]}>
                             {balance > 0 ? `받을 돈 ${money(balance)}` : balance < 0 ? `보낼 돈 ${money(-balance)}` : '정산 완료'}
-                          </Text>
+                          </GlassText>
                         </View>
                       );
                     })}
@@ -6169,14 +6124,8 @@ function AppContent() {
         )}
       </ScrollView>
       </View>
-      {headerBarVisible ? (
-        // 머리줄 = 유리 판 1장. 사진 화면은 스크롤 후 180ms에 나타남(움직임 줄이기 → 즉시, reanimated 기본 ReduceMotion.System)
-        <Animated.View
-          key={heroKey || 'header'}
-          entering={heroHeight ? FadeIn.duration(180) : undefined}
-          exiting={heroHeight ? FadeOut.duration(180) : undefined}
-          style={styles.headerBar}
-        >
+      {/* 머리줄 = 처음부터 유리 판 1장, 아래 모서리 24 (v4c §1) */}
+      <View style={styles.headerBar}>
           <GlassSurface kind="panel" radius={0} style={[styles.headerBarSurface, isPrimaryTab && styles.headerBarSurfacePrimary]}>
             {isPrimaryTab ? (
               <>
@@ -6192,13 +6141,17 @@ function AppContent() {
             ) : (
               <>
                 <ScreenBackButton bare onPress={goBack} disabled={(screen === 'edit-group' && groupEditSaving) || (screen === 'edit-trip' && tripSaving)} />
-                <Text style={styles.headerBarTitle} numberOfLines={1} accessibilityRole="header" maxFontSizeMultiplier={1.3}>{headerContext ?? ''}</Text>
-                {floatingHeaderHasTrailing ? renderAccountAvatarButton(true) : <View style={styles.floatingHeaderSpacer} />}
+                <GlassText style={styles.headerBarTitle} numberOfLines={1} accessibilityRole="header" maxFontSizeMultiplier={1.3}>{headerContext ?? ''}</GlassText>
+                {screen === 'trip' && group && trip ? (
+                  <Pressable onPress={startEditTrip} style={styles.headerPill} hitSlop={4} accessibilityRole="button" accessibilityLabel="여행 정보 수정">
+                    <GlassSurface kind="row" radius={20} pointerEvents="none" style={StyleSheet.absoluteFill} />
+                    <Text style={styles.headerPillText}>수정</Text>
+                  </Pressable>
+                ) : floatingHeaderHasTrailing ? renderAccountAvatarButton(true) : <View style={styles.floatingHeaderSpacer} />}
               </>
             )}
           </GlassSurface>
-        </Animated.View>
-      ) : null}
+      </View>
       {bottomBarAction ? (
         <GlassSurface
           kind="panel"
@@ -6329,7 +6282,7 @@ function AuthDiagnosticDetails({ diagnostic }: { diagnostic: AuthDiagnostic }) {
 }
 
 // bare = 떠 있는 헤더의 유리 원 안에 넣을 때(바탕·테두리는 GlassSurface가 그림)
-function ScreenBackButton({ onPress, disabled = false, bare = false, onPhoto = false }: { onPress: () => void; disabled?: boolean; bare?: boolean; onPhoto?: boolean }) {
+function ScreenBackButton({ onPress, disabled = false, bare = false }: { onPress: () => void; disabled?: boolean; bare?: boolean }) {
   const styles = useAppStyles();
   const goBack = useEffectEvent(onPress);
   useEffect(() => {
@@ -6351,7 +6304,7 @@ function ScreenBackButton({ onPress, disabled = false, bare = false, onPhoto = f
       accessibilityLabel="뒤로"
       accessibilityState={{ disabled }}
     >
-      <Text style={[styles.backText, onPhoto && styles.onPhotoText]}>‹</Text>
+      <Text style={styles.backText}>‹</Text>
     </Pressable>
   );
 }
@@ -6445,7 +6398,7 @@ function Field({
   return (
     <View style={styles.field}>
       <Text style={styles.fieldLabel}>{label}</Text>
-      <View style={trailingActionLabel ? styles.inputWithAction : undefined}>
+      <GlassSurface kind="field" style={[styles.inputShell, focused && styles.inputFocused, error ? styles.inputError : null, trailingActionLabel ? styles.inputWithAction : null]}>
         <TextInput
           ref={inputRef}
           value={value}
@@ -6466,7 +6419,7 @@ function Field({
           autoComplete={autoComplete}
           textContentType={textContentType}
           maxLength={maxLength}
-          style={[styles.input, multiline && styles.multilineInput, focused && styles.inputFocused, error ? styles.inputError : null, trailingActionLabel && styles.inputWithActionInput, inputStyle]}
+          style={[styles.input, multiline && styles.multilineInput, trailingActionLabel && styles.inputWithActionInput, inputStyle]}
           accessibilityLabel={label}
           accessibilityHint={error}
         />
@@ -6484,7 +6437,7 @@ function Field({
             </View>
           </Pressable>
         ) : null}
-      </View>
+      </GlassSurface>
       {error ? <Text style={styles.fieldErrorText} accessibilityRole="alert">! {error}</Text> : null}
       {inputAccessoryViewID ? (
         <KeyboardActionAccessory
@@ -6495,6 +6448,18 @@ function Field({
       ) : null}
     </View>
   );
+}
+
+// 화면 전체가 배경 사진 위 유리라서(v4c), 이 파일의 글자는 기본으로 후광 1겹(light). 제목·금액은 <GlassText>(2겹)로 따로 쓴다.
+// 칩처럼 후광이 필요 없는 곳은 variant="none". 유리 효과 줄이기면 GlassText가 그냥 글자로 그린다.
+function Text(props: ComponentProps<typeof GlassText>) {
+  return <GlassText variant="light" {...props} />;
+}
+
+/** 유리 위 칩 글자 후광: C·B는 칩 바탕만으로 읽혀 없음, A는 후광 (v4c §10) */
+function useChipHalo(): 'light' | 'none' {
+  const { theme } = useTheme();
+  return theme.isDark ? 'light' : 'none';
 }
 
 // 진행 중(문구가 '…'로 끝남)이면 바탕은 그대로 두고 버튼 안에 스피너를 보인다. 폭은 유지.
@@ -6546,7 +6511,7 @@ function SecondaryButton({
       style={[styles.secondaryButton, compact && styles.compactButton, accountCompact && styles.accountCompactButton]}
     >
       <View style={styles.buttonContent}>
-        {danger && !disabled ? <View style={styles.dangerIcon} accessible={false}><Text style={styles.dangerIconText}>!</Text></View> : null}
+        {danger && !disabled ? <View style={styles.dangerIcon} accessible={false}><RNText style={styles.dangerIconText}>!</RNText></View> : null}
         <GlassText
           style={[styles.secondaryButtonText, danger && styles.dangerButtonText, disabled && styles.disabledButtonText]}
           color={disabled ? theme.disabledText : danger ? theme.dangerText : undefined}
@@ -6570,9 +6535,10 @@ function ChoiceChip({
   checkable?: boolean;
 }) {
   const styles = useAppStyles();
+  const chipHalo = useChipHalo();
   return (
     <Pressable onPress={onPress} hitSlop={4} style={[styles.chip, selected && styles.selectedChip]} accessibilityRole="button" accessibilityState={{ selected }}>
-      <Text style={[styles.chipText, selected && styles.selectedChipText]}>
+      <Text variant={chipHalo} style={[styles.chipText, selected && styles.selectedChipText]}>
         {checkable && selected ? '✓ ' : ''}{label}
       </Text>
     </Pressable>
@@ -6606,7 +6572,7 @@ function SectionTitle({ title, trailing, onRefresh }: { title: string; trailing?
   const styles = useAppStyles();
   return (
     <View style={styles.sectionTitleRow}>
-      <Text style={styles.sectionTitle}>{title}</Text>
+      <GlassText style={styles.sectionTitle}>{title}</GlassText>
       {trailing ? <Text style={styles.sectionTrailing}>{trailing}</Text> : null}
       {onRefresh ? <Pressable onPress={onRefresh} style={styles.groupInvitationRefreshButton} accessibilityRole="button" accessibilityLabel="받은 모임 초대 새로고침"><Text style={styles.groupInvitationRefreshIcon} accessible={false}>↻</Text></Pressable> : null}
     </View>
@@ -6618,7 +6584,7 @@ function EmptyCard({ title, description, icon = 'trips' }: { title: string; desc
   return (
     <GlassCard style={styles.emptyCard}>
       <Image source={navigationIconSources[icon]} style={styles.emptyIcon} resizeMode="contain" accessible={false} />
-      <Text style={styles.emptyTitle}>{title}</Text>
+      <GlassText style={styles.emptyTitle}>{title}</GlassText>
       <Text style={styles.emptyDescription}>{description}</Text>
     </GlassCard>
   );
@@ -6641,6 +6607,7 @@ function TripRecordCard({ group, trip, onPress }: { group: Group; trip: Trip; on
   const total = trip.expenses.reduce((sum, expense) => sum + expense.amount, 0);
   return (
     <Pressable style={styles.tripRecordCard} onPress={onPress} accessibilityRole="button">
+      <RowGlass />
       <View style={styles.tripRecordTop}>
         <View style={styles.tripRecordGroupIcon}><Text style={styles.tripRecordGroupIconText}>{group.name.slice(0, 1)}</Text></View>
         <View style={styles.cardMain}>
@@ -6671,6 +6638,7 @@ function JournalTripRow({ group, trip, fallbackOption, onPress }: { group: Group
   const statusStyle = status === '정산완료' ? styles.journalStatusSettled : status === '진행중' ? styles.journalStatusInProgress : status === '여행 종료' ? styles.journalStatusEnded : styles.journalStatusPending;
   return (
     <Pressable style={styles.journalTripRow} onPress={onPress} accessibilityRole="button">
+      <RowGlass />
       <View style={styles.journalTimeline}>
         <View style={styles.journalTimelineRail} />
         <View style={styles.journalTimelineDot} />
@@ -6702,38 +6670,44 @@ function JournalTripRow({ group, trip, fallbackOption, onPress }: { group: Group
   );
 }
 
-// 목록 카드·행 바탕 (v3 구성안 §2): 내용은 단색 판(solid), 모서리 20. 흐림 없음.
-function GlassCard({ row: _row = false, children, ...surfaceProps }: Omit<ComponentProps<typeof GlassSurface>, 'kind' | 'radius'> & {
+// 카드·판 (v4c §1): 유리 판(panel, 흐림 1개 — 안의 행 수와 무관). row = 판 밖에 홀로 놓인 행 카드(흐림 없음, 행 유리)
+function GlassCard({ row = false, children, ...surfaceProps }: Omit<ComponentProps<typeof GlassSurface>, 'kind' | 'radius'> & {
   row?: boolean;
 }) {
   return (
-    <GlassSurface {...surfaceProps} kind="solid" radius={SURFACE_RADIUS}>
+    <GlassSurface {...surfaceProps} kind={row ? 'row' : 'panel'}>
       {children}
     </GlassSurface>
   );
 }
 
+// 판 안 목록 행 바탕 (v4c §1): 행마다 떠 보이는 작은 유리 타일(흐림 없음). 행 View·Pressable의 첫 자식으로 둔다
+function RowGlass() {
+  return <GlassSurface kind="row" pointerEvents="none" style={StyleSheet.absoluteFill} />;
+}
+
 // 홈 표지 위 사진 유리 요약 카드: 지금 홈 대표 카드의 정보(이름·날짜·지역·인원·총액·상태)만. 누르면 여행 상세
 function HomeTripCard({ group, trip, onPress }: { group: Group; trip: Trip; onPress: () => void }) {
   const styles = useAppStyles();
+  const chipHalo = useChipHalo();
   const total = trip.expenses.reduce((sum, expense) => sum + expense.amount, 0);
   const status = getJournalTripStatus(trip);
   const region = `${trip.destination}${trip.detailAddress ? ` · ${trip.detailAddress}` : ''}${group.members.length ? ` · ${group.members.length}명` : ''}`;
   return (
     <Pressable
-      style={({ pressed }) => pressed && styles.homeTripCardPressed}
+      style={({ pressed }) => [styles.homeTripCardPress, pressed && styles.homeTripCardPressed]}
       onPress={onPress}
       accessibilityRole="button"
       accessibilityLabel={`${trip.name}, ${region}, ${money(total)}, ${status}. 여행 상세 보기`}
     >
-      <GlassSurface kind="photo" style={styles.heroCard}>
+      <GlassSurface kind="panel" style={[styles.heroCard, styles.heroCardFlush]}>
         <View style={styles.heroStatsRow}>
           <View style={styles.heroCardCopy}>
-            <Text style={styles.heroCardEyebrow} numberOfLines={1}>{formatJournalDate(trip.dateRange)}</Text>
-            <Text style={styles.heroCardTitle} numberOfLines={1}>{trip.name}</Text>
-            <Text style={styles.heroCardMeta} numberOfLines={1}>{region} · {money(total)}</Text>
+            <GlassText style={styles.heroCardEyebrow} numberOfLines={1}>{formatJournalDate(trip.dateRange)}</GlassText>
+            <GlassText style={styles.heroCardTitle} numberOfLines={1}>{trip.name}</GlassText>
+            <GlassText style={styles.heroCardMeta} numberOfLines={1}>{region} · {money(total)}</GlassText>
           </View>
-          <View style={styles.photoPill}><Text style={styles.photoPillText} numberOfLines={1}>{status}</Text></View>
+          <View style={styles.photoPill}><Text variant={chipHalo} style={styles.photoPillText} numberOfLines={1}>{status}</Text></View>
         </View>
       </GlassSurface>
     </Pressable>
@@ -6749,15 +6723,17 @@ function JournalStatusChip({ status }: { status: ReturnType<typeof getJournalTri
       : status === '정산대기'
         ? [styles.openBadge, styles.openBadgeText]
         : [styles.neutralChip, styles.neutralChipText];
-  return <View style={[styles.statusChip, chipStyle]}><Text style={[styles.statusChipText, textStyle]} numberOfLines={1}>{status}</Text></View>;
+  const chipHalo = useChipHalo();
+  return <View style={[styles.statusChip, chipStyle]}><Text variant={chipHalo} style={[styles.statusChipText, textStyle]} numberOfLines={1}>{status}</Text></View>;
 }
 
 function SettlementStatusBadge({ completed }: { completed: boolean }) {
   const styles = useAppStyles();
+  const chipHalo = useChipHalo();
   return (
     <View style={[styles.settlementStatusBadge, completed ? styles.completedBadge : styles.openBadge]}>
       <View style={[styles.settlementStatusDot, completed ? styles.completedDot : styles.openDot]} />
-      <Text style={[styles.settlementStatusBadgeText, completed ? styles.completedBadgeText : styles.openBadgeText]}>
+      <Text variant={chipHalo} style={[styles.settlementStatusBadgeText, completed ? styles.completedBadgeText : styles.openBadgeText]}>
         {completed ? '정산 완료' : '정산 미완료'}
       </Text>
     </View>
@@ -6768,7 +6744,8 @@ function TripPhaseBadge({ phase }: { phase: 'planned' | 'inProgress' | 'ended' }
   const styles = useAppStyles();
   const label = phase === 'planned' ? '여행 예정' : phase === 'inProgress' ? '여행 중' : '여행 종료';
   const phaseStyle = phase === 'planned' ? styles.tripPhasePlanned : phase === 'inProgress' ? styles.tripPhaseActive : styles.tripPhaseEnded;
-  return <View style={[styles.tripPhaseBadge, phaseStyle]}><Text style={styles.tripPhaseBadgeText}>{label}</Text></View>;
+  const chipHalo = useChipHalo();
+  return <View style={[styles.tripPhaseBadge, phaseStyle]}><Text variant={chipHalo} style={styles.tripPhaseBadgeText}>{label}</Text></View>;
 }
 
 // 설정 > 화면 테마. 미리보기는 현재 테마와 무관하게 각 테마 자기 토큰으로 그린다.
@@ -6869,6 +6846,18 @@ export default function App() {
   );
 }
 
+// 유리 위 칩 (v4c §9): 반투명 tonal + 위 1px 빛 + 아래 1px + 0.5px 둘레 + 작은 그림자. 흐림 없음
+const glassChip = (t: Theme, fill: string): ViewStyle => ({
+  backgroundColor: fill,
+  borderWidth: 0.5,
+  borderColor: t.rimB,
+  borderTopWidth: 1,
+  borderTopColor: t.rimA,
+  borderBottomWidth: 1,
+  borderBottomColor: t.rimEnd,
+  boxShadow: `0px 2px 6px ${t.glassShadow}`,
+});
+
 const createAppStyles = (t: Theme) => StyleSheet.create({
   themeOptions: { flexDirection: 'row', gap: 10, marginTop: 12 },
   themeOption: { flex: 1, minHeight: 150, borderRadius: 16, borderWidth: 2.5, borderColor: 'transparent', padding: 4, paddingBottom: 8 },
@@ -6880,7 +6869,7 @@ const createAppStyles = (t: Theme) => StyleSheet.create({
   themePreviewTextBar: { width: '45%', height: 4, borderRadius: 2, opacity: 0.8 },
   themePreviewButton: { height: 12, borderRadius: 6 },
   themeOptionName: { color: t.ink, fontSize: 14, fontWeight: '700', marginTop: 8, marginHorizontal: 2 },
-  themeOptionNote: { color: t.muted, fontSize: 12, minHeight: 16, marginTop: 2, marginHorizontal: 2 },
+  themeOptionNote: { color: t.glassMuted, fontWeight: '700', fontSize: 12, minHeight: 16, marginTop: 2, marginHorizontal: 2 },
   themeOptionCheck: { position: 'absolute', top: -8, right: -8, width: 24, height: 24, borderRadius: 12, backgroundColor: t.primary, alignItems: 'center', justifyContent: 'center' },
   themeOptionCheckMark: { color: t.onPrimary, fontSize: 13, fontWeight: '800' },
   safeArea: {
@@ -6893,7 +6882,7 @@ const createAppStyles = (t: Theme) => StyleSheet.create({
   screenBody: { flex: 1 },
   screenScroll: { flex: 1 },
   headerBar: { position: 'absolute', top: 0, left: 0, right: 0, height: HEADER_BAR_HEIGHT },
-  headerBarSurface: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 10 },
+  headerBarSurface: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 10, borderBottomLeftRadius: 24, borderBottomRightRadius: 24 },
   headerBarSurfacePrimary: { gap: 0, paddingHorizontal: 18 },
   headerBarTitle: { flex: 1, minWidth: 0, color: t.ink, fontSize: 16, fontWeight: '800', textAlign: 'center' },
   bottomActionBar: { position: 'absolute', left: 0, right: 0, bottom: 0, borderBottomLeftRadius: 0, borderBottomRightRadius: 0, paddingHorizontal: 16, paddingTop: 8 },
@@ -6913,7 +6902,6 @@ const createAppStyles = (t: Theme) => StyleSheet.create({
   authCard: { padding: 18, paddingBottom: 0, marginBottom: 6 },
   authPhotoRoot: { flex: 1 },
   authPhotoScrim: { ...StyleSheet.absoluteFill, backgroundColor: t.photoScrimBottom },
-  photoFill: { ...StyleSheet.absoluteFill, width: undefined, height: undefined },
   headerAccountButton: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
   headerBellButton: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
   introBellButton: { marginLeft: 'auto' },
@@ -6933,9 +6921,9 @@ const createAppStyles = (t: Theme) => StyleSheet.create({
   notificationTitleRead: { fontWeight: '500' },
   notificationUnreadDot: { width: 7, height: 7, borderRadius: 4, backgroundColor: t.accentRust },
   notificationBody: { color: t.ink, fontSize: 13, lineHeight: 20 },
-  notificationDate: { color: t.muted, fontSize: 11 },
+  notificationDate: { color: t.glassMuted, fontWeight: '700', fontSize: 11 },
   notificationActions: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingTop: 9 },
-  notificationStatus: { color: t.muted, fontSize: 12, paddingTop: 6 },
+  notificationStatus: { color: t.glassMuted, fontWeight: '700', fontSize: 12, paddingTop: 6 },
   editorialBrandLockup: { flexDirection: 'row', alignItems: 'center', gap: 5 },
   editorialBrand: { color: t.ink, fontFamily: Platform.select({ ios: 'AvenirNext-DemiBold', android: 'sans-serif-condensed', default: 'sans-serif' }), fontSize: 27, lineHeight: 35, fontWeight: '700', letterSpacing: -1.15 },
   editorialBrandEmblem: { width: 33, height: 33 },
@@ -6943,52 +6931,45 @@ const createAppStyles = (t: Theme) => StyleSheet.create({
   brandLockup: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   brandMarkImage: { width: 34, height: 34 },
   headerBrand: { color: t.ink, fontFamily: Platform.select({ ios: 'AvenirNext-DemiBold', android: 'sans-serif-condensed', default: 'sans-serif' }), fontSize: 20, lineHeight: 24, fontWeight: '800', letterSpacing: -0.8 },
-  brandTagline: { color: t.muted, fontSize: 8, lineHeight: 12, fontWeight: '700', letterSpacing: 1.05 },
+  brandTagline: { color: t.glassMuted, fontSize: 8, lineHeight: 12, fontWeight: '700', letterSpacing: 1.05 },
   headerContext: { color: t.ink, fontSize: 14, fontWeight: '700', marginLeft: 10, maxWidth: '55%' },
   backButton: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center', borderRadius: 22, backgroundColor: t.secondaryBg },
   backButtonBare: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center', borderRadius: 22 },
   backButtonDisabled: { opacity: 0.45 },
-  onPhotoText: { color: t.photoText },
-  bellBodyOnPhoto: { borderColor: t.photoText },
-  bellClapperOnPhoto: { backgroundColor: t.photoText },
-  // ---- 표지 히어로 (사진 위 제목·사진 유리, 구성안 §4) ----
-  heroFrame: { marginBottom: 14, backgroundColor: t.skeleton, overflow: 'hidden' },
-  homeHero: { height: HOME_HERO_HEIGHT, marginHorizontal: -24 },
-  tripHero: { height: TRIP_HERO_HEIGHT, marginHorizontal: -22 },
-  heroScrim: { position: 'absolute', left: 0, right: 0, bottom: 0, height: '50%' },
-  heroTopRow: { position: 'absolute', top: 10, left: 16, right: 16, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  heroTopActions: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  heroBrand: { color: t.photoText, fontSize: 22, fontWeight: '800', letterSpacing: -0.6, textShadowColor: t.photoGlass, textShadowOffset: { width: 0, height: 1 }, textShadowRadius: 6 },
-  heroCircle: { width: FLOATING_HEADER_SIZE, height: FLOATING_HEADER_SIZE, alignItems: 'center', justifyContent: 'center' },
-  heroPill: { height: 40, justifyContent: 'center' },
-  heroPillPress: { height: 40, paddingHorizontal: 16, justifyContent: 'center' },
-  heroPillText: { color: t.photoText, fontSize: 14, fontWeight: '700' },
-  heroBottom: { position: 'absolute', left: 16, right: 16, bottom: 14 },
-  heroTitle: { color: t.photoText, fontSize: 26, lineHeight: 32, fontWeight: '800' },
-  heroSubtitle: { color: t.photoText, fontSize: 13, lineHeight: 18, fontWeight: '600', marginTop: 2, marginBottom: 10 },
-  heroCard: { paddingHorizontal: 16, paddingVertical: 12 },
-  heroEmptyCard: { paddingTop: 16, paddingBottom: 0 },
+  // ---- 위쪽 유리 요약 판 (v4c 시안: 배경 사진이 비치는 빈 공간 + 유리 판) ----
+  photoGap: { height: 18 },
+  photoGapSmall: { height: 6 },
+  headerPill: { height: 38, paddingHorizontal: 16, borderRadius: 19, justifyContent: 'center', alignItems: 'center' },
+  headerPillText: { color: t.ink, fontSize: 14, fontWeight: '800' },
+  heroTitle: { color: t.ink, fontSize: 24, lineHeight: 30, fontWeight: '800' },
+  heroSubtitle: { color: t.glassMuted, fontSize: 13, lineHeight: 18, fontWeight: '700', marginTop: 2, marginBottom: 10 },
+  heroCard: { paddingHorizontal: 18, paddingVertical: 16, marginBottom: 16 },
+  homeTripCardPress: { marginBottom: 16 },
+  heroCardFlush: { marginBottom: 0 },
+  heroEmptyCard: { paddingTop: 18, paddingBottom: 4 },
   heroStatsRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
   heroStat: { flex: 1, minWidth: 0 },
-  heroStatLabel: { color: t.photoText, fontSize: 12, fontWeight: '600' },
-  heroStatValue: { color: t.photoText, fontSize: 18, fontWeight: '800', fontVariant: ['tabular-nums'], marginTop: 2 },
+  heroStatLabel: { color: t.glassMuted, fontSize: 12, fontWeight: '700' },
+  heroStatValue: { color: t.amount, fontSize: 20, fontWeight: '800', fontVariant: ['tabular-nums'], marginTop: 2 },
   heroCardCopy: { flex: 1, minWidth: 0 },
-  heroCardEyebrow: { color: t.photoText, fontSize: 12, fontWeight: '600' },
-  heroCardTitle: { color: t.photoText, fontSize: 19, lineHeight: 25, fontWeight: '800', marginTop: 1 },
+  heroCardEyebrow: { color: t.glassMuted, fontSize: 12, fontWeight: '700' },
+  heroCardTitle: { color: t.ink, fontSize: 22, lineHeight: 28, fontWeight: '800', marginTop: 2 },
   heroEmptyTitle: { marginBottom: 12 },
-  heroCardMeta: { color: t.photoText, fontSize: 12, fontWeight: '600', marginTop: 2 },
-  photoPill: { minHeight: 32, flexShrink: 0, justifyContent: 'center', borderRadius: 16, paddingHorizontal: 12, backgroundColor: t.photoPill },
-  photoPillText: { color: t.photoPillText, fontSize: 13, fontWeight: '800' },
+  heroCardMeta: { color: t.glassMuted, fontSize: 12, fontWeight: '700', marginTop: 3 },
+  photoPill: { minHeight: 32, flexShrink: 0, justifyContent: 'center', borderRadius: 16, paddingHorizontal: 12, ...glassChip(t, t.glassChipProgress) },
+  photoPillText: { color: t.glassChipProgressText, fontSize: 13, fontWeight: '800' },
   backText: { color: t.ink, fontSize: 28, lineHeight: 30, marginTop: -3 },
   content: { paddingHorizontal: 22, paddingTop: 14, paddingBottom: 32 },
   screenTitle: { color: t.ink, fontFamily: t.headingFamily, fontWeight: t.headingWeight, fontSize: 25, lineHeight: 33, marginBottom: 9 },
   screenDescription: { color: t.ink, fontSize: 13, lineHeight: 20, marginBottom: 22 },
   tripSettlementShortcutPress: { marginBottom: 18 },
   // 목록 행을 한 장의 유리 카드로 묶음(흐림 1개 = 행 수와 무관)
-  listCard: { paddingHorizontal: 14, paddingVertical: 2, marginBottom: 16 },
+  listCard: { paddingHorizontal: 8, paddingVertical: 6, marginBottom: 16 },
+  // 판 안 행 = 떠 보이는 유리 타일(RowGlass가 바탕). 줄 나눔 선 대신 간격
+  rowTile: { borderBottomWidth: 0, borderRadius: 16, paddingHorizontal: 12, marginVertical: 4 },
   tripSettlementShortcut: { minHeight: 65, flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 14, paddingVertical: 9 },
   tripSettlementShortcutTitle: { color: t.ink, fontSize: 15, fontWeight: '700' },
-  tripSettlementShortcutDescription: { color: t.muted, fontSize: 11, lineHeight: 17, marginTop: 3 },
+  tripSettlementShortcutDescription: { color: t.glassMuted, fontWeight: '700', fontSize: 11, lineHeight: 17, marginTop: 3 },
   accountProfileCard: { minHeight: 96, flexDirection: 'row', alignItems: 'center', gap: 13, padding: 16, marginBottom: 20 },
   accountAvatar: { width: 58, height: 58, borderRadius: 29, overflow: 'hidden', alignItems: 'center', justifyContent: 'center', backgroundColor: t.primaryPale },
   accountAvatarImage: { width: 58, height: 58 },
@@ -6997,31 +6978,31 @@ const createAppStyles = (t: Theme) => StyleSheet.create({
   accountAvatarText: { color: t.primaryPaleText, fontFamily: t.headingFamily, fontSize: 25, fontWeight: t.headingWeight },
   accountIdentity: { flex: 1, minWidth: 0 },
   accountProfileName: { color: t.ink, fontSize: 19, fontWeight: '700', marginBottom: 4 },
-  accountEmail: { color: t.muted, fontSize: 12 },
+  accountEmail: { color: t.glassMuted, fontWeight: '700', fontSize: 12 },
   accountPhotoActions: { flexDirection: 'row', alignItems: 'center', gap: 12, marginTop: 5 },
   accountPhotoAction: { minHeight: 48, justifyContent: 'center' },
   accountPhotoActionText: { color: t.link, fontSize: 11, fontWeight: '700' },
-  accountPhotoRemoveText: { color: t.muted, fontSize: 11 },
-  accountPhotoHint: { color: t.muted, fontSize: 10, marginTop: 2 },
+  accountPhotoRemoveText: { color: t.glassMuted, fontWeight: '700', fontSize: 11 },
+  accountPhotoHint: { color: t.glassMuted, fontWeight: '700', fontSize: 10, marginTop: 2 },
   accountSectionHeading: { color: t.ink, fontSize: 14, fontWeight: '700', marginBottom: 8, marginLeft: 2 },
   accountSettingsCard: { padding: 16, marginBottom: 18 },
   accountRowTitle: { color: t.ink, fontSize: 14, fontWeight: '700' },
-  accountRowDescription: { color: t.muted, fontSize: 12, lineHeight: 18, marginTop: 4 },
+  accountRowDescription: { color: t.glassMuted, fontWeight: '700', fontSize: 12, lineHeight: 18, marginTop: 4 },
   friendCodeShareRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10, marginTop: 12 },
   friendCodeValue: { backgroundColor: t.neutralPale, borderRadius: 8, paddingHorizontal: 9, paddingVertical: 6 },
   accountDivider: { height: StyleSheet.hairlineWidth, backgroundColor: t.line, marginTop: 15, marginBottom: 2 },
   accountNavigationRow: { minHeight: 48, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  accountChevron: { color: t.muted, fontSize: 24, marginRight: 5 },
+  accountChevron: { color: t.glassMuted, fontWeight: '700', fontSize: 24, marginRight: 5 },
   accountToggleRow: { minHeight: 64, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12 },
   accountToggleCopy: { flex: 1 },
   logoutButton: { minHeight: 48, marginTop: 1 },
   logoutButtonText: { color: t.secondaryText, fontSize: 15, fontWeight: '700' },
   accountCard: { padding: 16, marginBottom: 14 },
   friendCodeText: { color: t.link, fontSize: 13, fontWeight: '700', letterSpacing: 0.55 },
-  helperText: { color: t.muted, fontSize: 12, lineHeight: 18, marginTop: 5, marginBottom: 10 },
+  helperText: { color: t.glassMuted, fontWeight: '700', fontSize: 12, lineHeight: 18, marginTop: 5, marginBottom: 10 },
   formError: { color: t.dangerText, fontSize: 12, lineHeight: 18, marginTop: -7, marginBottom: 12 },
   formSuccess: { color: t.successText, fontSize: 12, lineHeight: 18, marginTop: 2, marginBottom: 12 },
-  nicknameCheckPending: { color: t.muted, fontSize: 12, lineHeight: 18, marginTop: 2, marginBottom: 12 },
+  nicknameCheckPending: { color: t.glassMuted, fontWeight: '700', fontSize: 12, lineHeight: 18, marginTop: 2, marginBottom: 12 },
   nicknameCheckError: { color: t.dangerText, fontSize: 12, lineHeight: 18, marginTop: 7, marginBottom: 12 },
   friendResultCard: { minHeight: 58, flexDirection: 'row', alignItems: 'center', gap: 10, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: t.line, paddingVertical: 8 },
   friendAddAction: { minHeight: 48, alignItems: 'center', justifyContent: 'center', borderRadius: 10, backgroundColor: t.primaryPale, marginBottom: 15 },
@@ -7037,24 +7018,24 @@ const createAppStyles = (t: Theme) => StyleSheet.create({
   friendEmptyTitle: { color: t.ink, fontSize: 16, fontWeight: '700', marginBottom: 6 },
   friendFeedback: { color: t.ink, fontSize: 12, lineHeight: 18, marginBottom: 10 },
   friendName: { color: t.ink, fontSize: 15, fontWeight: '700' },
-  requestStatus: { color: t.muted, fontSize: 11 },
+  requestStatus: { color: t.glassMuted, fontWeight: '700', fontSize: 11 },
   rejectAction: { minHeight: 48, justifyContent: 'center', paddingHorizontal: 8 },
-  rejectActionText: { color: t.muted, fontSize: 12 },
+  rejectActionText: { color: t.glassMuted, fontWeight: '700', fontSize: 12 },
   resetHeader: { flexDirection: 'row', marginBottom: 16 },
   resetNotice: { color: t.ink, fontSize: 13, lineHeight: 19, marginTop: -12, marginBottom: 12 },
   resetMetaRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8, marginBottom: 12 },
   resetEmailChip: { flexShrink: 1 },
-  resetTimer: { color: t.muted, fontSize: 13, flexShrink: 0 },
+  resetTimer: { color: t.glassMuted, fontWeight: '700', fontSize: 13, flexShrink: 0 },
   resetTimerValue: { color: t.ink, fontWeight: '700' },
   resetTimerExpired: { color: t.dangerText, fontSize: 13, fontWeight: '700', flexShrink: 0 },
   resetCodeInput: { fontSize: 24, fontWeight: '700', textAlign: 'center', letterSpacing: 8 },
   resetCardMessage: { marginTop: -4, marginBottom: 12, fontWeight: '700' },
   resetRequirements: { gap: 0, marginTop: -6, marginBottom: 12 },
   resetRequirementRow: { minHeight: 26, flexDirection: 'row', alignItems: 'center', gap: 8 },
-  resetRequirementMark: { width: 18, height: 18, borderRadius: 9, borderWidth: 1.5, borderColor: t.faint, alignItems: 'center', justifyContent: 'center' },
+  resetRequirementMark: { width: 18, height: 18, borderRadius: 9, borderWidth: 1.5, borderColor: t.glassMuted, alignItems: 'center', justifyContent: 'center' },
   resetRequirementMarkMet: { borderColor: t.successPale, backgroundColor: t.successPale },
   resetRequirementCheck: { color: t.successText, fontSize: 11, fontWeight: '800', lineHeight: 14 },
-  resetRequirementText: { flexShrink: 1, color: t.muted, fontSize: 13, fontWeight: '700' },
+  resetRequirementText: { flexShrink: 1, color: t.glassMuted, fontSize: 13, fontWeight: '700' },
   resetRequirementTextMet: { color: t.successText },
   resetLinkDisabled: { color: t.ink, fontWeight: '400' }, // 맨 배경 위: 굵기만 낮춰 비활성 표시(대비 3:1 이상 유지)
   forgotPasswordLink: { alignSelf: 'flex-end', minHeight: 44, justifyContent: 'center', marginTop: -8, marginBottom: 4 },
@@ -7065,21 +7046,21 @@ const createAppStyles = (t: Theme) => StyleSheet.create({
   disabledText: { opacity: 0.45 },
   emailComposer: { minHeight: 52, flexDirection: 'row', alignItems: 'center', borderRadius: t.radius.field, borderWidth: 1, borderColor: t.fieldEdge, backgroundColor: t.fieldBg, paddingHorizontal: 15 },
   emailLocalInput: { minWidth: 40, flex: 1, height: 50, color: t.fieldText ?? t.ink, fontSize: 16, paddingVertical: 0 },
-  emailAtSign: { color: t.muted, fontSize: 15, marginHorizontal: 6 },
+  emailAtSign: { color: t.glassMuted, fontWeight: '700', fontSize: 15, marginHorizontal: 6 },
   emailDomainButton: { minHeight: 48, flexDirection: 'row', alignItems: 'center', gap: 5, paddingLeft: 4 },
   emailDomainText: { color: t.fieldText ?? t.ink, fontSize: 13 },
-  emailDomainChevron: { color: t.fieldText ?? t.muted, fontSize: 16 },
+  emailDomainChevron: { color: t.fieldText ?? t.glassMuted, fontSize: 16 },
   emailCustomDomainInput: { width: 112, height: 48, color: t.fieldText ?? t.ink, fontSize: 14, paddingVertical: 0 },
   emailDomainOptions: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 9 },
   emailDomainOption: { minHeight: 48, justifyContent: 'center', borderRadius: 24, paddingHorizontal: 11, backgroundColor: t.secondaryBg },
   emailDomainOptionSelected: { backgroundColor: t.primaryPale, borderColor: t.primary },
-  emailDomainOptionText: { color: t.muted, fontSize: 12 },
+  emailDomainOptionText: { color: t.glassMuted, fontWeight: '700', fontSize: 12 },
   emailDomainOptionTextSelected: { color: t.primaryPaleText, fontWeight: '700' },
   passwordRequirements: { gap: 6, marginTop: -6, marginBottom: 14 },
   compactPasswordRequirements: { gap: 4, marginTop: -5, marginBottom: 10 },
   passwordRequirementRow: { flexDirection: 'row', alignItems: 'center', gap: 7 },
-  passwordRequirementMark: { width: 16, color: t.muted, fontSize: 13, textAlign: 'center' },
-  passwordRequirementText: { color: t.muted, fontSize: 12 },
+  passwordRequirementMark: { width: 16, color: t.glassMuted, fontSize: 13, textAlign: 'center' },
+  passwordRequirementText: { color: t.glassMuted, fontWeight: '700', fontSize: 12 },
   passwordRequirementMet: { color: t.link, fontWeight: '700' },
   passwordMatchHint: { color: t.dangerText, fontSize: 12, marginTop: -7, marginBottom: 12 },
   authOtpHint: { color: t.ink, fontSize: 12, lineHeight: 18, textAlign: 'center', marginTop: 3, marginBottom: 14 },
@@ -7104,11 +7085,11 @@ const createAppStyles = (t: Theme) => StyleSheet.create({
   authDiagnostic: { alignSelf: 'stretch', padding: 12, borderWidth: 1, borderColor: t.line, borderRadius: 10, marginVertical: 8 },
   authDiagnosticTitle: { color: t.ink, fontSize: 14, fontWeight: '700', lineHeight: 21 },
   authDiagnosticText: { color: t.ink, fontSize: 13, lineHeight: 19 },
-  accountFootnote: { color: t.muted, fontSize: 11, textAlign: 'center', marginTop: 8 },
+  accountFootnote: { color: t.glassMuted, fontWeight: '700', fontSize: 11, textAlign: 'center', marginTop: 8 },
   journalContent: { paddingHorizontal: 24, paddingTop: 10, paddingBottom: 28 },
   // 홈 대표 카드 = 내용 판(solid, 모서리 20). 표지 히어로 개편은 261216_16
   homeTripCardPressed: { transform: [{ scale: 0.98 }] },
-  neutralChip: { minHeight: 26, justifyContent: 'center', borderRadius: 13, paddingHorizontal: 10, backgroundColor: t.neutralPale },
+  neutralChip: { minHeight: 26, justifyContent: 'center', borderRadius: 13, paddingHorizontal: 10, ...glassChip(t, t.secondaryGlass) },
   neutralChipText: { color: t.neutralText, fontSize: 12, fontWeight: '700' },
   statusChip: { minHeight: 26, justifyContent: 'center', borderRadius: 13, paddingHorizontal: 10 },
   statusChipText: { fontSize: 12, fontWeight: '700' },
@@ -7116,44 +7097,45 @@ const createAppStyles = (t: Theme) => StyleSheet.create({
   journalSectionTitle: { color: t.ink, fontFamily: t.headingFamily, fontWeight: t.headingWeight, fontSize: 17 },
   journalSeeAll: { color: t.ink, fontSize: 13, fontWeight: '700' },
   journalSeeAllButton: { minHeight: 44, justifyContent: 'center', paddingLeft: 8 },
-  journalTripRow: { minHeight: 66, flexDirection: 'row', alignItems: 'center', borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: t.line, paddingVertical: 6 },
+  journalTripRow: { minHeight: 66, flexDirection: 'row', alignItems: 'center', borderRadius: 16, paddingHorizontal: 12, marginVertical: 4, paddingVertical: 6 },
   journalTimeline: { width: 92, minHeight: 54, justifyContent: 'center', paddingLeft: 18, marginRight: 9 },
   journalTimelineRail: { position: 'absolute', left: 5, top: 0, bottom: 0, width: 1, backgroundColor: t.accentRust },
   journalTimelineDot: { position: 'absolute', left: 2, top: 23, width: 8, height: 8, borderRadius: 4, borderWidth: 1.5, borderColor: t.accentRust, backgroundColor: t.bg, zIndex: 1 },
   journalTripThumbnail: { width: 72, height: 54, borderRadius: 10, overflow: 'hidden', position: 'relative' },
   journalTripCopy: { flex: 1, minWidth: 0, paddingVertical: 3 },
   journalTripTopline: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 5 },
-  journalTripDate: { color: t.muted, fontSize: 9, flex: 1 },
+  journalTripDate: { color: t.glassMuted, fontWeight: '700', fontSize: 9, flex: 1 },
   journalTripStatus: { fontSize: 9, fontWeight: '700' },
   journalStatusSettled: { color: t.successText },
   journalStatusInProgress: { color: t.primaryPaleText },
-  journalStatusEnded: { color: t.muted },
+  journalStatusEnded: { color: t.glassMuted },
   journalStatusPending: { color: t.warnText },
   journalTripMainline: { flexDirection: 'row', alignItems: 'flex-end', justifyContent: 'space-between', marginTop: 3 },
   journalTripTitleBlock: { flex: 1, minWidth: 0, marginRight: 8 },
-  journalTripName: { color: t.ink, fontFamily: t.headingFamily, fontWeight: t.headingWeight, fontSize: 18, lineHeight: 22 },
-  journalTripNote: { color: t.muted, fontSize: 10, marginTop: 1 },
+  journalTripName: { color: t.ink, fontFamily: t.headingFamily, fontWeight: '800', fontSize: 18, lineHeight: 22 },
+  journalTripNote: { color: t.glassMuted, fontWeight: '700', fontSize: 10, marginTop: 1 },
   journalTripAmountBlock: { alignItems: 'flex-end' },
-  journalTripAmount: { color: t.ink, fontFamily: t.headingFamily, fontSize: 12 },
-  journalTripPeople: { color: t.muted, fontSize: 10, marginTop: 2 },
+  journalTripAmount: { color: t.ink, fontFamily: t.headingFamily, fontSize: 12, fontWeight: '800' },
+  journalTripPeople: { color: t.glassMuted, fontWeight: '700', fontSize: 10, marginTop: 2 },
   journalLocalNote: { color: t.ink, fontSize: 10, textAlign: 'center', marginTop: 18 },
   bottomNavigation: { position: 'absolute', left: BOTTOM_NAV_SIDE, bottom: BOTTOM_NAV_GAP, height: BOTTOM_NAV_HEIGHT, flexDirection: 'row', alignItems: 'center', paddingHorizontal: 6, paddingVertical: 5 },
   tabItem: { flex: 1, minWidth: 0, alignSelf: 'stretch', alignItems: 'center', justifyContent: 'center' },
   // 선택 = 안쪽 tabSelected 알약 + tabIconOn 글자 800 (v3 구성안 §4)
-  tabSelectedCapsule: { ...StyleSheet.absoluteFill, borderRadius: 999, backgroundColor: t.tabSelected },
+  // 고른 탭 = 밝은 유리 캡슐 (v4c §1·§10, 렌즈 없음)
+  tabSelectedCapsule: { ...StyleSheet.absoluteFill, borderRadius: 999, ...glassChip(t, t.glassTabSelected) },
   tabIconWrap: { width: 26, height: 24, alignItems: 'center', justifyContent: 'center' },
   tabIconDisabled: { opacity: 0.5 },
   navIcon: { width: 22, height: 22, tintColor: t.tabIcon },
   activeNavIcon: { tintColor: t.tabIconOn },
   navFriendBadge: { position: 'absolute', width: 8, height: 8, borderRadius: 4, top: -1, right: -1, backgroundColor: t.navSelectedDot, borderWidth: 1, borderColor: t.surface },
   tabLabel: { color: t.tabIcon, fontSize: 12, fontWeight: '700', marginTop: 2, paddingHorizontal: 2 },
-  activeTabLabel: { color: t.tabIconOn, fontWeight: '800' },
+  activeTabLabel: { color: t.glassTabOn, fontWeight: '800' },
   tabLabelDisabled: { color: t.disabledText },
   // 맨 배경(유리 밖) 위 작은 글자: ink만 (디자인가이드, 261216_11). 유리 위에서도 쓰는 스타일에 덧씌움
   onBareInk: { color: t.ink },
   eyebrow: { color: t.ink, fontSize: 10, fontWeight: '700', letterSpacing: 1.8, marginBottom: 10 },
-  pageTitle: { color: t.ink, fontFamily: t.headingFamily, fontSize: 29, lineHeight: 38, fontWeight: t.headingWeight, letterSpacing: -0.3 },
-  pageDescription: { color: t.muted, fontSize: 14, lineHeight: 21, marginTop: 9, marginBottom: 22 },
+  pageTitle: { color: t.ink, fontFamily: t.headingFamily, fontSize: 29, lineHeight: 38, fontWeight: '800', letterSpacing: -0.3 },
+  pageDescription: { color: t.glassMuted, fontWeight: '700', fontSize: 14, lineHeight: 21, marginTop: 9, marginBottom: 22 },
   // 버튼 바탕·모서리(알약)·눌림은 GlassButton(src/components/GlassButton.tsx). 여기는 크기·여백만
   primaryButton: { minHeight: 52, marginTop: 4, marginBottom: 20, paddingHorizontal: 18 },
   primaryButtonText: { color: t.onPrimary, fontSize: 17, fontWeight: '700' },
@@ -7168,67 +7150,67 @@ const createAppStyles = (t: Theme) => StyleSheet.create({
   disabledButton: { borderColor: t.disabledBg, backgroundColor: t.disabledBg, boxShadow: 'none' },
   disabledButtonText: { color: t.disabledText },
   sectionTitleRow: { flexDirection: 'row', alignItems: 'center', marginTop: 4, marginBottom: 12, paddingBottom: 8, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: t.line },
-  sectionTitle: { color: t.ink, fontFamily: t.headingFamily, fontSize: 18, fontWeight: t.headingWeight },
+  sectionTitle: { color: t.ink, fontFamily: t.headingFamily, fontSize: 18, fontWeight: '800' },
   sectionTrailing: { color: t.ink, fontSize: 12, marginLeft: 8 },
-  groupCard: { minHeight: 56, flexDirection: 'row', alignItems: 'center', backgroundColor: 'transparent', borderRadius: 0, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: t.line, paddingHorizontal: 3, paddingVertical: 13, marginBottom: 2 },
+  groupCard: { minHeight: 56, flexDirection: 'row', alignItems: 'center', backgroundColor: 'transparent', borderRadius: 16, paddingHorizontal: 12, marginVertical: 4, paddingVertical: 13 },
   groupInvitationRefreshButton: { width: 44, height: 44, marginLeft: 'auto', alignItems: 'center', justifyContent: 'center', borderRadius: 22 },
   groupInvitationRefreshIcon: { color: t.ink, fontSize: 21, lineHeight: 26 },
   groupInvitationCard: { minHeight: 66, flexDirection: 'row', alignItems: 'center', gap: 12, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: t.line, paddingVertical: 12 },
   groupInvitationEmpty: { color: t.ink, fontSize: 12, paddingVertical: 11 },
   groupActivityStatus: { minHeight: 54, flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 10 },
   groupActivityEmpty: { color: t.ink, fontSize: 13, paddingVertical: 13 },
-  groupActivityRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 11, paddingVertical: 12, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: t.line },
+  groupActivityRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 11, paddingVertical: 12, borderRadius: 16, paddingHorizontal: 12, marginVertical: 4 },
   groupActivityDot: { width: 8, height: 8, borderRadius: 4, marginTop: 5, backgroundColor: t.primary },
   groupActivityContent: { flex: 1 },
   groupActivityLabel: { color: t.ink, fontSize: 13, fontWeight: '600' },
   groupActivityExpense: { color: t.ink, fontSize: 13, lineHeight: 19, marginTop: 4 },
-  groupActivityMeta: { color: t.muted, fontSize: 11, marginTop: 5 },
+  groupActivityMeta: { color: t.glassMuted, fontWeight: '700', fontSize: 11, marginTop: 5 },
   groupActivityMore: { minHeight: 46, alignItems: 'center', justifyContent: 'center', marginTop: 6 },
   groupActivityMoreText: { color: t.link, fontSize: 13, fontWeight: '700' },
   groupInvitationAccept: { minWidth: 72, minHeight: 44, borderWidth: 1, borderColor: t.primary, borderRadius: 6, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 12 },
   groupInvitationAcceptText: { color: t.link, fontSize: 13, fontWeight: '700' },
   memberChipFlow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 18 },
-  memberChip: { maxWidth: '100%', minHeight: 38, flexDirection: 'row', alignItems: 'center', gap: 6, borderRadius: 20, backgroundColor: t.surfaceAlt, paddingHorizontal: 10, paddingVertical: 6 },
+  memberChip: { maxWidth: '100%', minHeight: 38, flexDirection: 'row', alignItems: 'center', gap: 6, borderRadius: 20, ...glassChip(t, t.secondaryGlass), paddingHorizontal: 10, paddingVertical: 6 },
   memberChipPending: { borderColor: t.primary, backgroundColor: t.primaryPale },
   memberChipRemoved: { borderColor: t.line, backgroundColor: t.neutralPale },
   memberChipName: { maxWidth: 150, color: t.ink, fontSize: 12, fontWeight: '700', flexShrink: 1 },
   memberChipBadge: { color: t.primaryPaleText, fontSize: 10, fontWeight: '800' },
-  memberChipMeta: { color: t.muted, fontSize: 10, fontWeight: '600' },
+  memberChipMeta: { color: t.glassMuted, fontSize: 10, fontWeight: '700' },
   memberChipPendingText: { color: t.primaryPaleText, fontWeight: '800' },
-  memberChipRemovedText: { color: t.muted, fontWeight: '800' },
+  memberChipRemovedText: { color: t.glassMuted, fontWeight: '800' },
   dashboardStatsRow: { flexDirection: 'row', gap: 8, marginBottom: 18 },
   dashboardStat: { flex: 1, minWidth: 0, minHeight: 80, borderRadius: 5, backgroundColor: t.primaryPale, paddingHorizontal: 12, paddingVertical: 13, justifyContent: 'center' },
-  dashboardStatLabel: { color: t.muted, fontSize: 11, fontWeight: '600' },
+  dashboardStatLabel: { color: t.glassMuted, fontSize: 11, fontWeight: '700' },
   dashboardStatValue: { color: t.primaryPaleText, fontSize: 19, fontWeight: '800', marginTop: 8 },
   dashboardStatValueCompact: { fontSize: 15 },
-  dashboardStatUnit: { color: t.muted, fontSize: 11, fontWeight: '600' },
+  dashboardStatUnit: { color: t.glassMuted, fontSize: 11, fontWeight: '700' },
   groupIcon: { width: 46, height: 46, borderRadius: 23, backgroundColor: t.primaryPale, alignItems: 'center', justifyContent: 'center', marginRight: 13 },
   groupIconText: { color: t.primaryPaleText, fontFamily: t.headingFamily, fontSize: 19, fontWeight: t.headingWeight },
   cardMain: { flex: 1 },
-  cardTitle: { color: t.ink, fontFamily: t.headingFamily, fontSize: 17, fontWeight: t.headingWeight },
-  cardDescription: { color: t.muted, fontSize: 12, lineHeight: 18, marginTop: 5 },
-  chevron: { color: t.muted, fontSize: 24, marginLeft: 10 },
-  tripCard: { backgroundColor: 'transparent', borderRadius: 0, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: t.line, paddingHorizontal: 3, paddingVertical: 14, marginBottom: 2 },
-  tripRecordCard: { backgroundColor: 'transparent', borderRadius: 0, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: t.line, paddingHorizontal: 3, paddingVertical: 14, marginBottom: 2 },
+  cardTitle: { color: t.ink, fontFamily: t.headingFamily, fontSize: 17, fontWeight: '800' },
+  cardDescription: { color: t.glassMuted, fontWeight: '700', fontSize: 12, lineHeight: 18, marginTop: 5 },
+  chevron: { color: t.glassMuted, fontWeight: '700', fontSize: 24, marginLeft: 10 },
+  tripCard: { backgroundColor: 'transparent', borderRadius: 16, paddingHorizontal: 12, marginVertical: 4, paddingVertical: 14 },
+  tripRecordCard: { backgroundColor: 'transparent', borderRadius: 16, paddingHorizontal: 12, marginVertical: 4, paddingVertical: 14 },
   tripRecordTop: { flexDirection: 'row', alignItems: 'center' },
   tripRecordGroupIcon: { width: 34, height: 34, borderRadius: 17, backgroundColor: t.primaryPale, alignItems: 'center', justifyContent: 'center', marginRight: 10 },
   tripRecordGroupIconText: { color: t.primaryPaleText, fontFamily: t.headingFamily, fontSize: 14, fontWeight: t.headingWeight },
   tripRecordGroupName: { color: t.ink, fontSize: 12, fontWeight: '700' },
-  tripRecordMemberCount: { color: t.muted, fontSize: 10, marginTop: 2 },
+  tripRecordMemberCount: { color: t.glassMuted, fontWeight: '700', fontSize: 10, marginTop: 2 },
   tripRecordName: { color: t.ink, fontFamily: t.headingFamily, fontSize: 20, fontWeight: t.headingWeight, marginTop: 14 },
-  tripRecordDate: { color: t.muted, fontSize: 11, marginTop: 5 },
+  tripRecordDate: { color: t.glassMuted, fontWeight: '700', fontSize: 11, marginTop: 5 },
   tripRecordFooter: { minHeight: 38, flexDirection: 'row', alignItems: 'flex-end', justifyContent: 'space-between', borderTopWidth: 1, borderTopColor: t.line, marginTop: 13, paddingTop: 10 },
-  tripRecordExpenseCount: { color: t.muted, fontSize: 11, fontWeight: '600' },
+  tripRecordExpenseCount: { color: t.glassMuted, fontSize: 11, fontWeight: '700' },
   tripRecordTotal: { color: t.ink, fontFamily: t.headingFamily, fontSize: 14, fontWeight: '400' },
   settlementStatusBadge: { minHeight: 26, flexDirection: 'row', alignItems: 'center', alignSelf: 'flex-start', borderRadius: 13, paddingHorizontal: 10, gap: 5 },
-  completedBadge: { backgroundColor: t.successPale },
-  openBadge: { backgroundColor: t.warnPale },
+  completedBadge: glassChip(t, t.glassChipDone),
+  openBadge: glassChip(t, t.glassChipWait),
   settlementStatusDot: { width: 6, height: 6, borderRadius: 3 },
   completedDot: { backgroundColor: t.success },
   openDot: { backgroundColor: t.warnText },
   settlementStatusBadgeText: { fontSize: 12, fontWeight: '700' },
-  completedBadgeText: { color: t.successText },
-  openBadgeText: { color: t.warnText },
+  completedBadgeText: { color: t.glassChipDoneText },
+  openBadgeText: { color: t.glassChipWaitText },
   tripRecordTrailing: { flexDirection: 'row', alignItems: 'center' },
   settlementTripTitle: { flex: 1, marginRight: 8 },
   tripCardTop: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
@@ -7238,31 +7220,33 @@ const createAppStyles = (t: Theme) => StyleSheet.create({
   mapView: { flex: 1 },
   mapEmptyOverlay: { position: 'absolute', alignSelf: 'center', top: '42%', maxWidth: '78%', paddingHorizontal: 15, paddingVertical: 11, borderRadius: 10, backgroundColor: t.surface, alignItems: 'center' },
   mapEmptyOverlayTitle: { color: t.ink, fontSize: 12, fontWeight: '700' },
-  mapEmptyOverlayText: { color: t.muted, fontSize: 10, textAlign: 'center', marginTop: 3 },
+  mapEmptyOverlayText: { color: t.glassMuted, fontWeight: '700', fontSize: 10, textAlign: 'center', marginTop: 3 },
   mapPrivacyNote: { color: t.ink, fontSize: 10, lineHeight: 15, marginBottom: 12 },
   mapPhotoThumb: { width: 46, height: 46, borderRadius: 6, backgroundColor: t.skeleton, marginRight: 10 },
   mapPhotoCoordinates: { color: t.ink, fontSize: 10, marginTop: 3 },
   destinationRow: { minHeight: 72, flexDirection: 'row', alignItems: 'center', backgroundColor: 'transparent', borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: t.line, paddingHorizontal: 3, paddingVertical: 11, marginBottom: 2 },
-  settlementRecordCard: { backgroundColor: 'transparent', borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: t.line, paddingHorizontal: 3, paddingVertical: 14, marginBottom: 2 },
+  settlementRecordCard: { backgroundColor: 'transparent', borderRadius: 16, paddingHorizontal: 12, marginVertical: 4, paddingVertical: 14 },
   settlementRecordSummary: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 3 },
   emptyCard: { paddingVertical: 24, paddingHorizontal: 18, alignItems: 'center', marginBottom: 16 },
   emptyIcon: { width: 40, height: 40, tintColor: t.tabIcon, marginBottom: 10 },
   emptyTitle: { color: t.ink, fontFamily: t.headingFamily, fontSize: 17, fontWeight: t.headingWeight, textAlign: 'center' },
-  emptyDescription: { color: t.muted, fontSize: 13, lineHeight: 19, textAlign: 'center', marginTop: 7 },
+  emptyDescription: { color: t.glassMuted, fontWeight: '700', fontSize: 13, lineHeight: 19, textAlign: 'center', marginTop: 7 },
   field: { marginBottom: 14 },
   fieldLabel: { color: t.ink, fontSize: 13, fontWeight: '700', marginBottom: 6, marginTop: 2 },
   fieldHint: { color: t.ink, fontSize: 12, lineHeight: 18, marginTop: -3, marginBottom: 10 },
-  input: { minHeight: 52, borderRadius: t.radius.field, borderWidth: 1, borderColor: t.fieldEdge, backgroundColor: t.fieldBg, paddingHorizontal: 15, color: t.fieldText ?? t.ink, fontSize: 16 },
-  inputFocused: { borderWidth: 2, borderColor: t.focusEdge, paddingHorizontal: 14 },
-  inputError: { borderWidth: 2, borderColor: t.dangerText, paddingHorizontal: 14 },
+  // 입력칸 = GlassSurface field(오목한 유리, 흐림 없음)가 바탕·테두리, TextInput은 글자만
+  inputShell: { borderRadius: t.radius.field },
+  input: { minHeight: 52, paddingHorizontal: 15, color: t.fieldText ?? t.ink, fontSize: 16 },
+  inputFocused: { borderWidth: 2, borderColor: t.focusEdge },
+  inputError: { borderWidth: 2, borderColor: t.dangerText },
   fieldErrorText: { color: t.dangerText, fontSize: 13, lineHeight: 19, marginTop: 6 },
   inputWithAction: { position: 'relative', justifyContent: 'center' },
   inputWithActionInput: { paddingRight: 68 },
   inputTrailingAction: { position: 'absolute', right: 1, top: 1, bottom: 1, width: 46, alignItems: 'center', justifyContent: 'center' },
-  passwordEyeIcon: { width: 20, height: 14, borderWidth: 1.5, borderColor: t.fieldText ?? t.muted, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
-  passwordEyePupil: { width: 5, height: 5, borderRadius: 3, backgroundColor: t.fieldText ?? t.muted },
-  passwordEyeSlash: { position: 'absolute', width: 24, height: 1.5, backgroundColor: t.fieldText ?? t.muted, transform: [{ rotate: '45deg' }] },
-  amountInputRow: { minHeight: 52, borderRadius: t.radius.field, borderWidth: 1, borderColor: t.fieldEdge, backgroundColor: t.fieldBg, paddingHorizontal: 15, flexDirection: 'row', alignItems: 'center' },
+  passwordEyeIcon: { width: 20, height: 14, borderWidth: 1.5, borderColor: t.fieldText ?? t.glassMuted, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
+  passwordEyePupil: { width: 5, height: 5, borderRadius: 3, backgroundColor: t.fieldText ?? t.glassMuted },
+  passwordEyeSlash: { position: 'absolute', width: 24, height: 1.5, backgroundColor: t.fieldText ?? t.glassMuted, transform: [{ rotate: '45deg' }] },
+  amountInputRow: { minHeight: 52, borderRadius: t.radius.field, paddingHorizontal: 15, flexDirection: 'row', alignItems: 'center' },
   amountInput: { flex: 1, minHeight: 48, paddingVertical: 0, color: t.ink, fontSize: 17, fontWeight: '700' },
   amountCurrency: { color: t.ink, fontSize: 15, fontWeight: '700', marginLeft: 8 },
   inlineKeyboardDone: { minHeight: 48, paddingHorizontal: 8, justifyContent: 'center' },
@@ -7303,11 +7287,11 @@ const createAppStyles = (t: Theme) => StyleSheet.create({
   memberRemoveText: { color: t.ink, fontSize: 23, lineHeight: 26 },
   memberHint: { color: t.ink, fontSize: 12, lineHeight: 18, marginTop: -3, marginBottom: 19 },
   chipWrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 20 },
-  chip: { minHeight: 36, alignItems: 'center', justifyContent: 'center', borderRadius: 18, paddingHorizontal: 15, backgroundColor: t.surfaceAlt },
+  chip: { minHeight: 36, alignItems: 'center', justifyContent: 'center', borderRadius: 18, paddingHorizontal: 15, ...glassChip(t, t.secondaryGlass) },
   // 고르는 칩의 선택 = primary 단색 + onPrimary (v3 구성안 §4)
-  selectedChip: { backgroundColor: t.primary },
-  chipText: { color: t.ink, fontSize: 13, fontWeight: '600' },
-  selectedChipText: { color: t.onPrimary },
+  selectedChip: { backgroundColor: t.glassChipProgress, borderColor: t.glassTabOn },
+  chipText: { color: t.ink, fontSize: 13, fontWeight: '700' },
+  selectedChipText: { color: t.glassChipProgressText, fontWeight: '800' },
   expenseLockedNote: { color: t.ink, fontSize: 13, textAlign: 'center', marginBottom: 8 },
   dangerZone: { marginTop: 24 },
   addExpenseFab: { position: 'absolute', right: BOTTOM_NAV_SIDE },
@@ -7316,15 +7300,15 @@ const createAppStyles = (t: Theme) => StyleSheet.create({
   editTripButtonText: { color: t.link, fontSize: 12, fontWeight: '700' },
   deleteGroupAction: { minHeight: 48, marginTop: 10, alignItems: 'center', justifyContent: 'center' },
   deleteGroupActionText: { color: t.dangerText, fontSize: 13, fontWeight: '700' },
-  summaryLabel: { color: t.muted, fontSize: 13 },
+  summaryLabel: { color: t.glassMuted, fontWeight: '700', fontSize: 13 },
   tripStatusRow: { flexDirection: 'row', alignItems: 'center', marginTop: 12, gap: 6, flexWrap: 'wrap' },
   tripPhaseBadge: { minHeight: 24, justifyContent: 'center', paddingHorizontal: 9, borderRadius: 12 },
-  tripPhasePlanned: { backgroundColor: t.neutralPale },
-  tripPhaseActive: { backgroundColor: t.primaryPale },
-  tripPhaseEnded: { backgroundColor: t.neutralPale },
+  tripPhasePlanned: glassChip(t, t.secondaryGlass),
+  tripPhaseActive: glassChip(t, t.glassChipProgress),
+  tripPhaseEnded: glassChip(t, t.secondaryGlass),
   tripPhaseBadgeText: { color: t.ink, fontSize: 10, fontWeight: '700' },
-  settledDate: { color: t.muted, fontSize: 11 },
-  expenseCard: { backgroundColor: 'transparent', borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: t.line, borderRadius: 0, paddingHorizontal: 3, paddingVertical: 13, marginBottom: 1 },
+  settledDate: { color: t.glassMuted, fontWeight: '700', fontSize: 11 },
+  expenseCard: { backgroundColor: 'transparent', borderRadius: 16, paddingHorizontal: 12, marginVertical: 4, paddingVertical: 13 },
   expenseTop: { flexDirection: 'row', alignItems: 'center' },
   expenseActions: { flexDirection: 'row', justifyContent: 'flex-end', gap: 8, marginTop: 8 },
   expenseActionButton: { minWidth: 48, minHeight: 48, paddingHorizontal: 10, borderRadius: 24, backgroundColor: t.secondaryBg, alignItems: 'center', justifyContent: 'center' },
@@ -7332,27 +7316,27 @@ const createAppStyles = (t: Theme) => StyleSheet.create({
   expenseDeleteText: { color: t.warnText, fontSize: 11, fontWeight: '700' },
   expenseAmount: { color: t.ink, fontSize: 14, fontWeight: '800', marginLeft: 10 },
   settlementTotal: { padding: 18, marginTop: 14, marginBottom: 20 },
-  settlementTotalMeta: { color: t.muted, fontSize: 13, fontWeight: '600', marginBottom: 8 },
-  settlementTotalAmount: { color: t.ink, fontSize: 32, lineHeight: 40, fontWeight: '800', fontVariant: ['tabular-nums'], marginTop: 2 },
+  settlementTotalMeta: { color: t.glassMuted, fontSize: 13, fontWeight: '700', marginBottom: 8 },
+  settlementTotalAmount: { color: t.amount, fontSize: 32, lineHeight: 40, fontWeight: '800', fontVariant: ['tabular-nums'], marginTop: 2 },
   formCard: { padding: 16, marginTop: 6, marginBottom: 16 },
   settlementStatusCard: { padding: 16, marginTop: 4, marginBottom: 20 },
   settlementStatusCardDone: { borderWidth: 1, borderColor: t.success },
   settlementStatusCopy: { flexDirection: 'row', alignItems: 'center', gap: 10 },
-  settlementStatusDescription: { flex: 1, color: t.muted, fontSize: 12, lineHeight: 18 },
+  settlementStatusDescription: { flex: 1, color: t.glassMuted, fontSize: 12, lineHeight: 18 },
   settlementStatusAction: { width: '100%', minHeight: 54, marginTop: 4, marginBottom: 20, paddingHorizontal: 18 },
   settlementDoneText: { flex: 1, color: t.successText, fontSize: 13, fontWeight: '600', lineHeight: 19 },
   settlementStatusActionText: { color: t.onSuccess, fontSize: 17, fontWeight: '700' },
-  balanceCard: { paddingHorizontal: 16, marginBottom: 21 },
-  balanceRow: { minHeight: 55, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: t.line },
+  balanceCard: { paddingHorizontal: 8, paddingVertical: 6, marginBottom: 21 },
+  balanceRow: { minHeight: 55, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', borderRadius: 16, paddingHorizontal: 12, marginVertical: 4 },
   lastRow: { borderBottomWidth: 0 },
-  balanceName: { color: t.ink, fontSize: 14, fontWeight: '700' },
-  balanceAmount: { fontSize: 13, fontWeight: '700' },
+  balanceName: { color: t.ink, fontSize: 14, fontWeight: '800' },
+  balanceAmount: { fontSize: 14, fontWeight: '800', fontVariant: ['tabular-nums'] },
   receive: { color: t.successText },
   pay: { color: t.warnText },
   even: { color: t.ink },
-  transferCard: { paddingHorizontal: 12, paddingVertical: 4, marginBottom: 14 },
-  transferRow: { minHeight: 46, flexDirection: 'row', alignItems: 'center', paddingVertical: 6, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: t.line },
-  transferRowMine: { backgroundColor: t.primaryPale, borderRadius: 12, borderBottomColor: 'transparent', paddingHorizontal: 10, marginVertical: 3 },
+  transferCard: { paddingHorizontal: 8, paddingVertical: 6, marginBottom: 14 },
+  transferRow: { minHeight: 46, flexDirection: 'row', alignItems: 'center', paddingVertical: 8, borderRadius: 16, paddingHorizontal: 12, marginVertical: 4 },
+  transferRowMine: { backgroundColor: t.glassChipProgress },
   transferCopy: { flex: 1, minWidth: 0, gap: 3 },
   transferMineChip: { alignSelf: 'flex-start', minHeight: 24, justifyContent: 'center', borderRadius: 12, borderWidth: 1, borderColor: t.primary, paddingHorizontal: 8 },
   transferMineChipText: { color: t.ink, fontSize: 12, fontWeight: '700' },
@@ -7362,11 +7346,11 @@ const createAppStyles = (t: Theme) => StyleSheet.create({
   transferNumber: { width: 25, height: 25, borderRadius: 13, backgroundColor: t.primaryPale, alignItems: 'center', justifyContent: 'center', marginRight: 10 },
   transferNumberText: { color: t.primaryPaleText, fontSize: 11, fontWeight: '800' },
   transferText: { color: t.ink, fontSize: 13 },
-  transferName: { color: t.ink, fontWeight: '700' },
-  transferAmount: { color: t.ink, fontSize: 13, fontWeight: '800', marginLeft: 6, fontVariant: ['tabular-nums'] },
+  transferName: { color: t.ink, fontWeight: '800' },
+  transferAmount: { color: t.amount, fontSize: 15, fontWeight: '800', marginLeft: 6, fontVariant: ['tabular-nums'] },
   transferAmountMine: { fontSize: 17 },
   transferConfirm: { minHeight: 40, justifyContent: 'center', paddingHorizontal: 10, borderWidth: 1, borderColor: t.success, borderRadius: 5, marginLeft: 8 },
-  transferConfirmed: { backgroundColor: t.successPale },
+  transferConfirmed: glassChip(t, t.glassChipDone),
   transferConfirmText: { color: t.successText, fontSize: 11, fontWeight: '700' },
   emptyTransfer: { color: t.ink, fontSize: 13, textAlign: 'center', paddingVertical: 20 },
   settlementNote: { color: t.ink, fontSize: 11, lineHeight: 17, textAlign: 'center', marginBottom: 12 },

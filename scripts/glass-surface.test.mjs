@@ -3,7 +3,6 @@ import test from 'node:test';
 import { resolveGlassSurface } from '../src/domain/glassSurface.ts';
 
 // 글래스 v4c 구성안 §2·§10: panel·strong = 흐림 → 진한 대체(flat), row·field = 채움만(tint), 줄이기 = v3 불투명 판(solid).
-// photo(v3 사진 유리)는 흐림 → flat, solid는 항상 판.
 const base = {
   kind: 'panel',
   reduced: false,
@@ -13,21 +12,11 @@ const base = {
   blurTargetReady: true,
 };
 const resolve = (patch) => resolveGlassSurface({ ...base, ...patch });
-const BLURRED = ['panel', 'strong', 'photo'];
+const BLURRED = ['panel', 'strong'];
 
-test('solid is always a solid panel (reduced or not, any platform)', () => {
-  for (const platform of ['android', 'ios', 'web']) {
-    for (const reduced of [true, false]) {
-      assert.equal(resolve({ kind: 'solid', platform, reduced }), 'solid');
-      assert.equal(resolve({ kind: 'solid', platform, reduced, apiLevel: 26, blurEnabled: false, blurTargetReady: false }), 'solid');
-    }
-  }
-});
-
-test('reduced: panel·strong·row·field → opaque v3 panel, photo → flat', () => {
+test('reduced: panel·strong·row·field → opaque v3 panel', () => {
   for (const platform of ['android', 'ios']) {
     for (const kind of ['panel', 'strong', 'row', 'field']) assert.equal(resolve({ kind, platform, reduced: true }), 'solid');
-    assert.equal(resolve({ kind: 'photo', platform, reduced: true }), 'flat');
   }
 });
 
@@ -60,7 +49,7 @@ test('Android 11 or lower, missing target, blur switched off or unknown platform
 
 test('exhaustive: result is never empty and follows the kind', () => {
   const bools = [true, false];
-  const kinds = ['panel', 'strong', 'row', 'field', 'photo', 'solid'];
+  const kinds = ['panel', 'strong', 'row', 'field'];
   let count = 0;
   for (const kind of kinds) {
     for (const platform of ['android', 'ios', 'web']) {
@@ -70,9 +59,7 @@ test('exhaustive: result is never empty and follows the kind', () => {
           const out = resolveGlassSurface(input);
           count += 1;
           assert.ok(['blur', 'flat', 'tint', 'solid'].includes(out), JSON.stringify(input));
-          if (kind === 'solid') assert.equal(out, 'solid');
-          if (kind === 'photo') assert.ok(out === 'blur' || out === 'flat');
-          if (reduced && kind !== 'solid') assert.equal(out, kind === 'photo' ? 'flat' : 'solid');
+          if (reduced) assert.equal(out, 'solid');
           if (!reduced && (kind === 'row' || kind === 'field')) assert.equal(out, 'tint');
           if (out === 'blur') {
             assert.ok(BLURRED.includes(kind));

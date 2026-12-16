@@ -20,6 +20,7 @@ import {
   Text,
   TextInput,
   View,
+  useWindowDimensions,
   type ScrollViewInstance,
   type TextInputInstance,
 } from 'react-native';
@@ -41,6 +42,8 @@ import { PhotoMapMarker } from './src/components/PhotoMapMarker';
 import { MapMemoryPoc } from './src/components/MapMemoryPoc';
 import { getMapPhotoRegion, getTripMapRepresentatives, hasMapCoordinates } from './src/domain/photoLocation';
 import { TripFallbackCover } from './src/components/TripFallbackCover';
+import { BlurTargetContext, GlassSurface, type BlurTargetRef } from './src/components/GlassSurface';
+import { BlurTargetView } from 'expo-blur';
 import { getTripCoverPhoto, getTripFallbackCoverOption } from './src/domain/tripCoverPhoto';
 import { parseTripDateRange, type EditableTripDetails } from './src/domain/tripEditing';
 import { getExpenseMemberChoices, removeTripExpense, replaceTripExpense } from './src/domain/expenseEditing';
@@ -106,6 +109,9 @@ WebBrowser.maybeCompleteAuthSession();
 // 지도 탭·3D 지도 실험 화면은 개발할 때 켠다 (승인2: 지금은 비활성)
 const ENABLE_MAP_TAB = false;
 const ENABLE_MAP_POC = false;
+
+// 떠 있는 하단 탭과 화면 아래 끝 사이 간격
+const BOTTOM_NAV_GAP = 14;
 
 const authRedirectUrl = () => ExpoLinking.createURL('auth/callback');
 
@@ -240,6 +246,14 @@ function getTripRecords(groups: Group[]) {
   return groups
     .flatMap((group) => group.trips.map((trip) => ({ group, trip })))
     .sort((left, right) => getTripStartTime(right.trip.dateRange) - getTripStartTime(left.trip.dateRange));
+}
+
+// #RRGGBB 토큰에 투명도를 입힌다 (새 색을 만들지 않고 토큰 색만 옅게)
+function withAlpha(color: string, alpha: number) {
+  const match = /^#([0-9a-f]{6})$/i.exec(color);
+  if (!match) return color;
+  const value = parseInt(match[1], 16);
+  return `rgba(${(value >> 16) & 255},${(value >> 8) & 255},${value & 255},${alpha})`;
 }
 
 const money = (amount: number) => `${new Intl.NumberFormat('ko-KR').format(amount)}원`;
@@ -1544,6 +1558,8 @@ function AppContent() {
   const settlementRecords = tripRecords.filter(({ trip: item }) => item.expenses.length > 0);
   const isPrimaryTab = primaryTabs.some((tab) => tab.id === screen);
   const shouldShowBottomNavigation = !['create-group', 'edit-group', 'create-trip', 'edit-trip', 'add-expense', 'edit-expense'].includes(screen);
+  // 떠 있는 하단 탭의 실제 높이(글자 크기에 따라 늘어남). 콘텐츠는 탭 아래까지 흐르고, 아래 여백 = 탭 높이 + 14 + 16
+  const [bottomNavigationHeight, setBottomNavigationHeight] = useState(72);
 
   const goBack = () => {
     if (shouldIgnoreGroupEditBack(screen, groupEditOperation.current)) return;
@@ -2728,6 +2744,7 @@ function AppContent() {
               {authVerificationEmail}로 보낸 6자리 인증번호를 입력해 주세요.{ '\n' }
               남은 시간 {formatAuthCountdown(authOtpSecondsRemaining)}
             </Text>
+            <GlassSurface blur style={styles.authCard}>
             <Field
               label="인증번호"
               value={authOtp}
@@ -2741,6 +2758,7 @@ function AppContent() {
               title={authBusy ? '확인 중…' : '이메일 인증하기'}
               onPress={() => { void verifySignupOtp(); }}
             />
+            </GlassSurface>
             <Pressable
               onPress={() => { void resendSignupOtp(); }}
               disabled={authBusy || authResendSecondsRemaining > 0}
@@ -2763,6 +2781,7 @@ function AppContent() {
           </>
         ) : (
           <>
+            <GlassSurface blur style={styles.authCard}>
             {authMode === 'sign-up' ? (
               <Field
                 label="이름 (선택)"
@@ -2931,6 +2950,7 @@ function AppContent() {
               onPress={() => { void submitEmailAuth(); }}
               disabled={authBusy}
             />
+            </GlassSurface>
             <Pressable
               onPress={() => {
                 setAuthMode((mode) => mode === 'sign-in' ? 'sign-up' : 'sign-in');
@@ -2971,7 +2991,7 @@ function AppContent() {
                 accessibilityLabel="Google로 로그인"
               >
                 <View style={[styles.socialMark, styles.googleMark]}><Text style={styles.googleMarkText}>G</Text></View>
-                <Text style={styles.socialButtonText}>Google로 시작하기</Text>
+                <Text style={[styles.socialButtonText, styles.googleButtonText]}>Google로 시작하기</Text>
               </Pressable>
             </View>
           </>
@@ -4331,7 +4351,6 @@ function AppContent() {
   if (authStatus !== 'signed-in') {
     return (
       <SafeAreaView style={styles.safeArea}>
-        <View style={styles.authGateHeader}><BrandLogo editorial /></View>
         {authDiagnostic ? (
           <View style={styles.authGateDiagnostic}>
             <AuthDiagnosticDetails diagnostic={authDiagnostic} />
@@ -4350,7 +4369,12 @@ function AppContent() {
           keyboardDismissMode="on-drag"
           automaticallyAdjustKeyboardInsets
         >
-          <Text style={styles.journalTripNote}>친구와 함께한 여행을 기록하는 곳</Text>
+          <View style={styles.authHero} accessible accessibilityRole="header" accessibilityLabel="모여Go">
+            <GlassSurface style={styles.authLogoTile}>
+              <Image source={require('./assets/moyeogo-route-mark.png')} style={styles.authLogoImage} resizeMode="contain" />
+            </GlassSurface>
+            <Text style={styles.authWordmark}><Text>모여</Text><Text style={styles.wordmarkAccent}>Go</Text></Text>
+          </View>
           {invitationLink?.kind === 'valid' ? <Text style={styles.cardDescription}>로그인하면 받은 모임 초대를 확인할 수 있어요.</Text> : null}
           {legacyMigration === null ? <ActivityIndicator color={theme.primary} /> : renderAuthPanel()}
         </ScrollView>
@@ -4466,7 +4490,11 @@ function AppContent() {
 
       <ScrollView
         ref={contentScroll}
-        contentContainerStyle={screen === 'home' ? styles.journalContent : styles.content}
+        style={shouldShowBottomNavigation ? { marginBottom: -(bottomNavigationHeight + BOTTOM_NAV_GAP) } : undefined}
+        contentContainerStyle={[
+          screen === 'home' ? styles.journalContent : styles.content,
+          shouldShowBottomNavigation && { paddingBottom: bottomNavigationHeight + BOTTOM_NAV_GAP + 16 },
+        ]}
         keyboardShouldPersistTaps="handled"
         keyboardDismissMode="on-drag"
         automaticallyAdjustKeyboardInsets
@@ -4499,44 +4527,32 @@ function AppContent() {
             </View>
 
             {homeTripRecord ? (
-              <Pressable
-                style={styles.journalHero}
+              <HomeTripCard
+                group={homeTripRecord.group}
+                trip={homeTripRecord.trip}
+                coverPhotoUri={homeTripCoverPhoto?.uri}
+                fallbackOption={homeFallbackOption}
                 onPress={() => openTrip(homeTripRecord.group.id, homeTripRecord.trip.id)}
-                accessibilityRole="button"
-                accessibilityLabel={`${homeTripRecord.trip.name} 여행 표지 보기`}
-              >
-                {homeTripCoverPhoto ? (
-                  <Image
-                    source={{ uri: homeTripCoverPhoto.uri }}
-                    style={styles.journalHeroImage}
-                    resizeMode="cover"
-                    accessibilityLabel={`${homeTripRecord.trip.name} 여행 대표 사진`}
-                  />
-                ) : <TripFallbackCover option={homeFallbackOption} style={styles.journalHeroImage} />}
-                <PhotoCloudFade edge="top" />
-                <PhotoCloudFade edge="bottom" />
-              </Pressable>
-            ) : <View style={styles.journalHero}><TripFallbackCover option={2} style={styles.journalHeroImage} /><PhotoCloudFade edge="top" /><PhotoCloudFade edge="bottom" /></View>}
+              />
+            ) : (
+              <View style={styles.homeTripCard}>
+                <View style={styles.homeTripCardPhoto}><TripFallbackCover option={2} style={styles.homeTripCardPhotoImage} /></View>
+              </View>
+            )}
 
             {!homeTripCoverPhoto ? (
-              <Pressable
-                style={styles.journalHeroActionRow}
+              <SecondaryButton
+                title={homeTripRecord ? '사진 추가' : groups.length > 0 ? '새 여행 만들기' : '첫 모임 만들기'}
                 onPress={() => homeTripRecord
                   ? openTrip(homeTripRecord.group.id, homeTripRecord.trip.id)
                   : groups.length > 0 ? openGroup(groups[0].id) : startCreateGroup()}
-                accessibilityRole="button"
-              >
-                <Text style={styles.journalHeroActionText}>
-                  {homeTripRecord ? '이 여행에 사진 추가' : groups.length > 0 ? '새 여행 만들기' : '첫 모임 만들기'}
-                </Text>
-                <Text style={styles.journalHeroActionArrow}>→</Text>
-              </Pressable>
+              />
             ) : null}
 
             <View style={styles.journalSectionHeader}>
               <Text style={styles.journalSectionTitle}>최근 여행</Text>
-              <Pressable onPress={() => openTab('trips')} accessibilityRole="button">
-                <Text style={styles.journalSeeAll}>모든 여행 보기  ›</Text>
+              <Pressable onPress={() => openTab('trips')} style={styles.journalSeeAllButton} accessibilityRole="button">
+                <Text style={styles.journalSeeAll}>모든 여행 보기 ›</Text>
               </Pressable>
             </View>
             {tripRecords.length > 0 ? (
@@ -4599,7 +4615,7 @@ function AppContent() {
             {authUser && remoteGroupSnapshotState === 'loading' ? <View style={styles.groupInvitationCard} accessibilityRole="progressbar"><ActivityIndicator color={theme.primary} /><Text style={styles.cardDescription}>모임 멤버 정보를 확인하고 있어요.</Text></View> : null}
             {authUser && remoteGroupSnapshotState === 'error' ? <View style={styles.groupInvitationCard}><Text style={styles.cardDescription}>모임 멤버 정보를 불러오지 못했어요. 인원수를 확인할 수 없습니다.</Text><SecondaryButton title="다시 시도" compact onPress={() => { if (authUser?.id) void refreshRemoteGroupData(authUser.id); }} /></View> : null}
             {groups.length === 0 ? (
-              <EmptyCard title="아직 만든 모임이 없어요" description="친구 이름을 추가해 첫 모임을 만들어 보세요." />
+              <EmptyCard icon="groups" title="아직 만든 모임이 없어요" description="친구 이름을 추가해 첫 모임을 만들어 보세요." />
             ) : groups.map((item) => (
               <Pressable key={item.id} style={styles.groupCard} onPress={() => openGroup(item.id)} accessibilityRole="button">
                 <View style={styles.groupIcon}><Text style={styles.groupIconText}>{item.name.slice(0, 1)}</Text></View>
@@ -4698,7 +4714,7 @@ function AppContent() {
             ) : null}
             <SectionTitle title="지도에 표시된 사진" trailing={`${geotaggedPhotos.length}장`} />
             {geotaggedPhotos.length === 0 ? (
-              <EmptyCard title="아직 지도에 표시할 사진이 없어요" description="사진 추가 시 원본의 위치 정보가 있으면 이곳에 표시됩니다." />
+              <EmptyCard icon="map" title="아직 지도에 표시할 사진이 없어요" description="사진 추가 시 원본의 위치 정보가 있으면 이곳에 표시됩니다." />
             ) : geotaggedPhotos.map(({ group: photoGroup, trip: photoTrip, photo }) => (
               <Pressable
                 key={`${photoTrip.id}-${photo.id}`}
@@ -5489,7 +5505,16 @@ function AppContent() {
         )}
       </ScrollView>
       {shouldShowBottomNavigation ? (
-        <View style={styles.bottomNavigation} accessibilityRole="tablist">
+        <GlassSurface
+          blur
+          variant="strong"
+          style={styles.bottomNavigation}
+          accessibilityRole="tablist"
+          onLayout={(event) => {
+            const height = Math.round(event.nativeEvent.layout.height);
+            setBottomNavigationHeight((current) => current === height ? current : height);
+          }}
+        >
           {primaryTabs.map((tab) => {
             const selected = activeTab === tab.id;
             // 지도 탭은 개발 전까지 보이되 눌리지 않게 둔다 (ENABLE_MAP_TAB)
@@ -5509,11 +5534,11 @@ function AppContent() {
                   {selected ? <View style={styles.activeTabRouteDot} /> : null}
                   {tab.id === 'friends' && (socialData?.requests ?? []).some((request) => request.direction === 'incoming') ? <View style={[styles.navFriendBadge, selected && styles.navFriendBadgeSelected]} /> : null}
                 </View>
-                <Text style={[styles.tabLabel, selected && styles.activeTabLabel]}>{tab.label}</Text>
+                <Text style={[styles.tabLabel, selected && styles.activeTabLabel]} numberOfLines={1} maxFontSizeMultiplier={1.3}>{tab.label}</Text>
               </Pressable>
             );
           })}
-        </View>
+        </GlassSurface>
       ) : null}
     </SafeAreaView>
   );
@@ -5635,6 +5660,7 @@ function Field({
   onTrailingActionPress,
   autoCapitalize = 'sentences',
   editable = true,
+  error,
 }: {
   label: string;
   value: string;
@@ -5654,9 +5680,12 @@ function Field({
   onTrailingActionPress?: () => void;
   autoCapitalize?: 'none' | 'sentences' | 'words' | 'characters';
   editable?: boolean;
+  /** 입력칸 아래 오류 문구. 테두리 2px + "!" 표시 (색만으로 구분하지 않음) */
+  error?: string;
 }) {
   const styles = useAppStyles();
   const { theme } = useTheme();
+  const [focused, setFocused] = useState(false);
   return (
     <View style={styles.field}>
       <Text style={styles.fieldLabel}>{label}</Text>
@@ -5674,10 +5703,13 @@ function Field({
           returnKeyType={returnKeyType}
           onSubmitEditing={onSubmitEditing ?? Keyboard.dismiss}
           inputAccessoryViewID={inputAccessoryViewID}
-          onFocus={onFocus}
+          onFocus={() => { setFocused(true); onFocus?.(); }}
+          onBlur={() => setFocused(false)}
           multiline={multiline}
           textAlignVertical={multiline ? 'top' : 'center'}
-          style={[styles.input, multiline && styles.multilineInput, trailingActionLabel && styles.inputWithActionInput]}
+          style={[styles.input, multiline && styles.multilineInput, focused && styles.inputFocused, error ? styles.inputError : null, trailingActionLabel && styles.inputWithActionInput]}
+          accessibilityLabel={label}
+          accessibilityHint={error}
         />
         {trailingActionLabel ? (
           <Pressable
@@ -5694,6 +5726,7 @@ function Field({
           </Pressable>
         ) : null}
       </View>
+      {error ? <Text style={styles.fieldErrorText} accessibilityRole="alert">! {error}</Text> : null}
       {inputAccessoryViewID ? (
         <KeyboardActionAccessory
           nativeID={inputAccessoryViewID}
@@ -5705,11 +5738,24 @@ function Field({
   );
 }
 
+// 진행 중(문구가 '…'로 끝남)이면 바탕은 그대로 두고 버튼 안에 스피너를 보인다. 폭은 유지.
 function PrimaryButton({ title, onPress, compact = false, accountCompact = false, disabled = false }: { title: string; onPress: () => void; compact?: boolean; accountCompact?: boolean; disabled?: boolean }) {
   const styles = useAppStyles();
+  const { theme } = useTheme();
+  const busy = title.endsWith('…');
+  const showDisabled = disabled && !busy;
   return (
-    <Pressable onPress={onPress} disabled={disabled} style={[styles.primaryButton, compact && styles.compactButton, accountCompact && styles.accountCompactButton, disabled && styles.disabledButton]} accessibilityRole="button" accessibilityState={{ disabled }}>
-      <Text style={styles.primaryButtonText}>{title}</Text>
+    <Pressable
+      onPress={onPress}
+      disabled={disabled}
+      style={({ pressed }) => [styles.primaryButton, compact && styles.compactButton, accountCompact && styles.accountCompactButton, pressed && styles.primaryButtonPressed, showDisabled && styles.disabledButton]}
+      accessibilityRole="button"
+      accessibilityState={{ disabled, busy }}
+    >
+      <View style={styles.buttonContent}>
+        {busy ? <ActivityIndicator size="small" color={theme.onPrimary} /> : null}
+        <Text style={[styles.primaryButtonText, showDisabled && styles.disabledButtonText]}>{title}</Text>
+      </View>
     </Pressable>
   );
 }
@@ -5732,8 +5778,9 @@ function SecondaryButton({
     <Pressable
       onPress={onPress}
       disabled={disabled}
-      style={[styles.secondaryButton, compact && styles.compactButton, accountCompact && styles.accountCompactButton, disabled && styles.disabledButton]}
+      style={({ pressed }) => [styles.secondaryButton, compact && styles.compactButton, accountCompact && styles.accountCompactButton, pressed && styles.secondaryButtonPressed, disabled && styles.disabledButton]}
       accessibilityRole="button"
+      accessibilityState={{ disabled }}
     >
       <Text style={[styles.secondaryButtonText, disabled && styles.disabledButtonText]}>{title}</Text>
     </Pressable>
@@ -5753,7 +5800,7 @@ function ChoiceChip({
 }) {
   const styles = useAppStyles();
   return (
-    <Pressable onPress={onPress} style={[styles.chip, selected && styles.selectedChip]} accessibilityRole="button">
+    <Pressable onPress={onPress} hitSlop={4} style={[styles.chip, selected && styles.selectedChip]} accessibilityRole="button" accessibilityState={{ selected }}>
       <Text style={[styles.chipText, selected && styles.selectedChipText]}>
         {checkable && selected ? '✓ ' : ''}{label}
       </Text>
@@ -5795,10 +5842,11 @@ function SectionTitle({ title, trailing, onRefresh }: { title: string; trailing?
   );
 }
 
-function EmptyCard({ title, description }: { title: string; description: string }) {
+function EmptyCard({ title, description, icon = 'trips' }: { title: string; description: string; icon?: PrimaryTab }) {
   const styles = useAppStyles();
   return (
     <View style={styles.emptyCard}>
+      <Image source={navigationIconSources[icon]} style={styles.emptyIcon} resizeMode="contain" accessible={false} />
       <Text style={styles.emptyTitle}>{title}</Text>
       <Text style={styles.emptyDescription}>{description}</Text>
     </View>
@@ -5881,6 +5929,55 @@ function JournalTripRow({ group, trip, fallbackOption, onPress }: { group: Group
       </View>
     </Pressable>
   );
+}
+
+// 홈 대표 여행 = 유리 카드 (흐림 없음). 사진 위에는 글씨를 두지 않는다.
+function HomeTripCard({ group, trip, coverPhotoUri, fallbackOption, onPress }: { group: Group; trip: Trip; coverPhotoUri?: string; fallbackOption: number; onPress: () => void }) {
+  const styles = useAppStyles();
+  const { width } = useWindowDimensions();
+  const total = trip.expenses.reduce((sum, expense) => sum + expense.amount, 0);
+  const status = getJournalTripStatus(trip);
+  const region = `${trip.destination}${trip.detailAddress ? ` · ${trip.detailAddress}` : ''}${group.members.length ? ` · ${group.members.length}명` : ''}`;
+  return (
+    <Pressable
+      style={({ pressed }) => [styles.homeTripCard, pressed && styles.homeTripCardPressed]}
+      onPress={onPress}
+      accessibilityRole="button"
+      accessibilityLabel={`${trip.name}, ${region}, ${money(total)}, ${status}. 여행 상세 보기`}
+    >
+      <View style={styles.homeTripCardTop}>
+        <View style={styles.neutralChip}><Text style={styles.neutralChipText} numberOfLines={1}>{formatJournalDate(trip.dateRange)}</Text></View>
+        <Text style={styles.homeTripCardScript} numberOfLines={1}>{trip.name}</Text>
+      </View>
+      <View style={[styles.homeTripCardPhoto, { height: width <= 360 ? 160 : 178 }]}>
+        {coverPhotoUri ? (
+          <Image source={{ uri: coverPhotoUri }} style={styles.homeTripCardPhotoImage} resizeMode="cover" accessible={false} />
+        ) : <TripFallbackCover option={fallbackOption} style={styles.homeTripCardPhotoImage} />}
+      </View>
+      <View style={styles.homeTripCardBottom}>
+        <View style={styles.homeTripCardTitleBlock}>
+          <Text style={styles.homeTripCardTitle} numberOfLines={1}>{trip.name}</Text>
+          <Text style={styles.homeTripCardRegion} numberOfLines={1}>{region}</Text>
+        </View>
+        <View style={styles.homeTripCardAmountBlock}>
+          <Text style={styles.homeTripCardAmount} numberOfLines={1}>{money(total)}</Text>
+          <JournalStatusChip status={status} />
+        </View>
+      </View>
+    </Pressable>
+  );
+}
+
+function JournalStatusChip({ status }: { status: ReturnType<typeof getJournalTripStatus> }) {
+  const styles = useAppStyles();
+  const [chipStyle, textStyle] = status === '정산완료'
+    ? [styles.completedBadge, styles.completedBadgeText]
+    : status === '진행중'
+      ? [styles.tripPhaseActive, styles.journalStatusInProgress]
+      : status === '정산대기'
+        ? [styles.openBadge, styles.openBadgeText]
+        : [styles.neutralChip, styles.neutralChipText];
+  return <View style={[styles.statusChip, chipStyle]}><Text style={[styles.statusChipText, textStyle]} numberOfLines={1}>{status}</Text></View>;
 }
 
 function SettlementStatusBadge({ completed }: { completed: boolean }) {
@@ -5978,14 +6075,21 @@ const themeBackgrounds: Record<ThemeId, number> = {
 };
 
 // 루트에 테마 배경 이미지 1장 + 상태바 1개만 둔다. 화면 바탕(safeArea)은 투명이라 배경이 비친다.
+// 배경 이미지는 BlurTargetView로 감싸 Android 흐림 대상으로 쓴다. BlurView는 대상 안에 들어가면 안 되므로 콘텐츠는 형제로 둔다.
 function ThemedRoot() {
   const styles = useAppStyles();
   const { theme } = useTheme();
+  const blurTarget = useRef<BlurTargetRef>(null);
   return (
-    <ImageBackground source={themeBackgrounds[theme.id]} resizeMode="cover" style={styles.themeRoot}>
+    <View style={styles.themeRoot}>
+      <BlurTargetView ref={blurTarget} style={StyleSheet.absoluteFill}>
+        <Image source={themeBackgrounds[theme.id]} resizeMode="cover" style={styles.themeRootImage} />
+      </BlurTargetView>
       <StatusBar style={theme.statusBar} />
-      <AppContent />
-    </ImageBackground>
+      <BlurTargetContext.Provider value={blurTarget}>
+        <AppContent />
+      </BlurTargetContext.Provider>
+    </View>
   );
 }
 
@@ -5999,6 +6103,7 @@ export default function App() {
 
 const createAppStyles = (t: Theme) => StyleSheet.create({
   themeRoot: { flex: 1, backgroundColor: t.pageBg },
+  themeRootImage: { ...StyleSheet.absoluteFill, width: undefined, height: undefined },
   themeOptions: { flexDirection: 'row', gap: 10, marginTop: 12 },
   themeOption: { flex: 1, minHeight: 150, borderRadius: 16, borderWidth: 2.5, borderColor: 'transparent', padding: 4, paddingBottom: 8 },
   themeOptionSelected: { borderColor: t.navSelectedRing },
@@ -6017,15 +6122,20 @@ const createAppStyles = (t: Theme) => StyleSheet.create({
     backgroundColor: 'transparent',
     paddingTop: Platform.OS === 'android' ? (NativeStatusBar.currentHeight ?? 0) : 0,
   },
-  header: { height: 64, flexDirection: 'row', alignItems: 'center', paddingHorizontal: 22 },
+  header: { height: 52, flexDirection: 'row', alignItems: 'center', paddingHorizontal: 18 },
   headerActions: { marginLeft: 'auto', flexDirection: 'row', alignItems: 'center', gap: 12 },
   authGateHeader: { height: 64, flexDirection: 'row', alignItems: 'center', paddingHorizontal: 26 },
   authGateDiagnostic: { paddingHorizontal: 26 },
   authGateContent: { flexGrow: 1, paddingHorizontal: 26, paddingTop: 26, paddingBottom: 30, justifyContent: 'center' },
   friendIntroContent: { flex: 1, justifyContent: 'center', paddingHorizontal: 26, paddingBottom: 60, gap: 10 },
   friendIntroHint: { color: t.muted, fontSize: 12, lineHeight: 18, textAlign: 'center', marginTop: 16 },
-  authHeadline: { color: t.ink, fontFamily: t.headingFamily, fontWeight: t.headingWeight, fontSize: 29, lineHeight: 39, letterSpacing: -0.5, marginBottom: 10 },
-  authDescription: { color: t.muted, fontSize: 14, lineHeight: 21, marginBottom: 26 },
+  authHeadline: { color: t.muted, fontSize: 15, lineHeight: 22, textAlign: 'center', marginBottom: 4 },
+  authDescription: { color: t.muted, fontSize: 13, lineHeight: 19, textAlign: 'center', marginBottom: 22 },
+  authHero: { alignItems: 'center', marginBottom: 14 },
+  authLogoTile: { width: 84, height: 84, borderRadius: 24, alignItems: 'center', justifyContent: 'center', marginBottom: 14 },
+  authLogoImage: { width: 48, height: 48 },
+  authWordmark: { color: t.ink, fontFamily: Platform.select({ ios: 'AvenirNext-DemiBold', android: 'sans-serif-condensed', default: 'sans-serif' }), fontSize: 32, lineHeight: 40, fontWeight: '800', letterSpacing: -1 },
+  authCard: { padding: 18, paddingBottom: 0, marginBottom: 6 },
   headerAccountButton: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
   headerBellButton: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
   introBellButton: { marginLeft: 'auto' },
@@ -6037,7 +6147,7 @@ const createAppStyles = (t: Theme) => StyleSheet.create({
   bellIcon: { width: 20, height: 25, alignItems: 'center', justifyContent: 'center' },
   bellBody: { width: 14, height: 15, borderWidth: 1.5, borderColor: t.ink, borderTopLeftRadius: 8, borderTopRightRadius: 8, borderBottomLeftRadius: 3, borderBottomRightRadius: 3 },
   bellClapper: { position: 'absolute', width: 4, height: 3, borderRadius: 2, bottom: 2, backgroundColor: t.ink },
-  notificationCard: { backgroundColor: t.glass, borderWidth: 1, borderColor: t.glassEdge, borderRadius: 14, paddingHorizontal: 16, paddingVertical: 12, marginTop: 10 },
+  notificationCard: { backgroundColor: t.glass, borderWidth: 1, borderColor: t.glassEdge, borderRadius: t.radius.card, boxShadow: `0px 8px 24px ${t.shadow}`, paddingHorizontal: 16, paddingVertical: 12, marginTop: 10 },
   notificationEntry: { minHeight: 70, flexDirection: 'row', alignItems: 'center', gap: 10 },
   notificationCopy: { flex: 1, gap: 4 },
   notificationTitleRow: { flexDirection: 'row', alignItems: 'center', gap: 7 },
@@ -6056,7 +6166,7 @@ const createAppStyles = (t: Theme) => StyleSheet.create({
   headerBrand: { color: t.ink, fontFamily: Platform.select({ ios: 'AvenirNext-DemiBold', android: 'sans-serif-condensed', default: 'sans-serif' }), fontSize: 20, lineHeight: 24, fontWeight: '800', letterSpacing: -0.8 },
   brandTagline: { color: t.muted, fontSize: 8, lineHeight: 12, fontWeight: '700', letterSpacing: 1.05 },
   headerContext: { color: t.ink, fontSize: 14, fontWeight: '700', marginLeft: 10, maxWidth: '55%' },
-  backButton: { width: 34, height: 34, alignItems: 'center', justifyContent: 'center', borderRadius: 17, backgroundColor: t.glass, borderWidth: 1, borderColor: t.glassEdge },
+  backButton: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center', borderRadius: 22, backgroundColor: t.glass, borderWidth: 1, borderColor: t.glassEdge },
   backButtonDisabled: { opacity: 0.45 },
   backText: { color: t.ink, fontSize: 28, lineHeight: 30, marginTop: -3 },
   content: { paddingHorizontal: 22, paddingTop: 14, paddingBottom: 32 },
@@ -6065,7 +6175,7 @@ const createAppStyles = (t: Theme) => StyleSheet.create({
   tripSettlementShortcut: { minHeight: 65, flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 14, paddingVertical: 9, backgroundColor: t.glass, borderWidth: 1, borderColor: t.glassEdge, borderRadius: 10, marginBottom: 18 },
   tripSettlementShortcutTitle: { color: t.ink, fontSize: 15, fontWeight: '700' },
   tripSettlementShortcutDescription: { color: t.muted, fontSize: 11, lineHeight: 17, marginTop: 3 },
-  accountProfileCard: { minHeight: 96, flexDirection: 'row', alignItems: 'center', gap: 13, backgroundColor: t.glass, borderWidth: 1, borderColor: t.glassEdge, borderRadius: 14, padding: 15, marginBottom: 20 },
+  accountProfileCard: { minHeight: 96, flexDirection: 'row', alignItems: 'center', gap: 13, backgroundColor: t.glass, borderWidth: 1, borderColor: t.glassEdge, borderRadius: t.radius.card, boxShadow: `0px 8px 24px ${t.shadow}`, padding: 16, marginBottom: 20 },
   accountAvatar: { width: 58, height: 58, borderRadius: 29, overflow: 'hidden', alignItems: 'center', justifyContent: 'center', backgroundColor: t.primaryPale },
   accountAvatarImage: { width: 58, height: 58 },
   accountAvatarEditBadge: { position: 'absolute', right: 0, bottom: 0, width: 20, height: 20, borderRadius: 10, alignItems: 'center', justifyContent: 'center', backgroundColor: t.primary, borderWidth: 1.5, borderColor: t.pageBg },
@@ -6080,7 +6190,7 @@ const createAppStyles = (t: Theme) => StyleSheet.create({
   accountPhotoRemoveText: { color: t.muted, fontSize: 11 },
   accountPhotoHint: { color: t.muted, fontSize: 10, marginTop: 2 },
   accountSectionHeading: { color: t.ink, fontSize: 14, fontWeight: '700', marginBottom: 8, marginLeft: 2 },
-  accountSettingsCard: { backgroundColor: t.glass, borderWidth: 1, borderColor: t.glassEdge, borderRadius: 13, padding: 14, marginBottom: 17 },
+  accountSettingsCard: { backgroundColor: t.glass, borderWidth: 1, borderColor: t.glassEdge, borderRadius: t.radius.card, boxShadow: `0px 8px 24px ${t.shadow}`, padding: 16, marginBottom: 18 },
   accountButtonRow: { flexDirection: 'row', gap: 8, marginTop: 0 },
   accountButtonHalf: { flex: 1 },
   accountRowTitle: { color: t.ink, fontSize: 14, fontWeight: '700' },
@@ -6090,11 +6200,11 @@ const createAppStyles = (t: Theme) => StyleSheet.create({
   accountDivider: { height: StyleSheet.hairlineWidth, backgroundColor: t.line, marginTop: 15, marginBottom: 2 },
   accountNavigationRow: { minHeight: 48, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   accountChevron: { color: t.muted, fontSize: 24, marginRight: 5 },
-  accountToggleRow: { minHeight: 48, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12 },
+  accountToggleRow: { minHeight: 64, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12 },
   accountToggleCopy: { flex: 1 },
-  logoutButton: { minHeight: 48, alignItems: 'center', justifyContent: 'center', backgroundColor: t.glass, borderWidth: 1, borderColor: t.glassEdge, borderRadius: 12, marginTop: 1 },
-  logoutButtonText: { color: t.link, fontSize: 14, fontWeight: '700' },
-  accountCard: { backgroundColor: t.glass, borderWidth: 1, borderColor: t.glassEdge, borderRadius: 8, padding: 16, marginBottom: 14 },
+  logoutButton: { minHeight: 48, alignItems: 'center', justifyContent: 'center', backgroundColor: t.secondaryBg, borderWidth: 1, borderColor: t.secondaryEdge, borderRadius: t.radius.field, marginTop: 1 },
+  logoutButtonText: { color: t.secondaryText, fontSize: 15, fontWeight: '700' },
+  accountCard: { backgroundColor: t.glass, borderWidth: 1, borderColor: t.glassEdge, borderRadius: t.radius.card, boxShadow: `0px 8px 24px ${t.shadow}`, padding: 16, marginBottom: 14 },
   friendCodeRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12, marginTop: 8, marginBottom: 2 },
   friendCodeText: { color: t.link, fontSize: 13, fontWeight: '700', letterSpacing: 0.55 },
   helperText: { color: t.muted, fontSize: 12, lineHeight: 18, marginTop: 5, marginBottom: 10 },
@@ -6102,11 +6212,11 @@ const createAppStyles = (t: Theme) => StyleSheet.create({
   formSuccess: { color: t.successText, fontSize: 12, lineHeight: 18, marginTop: 2, marginBottom: 12 },
   nicknameCheckPending: { color: t.muted, fontSize: 12, lineHeight: 18, marginTop: 2, marginBottom: 12 },
   nicknameCheckError: { color: t.dangerText, fontSize: 12, lineHeight: 18, marginTop: 7, marginBottom: 12 },
-  settingToggleRow: { minHeight: 48, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 5 },
+  settingToggleRow: { minHeight: 64, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 5 },
   settingToggleLabel: { color: t.ink, fontSize: 14, fontWeight: '600' },
-  settingToggle: { width: 46, height: 27, borderRadius: 14, backgroundColor: t.toggleOff, padding: 3, justifyContent: 'center' },
+  settingToggle: { width: 51, height: 31, borderRadius: 16, backgroundColor: t.toggleOff, padding: 3, justifyContent: 'center' },
   settingToggleOn: { backgroundColor: t.toggleOn },
-  settingToggleKnob: { width: 21, height: 21, borderRadius: 11, backgroundColor: t.knob },
+  settingToggleKnob: { width: 25, height: 25, borderRadius: 13, backgroundColor: t.knob, boxShadow: '0px 1px 3px rgba(0,0,0,0.25)' },
   settingToggleKnobOn: { alignSelf: 'flex-end' },
   friendResultCard: { minHeight: 58, flexDirection: 'row', alignItems: 'center', gap: 10, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: t.line, paddingVertical: 8 },
   friendAddAction: { minHeight: 48, alignItems: 'center', justifyContent: 'center', borderRadius: 10, backgroundColor: t.primaryPale, marginBottom: 15 },
@@ -6129,8 +6239,8 @@ const createAppStyles = (t: Theme) => StyleSheet.create({
   authModeSwitchLabel: { color: t.muted, fontSize: 13 },
   authModeSwitchAction: { color: t.link, fontSize: 13, fontWeight: '700' },
   disabledText: { opacity: 0.45 },
-  emailComposer: { minHeight: 48, flexDirection: 'row', alignItems: 'center', borderRadius: 5, borderWidth: 1, borderColor: t.fieldEdge, backgroundColor: t.fieldBg, paddingHorizontal: 15 },
-  emailLocalInput: { minWidth: 40, flex: 1, height: 48, color: t.ink, fontSize: 14, paddingVertical: 0 },
+  emailComposer: { minHeight: 52, flexDirection: 'row', alignItems: 'center', borderRadius: t.radius.field, borderWidth: 1, borderColor: t.fieldEdge, backgroundColor: t.fieldBg, paddingHorizontal: 15 },
+  emailLocalInput: { minWidth: 40, flex: 1, height: 50, color: t.ink, fontSize: 16, paddingVertical: 0 },
   emailAtSign: { color: t.muted, fontSize: 15, marginHorizontal: 6 },
   emailDomainButton: { minHeight: 48, flexDirection: 'row', alignItems: 'center', gap: 5, paddingLeft: 4 },
   emailDomainText: { color: t.ink, fontSize: 13 },
@@ -6152,12 +6262,13 @@ const createAppStyles = (t: Theme) => StyleSheet.create({
   socialButtonRow: { flexDirection: 'column', gap: 10 },
   socialButton: { width: '100%', minHeight: 48, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: t.line, borderRadius: 8, paddingHorizontal: 16 },
   kakaoButton: { backgroundColor: '#FEE500', borderColor: '#FEE500' },
-  googleButton: { backgroundColor: t.glass },
+  googleButton: { backgroundColor: '#FFFFFF', borderColor: '#DADCE0' },
+  googleButtonText: { color: '#1F1F1F' },
   socialMark: { position: 'absolute', left: 18, width: 24, height: 24, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
   kakaoMark: { backgroundColor: 'rgba(57, 32, 32, 0.10)' },
   kakaoButtonText: { color: '#392020' },
   kakaoMarkText: { color: '#392020', fontSize: 15, fontWeight: '900' },
-  googleMark: { backgroundColor: '#FFFFFF', borderWidth: 1, borderColor: t.line },
+  googleMark: { backgroundColor: '#FFFFFF', borderWidth: 1, borderColor: '#DADCE0' },
   googleMarkText: { color: '#4285F4', fontSize: 16, fontWeight: '800' },
   socialButtonText: { color: t.ink, fontSize: 14, fontWeight: '700', textAlign: 'center' },
   disabledSocialButton: { opacity: 0.55 },
@@ -6186,6 +6297,22 @@ const createAppStyles = (t: Theme) => StyleSheet.create({
   journalTripStamp: { maxWidth: '52%', alignItems: 'flex-end', borderRightWidth: 2, borderRightColor: t.accentRust, paddingRight: 8, paddingBottom: 2 },
   journalTripStampDate: { color: t.muted, fontSize: 9 },
   journalTripStampPlace: { color: t.link, fontFamily: Platform.select({ ios: 'Snell Roundhand', android: 'cursive', default: 'serif' }), fontSize: 23, fontStyle: 'italic', letterSpacing: 0.3, marginTop: 1 },
+  homeTripCard: { backgroundColor: t.glass, borderWidth: 1, borderColor: t.glassEdge, borderRadius: t.radius.photo, boxShadow: `0px 8px 24px ${t.shadow}`, padding: 12, gap: 10, marginBottom: 12 },
+  homeTripCardPressed: { transform: [{ scale: 0.98 }] },
+  homeTripCardTop: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  homeTripCardScript: { flex: 1, minWidth: 0, color: t.link, fontSize: 15, fontWeight: '700', fontStyle: 'italic' },
+  homeTripCardPhoto: { height: 178, borderRadius: 18, borderWidth: 1, borderColor: t.glassEdge, overflow: 'hidden', backgroundColor: t.skeleton },
+  homeTripCardPhotoImage: { ...StyleSheet.absoluteFill, width: undefined, height: undefined },
+  homeTripCardBottom: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 2 },
+  homeTripCardTitleBlock: { flex: 1, minWidth: 0 },
+  homeTripCardTitle: { color: t.ink, fontSize: 17, fontWeight: '700' },
+  homeTripCardRegion: { color: t.muted, fontSize: 12, marginTop: 2 },
+  homeTripCardAmountBlock: { alignItems: 'flex-end', gap: 4, flexShrink: 0 },
+  homeTripCardAmount: { color: t.ink, fontSize: 14, fontWeight: '700', fontVariant: ['tabular-nums'] },
+  neutralChip: { minHeight: 24, justifyContent: 'center', borderRadius: 12, paddingHorizontal: 9, backgroundColor: t.neutralPale },
+  neutralChipText: { color: t.neutralText, fontSize: 12, fontWeight: '700' },
+  statusChip: { minHeight: 24, justifyContent: 'center', borderRadius: 12, paddingHorizontal: 9 },
+  statusChipText: { fontSize: 12, fontWeight: '700' },
   journalHero: { height: 210, overflow: 'hidden', position: 'relative', marginHorizontal: -24, marginBottom: 15, backgroundColor: t.skeleton },
   journalHeroImage: { ...StyleSheet.absoluteFill, width: undefined, height: undefined },
   photoCloudFade: { position: 'absolute', left: 0, right: 0, height: 42, overflow: 'hidden', zIndex: 3 },
@@ -6196,14 +6323,15 @@ const createAppStyles = (t: Theme) => StyleSheet.create({
   journalHeroActionRow: { minHeight: 48, flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-end', gap: 8, marginTop: -9, marginBottom: 12, paddingRight: 3 },
   journalHeroActionText: { color: t.link, fontSize: 12, fontWeight: '700' },
   journalHeroActionArrow: { color: t.link, fontSize: 17 },
-  journalSectionHeader: { minHeight: 35, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 1, marginBottom: 2 },
+  journalSectionHeader: { minHeight: 44, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 1, marginBottom: 2 },
   journalSectionTitle: { color: t.ink, fontFamily: t.headingFamily, fontWeight: t.headingWeight, fontSize: 17 },
-  journalSeeAll: { color: t.muted, fontSize: 11 },
-  journalTripRow: { minHeight: 76, flexDirection: 'row', alignItems: 'center', borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: t.line, paddingVertical: 6 },
-  journalTimeline: { width: 92, minHeight: 62, justifyContent: 'center', paddingLeft: 18, marginRight: 9 },
+  journalSeeAll: { color: t.link, fontSize: 13, fontWeight: '700' },
+  journalSeeAllButton: { minHeight: 44, justifyContent: 'center', paddingLeft: 8 },
+  journalTripRow: { minHeight: 66, flexDirection: 'row', alignItems: 'center', borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: t.line, paddingVertical: 6 },
+  journalTimeline: { width: 92, minHeight: 54, justifyContent: 'center', paddingLeft: 18, marginRight: 9 },
   journalTimelineRail: { position: 'absolute', left: 5, top: 0, bottom: 0, width: 1, backgroundColor: t.accentRust },
-  journalTimelineDot: { position: 'absolute', left: 2, top: 28, width: 8, height: 8, borderRadius: 4, borderWidth: 1.5, borderColor: t.accentRust, backgroundColor: t.pageBg, zIndex: 1 },
-  journalTripThumbnail: { width: 72, height: 60, borderRadius: 5, overflow: 'hidden', position: 'relative' },
+  journalTimelineDot: { position: 'absolute', left: 2, top: 23, width: 8, height: 8, borderRadius: 4, borderWidth: 1.5, borderColor: t.accentRust, backgroundColor: t.pageBg, zIndex: 1 },
+  journalTripThumbnail: { width: 72, height: 54, borderRadius: 10, overflow: 'hidden', position: 'relative' },
   journalTripCopy: { flex: 1, minWidth: 0, paddingVertical: 3 },
   journalTripTopline: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 5 },
   journalTripDate: { color: t.muted, fontSize: 9, flex: 1 },
@@ -6220,33 +6348,36 @@ const createAppStyles = (t: Theme) => StyleSheet.create({
   journalTripAmount: { color: t.ink, fontFamily: t.headingFamily, fontSize: 12 },
   journalTripPeople: { color: t.muted, fontSize: 10, marginTop: 2 },
   journalLocalNote: { color: t.muted, fontSize: 10, textAlign: 'center', marginTop: 18 },
-  bottomNavigation: { minHeight: 78, flexDirection: 'row', alignItems: 'center', backgroundColor: t.glassStrong, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: t.line, paddingHorizontal: 5, paddingTop: 5, paddingBottom: Platform.OS === 'ios' ? 12 : 6 },
-  tabItem: { flex: 1, minHeight: 60, alignItems: 'center', justifyContent: 'center' },
-  tabIconWrap: { width: 38, height: 38, borderRadius: 19, alignItems: 'center', justifyContent: 'center' },
-  activeTabIconWrap: { borderWidth: 2, borderColor: t.navSelectedRing },
-  activeTabRouteDot: { position: 'absolute', width: 10, height: 10, borderRadius: 5, top: -3, right: -3, backgroundColor: t.navSelectedDot, borderWidth: 2, borderColor: t.pageBg },
-  navIcon: { width: 25, height: 25, tintColor: t.navIcon },
-  activeNavIcon: { width: 21, height: 21, tintColor: t.navSelectedRing },
+  bottomNavigation: { minHeight: 72, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-around', marginHorizontal: 12, marginBottom: BOTTOM_NAV_GAP, borderRadius: t.radius.nav, paddingHorizontal: 4, paddingVertical: 6 },
+  tabItem: { flex: 1, minWidth: 56, maxWidth: 62, minHeight: 60, alignItems: 'center', justifyContent: 'center' },
+  tabIconWrap: { width: 34, height: 34, borderRadius: 17, alignItems: 'center', justifyContent: 'center' },
+  activeTabIconWrap: { borderWidth: 1.5, borderColor: t.navSelectedRing, backgroundColor: withAlpha(t.navSelectedRing, 0.14) },
+  activeTabRouteDot: { position: 'absolute', width: 7, height: 7, borderRadius: 3.5, top: 0, right: 0, backgroundColor: t.navSelectedDot },
+  navIcon: { width: 22, height: 22, tintColor: t.navIcon },
+  activeNavIcon: { tintColor: t.navSelectedRing },
   navFriendBadge: { position: 'absolute', width: 8, height: 8, borderRadius: 4, top: -1, right: -1, backgroundColor: t.navSelectedDot, borderWidth: 1, borderColor: t.pageBg },
   navFriendBadgeSelected: { left: -2, right: undefined },
   tabItemDisabled: { opacity: 0.4 },
-  tabLabel: { color: t.navIcon, fontSize: 11, fontWeight: '500', marginTop: 2 },
-  activeTabLabel: { color: t.navSelectedRing, fontWeight: '700' },
+  tabLabel: { color: t.navIcon, fontSize: 12, fontWeight: '700', marginTop: 2 },
+  activeTabLabel: { color: t.navSelectedRing },
   eyebrow: { color: t.link, fontSize: 10, fontWeight: '700', letterSpacing: 1.8, marginBottom: 10 },
   pageTitle: { color: t.ink, fontFamily: t.headingFamily, fontSize: 29, lineHeight: 38, fontWeight: t.headingWeight, letterSpacing: -0.3 },
   pageDescription: { color: t.muted, fontSize: 14, lineHeight: 21, marginTop: 9, marginBottom: 22 },
-  primaryButton: { minHeight: 48, backgroundColor: t.primary, borderRadius: 6, alignItems: 'center', justifyContent: 'center', marginTop: 4, marginBottom: 20, paddingHorizontal: 18 },
-  primaryButtonText: { color: t.onPrimary, fontSize: 14, fontWeight: '700' },
-  secondaryButton: { minHeight: 48, borderColor: t.primary, borderWidth: 1, borderRadius: 6, alignItems: 'center', justifyContent: 'center', marginTop: 4, marginBottom: 20, paddingHorizontal: 18 },
-  secondaryButtonText: { color: t.link, fontSize: 14, fontWeight: '700' },
+  primaryButton: { minHeight: 54, backgroundColor: t.primary, borderRadius: t.radius.button, alignItems: 'center', justifyContent: 'center', marginTop: 4, marginBottom: 20, paddingHorizontal: 18, boxShadow: `0px 6px 16px ${withAlpha(t.primary, 0.12)}` },
+  primaryButtonPressed: { backgroundColor: t.primaryPressed },
+  primaryButtonText: { color: t.onPrimary, fontSize: 17, fontWeight: '700' },
+  buttonContent: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8 },
+  secondaryButton: { minHeight: 48, backgroundColor: t.secondaryBg, borderColor: t.secondaryEdge, borderWidth: 1, borderRadius: t.radius.field, alignItems: 'center', justifyContent: 'center', marginTop: 4, marginBottom: 20, paddingHorizontal: 18 },
+  secondaryButtonPressed: { backgroundColor: t.secondaryPressed },
+  secondaryButtonText: { color: t.secondaryText, fontSize: 15, fontWeight: '700' },
   compactButton: { flex: 1, marginBottom: 0 },
   accountCompactButton: { flex: 0, marginTop: 0, marginBottom: 0 },
-  disabledButton: { borderColor: t.disabledBg, backgroundColor: t.disabledBg },
+  disabledButton: { borderColor: t.disabledBg, backgroundColor: t.disabledBg, boxShadow: 'none' },
   disabledButtonText: { color: t.disabledText },
   sectionTitleRow: { flexDirection: 'row', alignItems: 'center', marginTop: 4, marginBottom: 12, paddingBottom: 8, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: t.line },
   sectionTitle: { color: t.ink, fontFamily: t.headingFamily, fontSize: 18, fontWeight: t.headingWeight },
   sectionTrailing: { color: t.muted, fontSize: 12, marginLeft: 8 },
-  groupCard: { flexDirection: 'row', alignItems: 'center', backgroundColor: 'transparent', borderRadius: 0, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: t.line, paddingHorizontal: 3, paddingVertical: 13, marginBottom: 2 },
+  groupCard: { minHeight: 56, flexDirection: 'row', alignItems: 'center', backgroundColor: 'transparent', borderRadius: 0, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: t.line, paddingHorizontal: 3, paddingVertical: 13, marginBottom: 2 },
   groupInvitationRefreshButton: { width: 44, height: 44, marginLeft: 'auto', alignItems: 'center', justifyContent: 'center', borderRadius: 22 },
   groupInvitationRefreshIcon: { color: t.muted, fontSize: 21, lineHeight: 26 },
   groupInvitationCard: { minHeight: 66, flexDirection: 'row', alignItems: 'center', gap: 12, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: t.line, paddingVertical: 12 },
@@ -6304,7 +6435,7 @@ const createAppStyles = (t: Theme) => StyleSheet.create({
   tripRecordFooter: { minHeight: 38, flexDirection: 'row', alignItems: 'flex-end', justifyContent: 'space-between', borderTopWidth: 1, borderTopColor: t.line, marginTop: 13, paddingTop: 10 },
   tripRecordExpenseCount: { color: t.muted, fontSize: 11, fontWeight: '600' },
   tripRecordTotal: { color: t.ink, fontFamily: t.headingFamily, fontSize: 14, fontWeight: '400' },
-  settlementStatusBadge: { minHeight: 24, flexDirection: 'row', alignItems: 'center', alignSelf: 'flex-start', borderRadius: 3, paddingHorizontal: 9, gap: 5 },
+  settlementStatusBadge: { minHeight: 24, flexDirection: 'row', alignItems: 'center', alignSelf: 'flex-start', borderRadius: 12, paddingHorizontal: 9, gap: 5 },
   completedBadge: { backgroundColor: t.successPale },
   openBadge: { backgroundColor: t.warnPale },
   settlementStatusDot: { width: 6, height: 6, borderRadius: 3 },
@@ -6318,7 +6449,7 @@ const createAppStyles = (t: Theme) => StyleSheet.create({
   tripCardTop: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   tripDday: { alignSelf: 'flex-start', color: t.link, fontSize: 11, fontWeight: '700', marginTop: 6 },
   tripAmount: { color: t.link, fontSize: 12, fontWeight: '700', marginTop: 13 },
-  mapFeatureCard: { alignItems: 'center', backgroundColor: t.glass, borderWidth: 1, borderColor: t.glassEdge, borderRadius: 5, paddingHorizontal: 22, paddingVertical: 27, marginBottom: 20 },
+  mapFeatureCard: { alignItems: 'center', backgroundColor: t.glass, borderWidth: 1, borderColor: t.glassEdge, borderRadius: t.radius.card, boxShadow: `0px 8px 24px ${t.shadow}`, paddingHorizontal: 22, paddingVertical: 27, marginBottom: 20 },
   mapFeatureIcon: { width: 62, height: 62, borderRadius: 31, alignItems: 'center', justifyContent: 'center', backgroundColor: t.primaryPale, marginBottom: 14 },
   mapFeatureIconText: { color: t.primaryPaleText, fontSize: 34, fontWeight: '700' },
   mapFeatureTitle: { color: t.ink, fontFamily: t.headingFamily, fontSize: 19, fontWeight: t.headingWeight, textAlign: 'center' },
@@ -6338,20 +6469,24 @@ const createAppStyles = (t: Theme) => StyleSheet.create({
   destinationPinText: { color: t.primaryPaleText, fontSize: 21, fontWeight: '700' },
   settlementRecordCard: { backgroundColor: 'transparent', borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: t.line, paddingHorizontal: 3, paddingVertical: 14, marginBottom: 2 },
   settlementRecordSummary: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 3 },
-  emptyCard: { backgroundColor: t.glass, borderWidth: 1, borderColor: t.glassEdge, borderRadius: 5, paddingVertical: 25, paddingHorizontal: 20, alignItems: 'center', marginBottom: 16 },
-  emptyTitle: { color: t.ink, fontSize: 14, fontWeight: '700', textAlign: 'center' },
-  emptyDescription: { color: t.muted, fontSize: 12, lineHeight: 18, textAlign: 'center', marginTop: 7 },
-  field: { marginBottom: 12 },
-  fieldLabel: { color: t.ink, fontSize: 13, fontWeight: '700', marginBottom: 6, marginTop: 2 },
+  emptyCard: { backgroundColor: t.glass, borderWidth: 1, borderColor: t.glassEdge, borderRadius: t.radius.card, boxShadow: `0px 8px 24px ${t.shadow}`, paddingVertical: 24, paddingHorizontal: 18, alignItems: 'center', marginBottom: 16 },
+  emptyIcon: { width: 40, height: 40, tintColor: t.navIcon, marginBottom: 10 },
+  emptyTitle: { color: t.ink, fontFamily: t.headingFamily, fontSize: 17, fontWeight: t.headingWeight, textAlign: 'center' },
+  emptyDescription: { color: t.muted, fontSize: 13, lineHeight: 19, textAlign: 'center', marginTop: 7 },
+  field: { marginBottom: 14 },
+  fieldLabel: { color: t.muted, fontSize: 13, fontWeight: '700', marginBottom: 6, marginTop: 2 },
   fieldHint: { color: t.muted, fontSize: 12, lineHeight: 18, marginTop: -3, marginBottom: 10 },
-  input: { minHeight: 48, borderRadius: 5, borderWidth: 1, borderColor: t.fieldEdge, backgroundColor: t.fieldBg, paddingHorizontal: 15, color: t.ink, fontSize: 14 },
+  input: { minHeight: 52, borderRadius: t.radius.field, borderWidth: 1, borderColor: t.fieldEdge, backgroundColor: t.fieldBg, paddingHorizontal: 15, color: t.ink, fontSize: 16 },
+  inputFocused: { borderWidth: 2, borderColor: t.focusEdge, paddingHorizontal: 14 },
+  inputError: { borderWidth: 2, borderColor: t.dangerText, paddingHorizontal: 14 },
+  fieldErrorText: { color: t.dangerText, fontSize: 13, lineHeight: 19, marginTop: 6 },
   inputWithAction: { position: 'relative', justifyContent: 'center' },
   inputWithActionInput: { paddingRight: 68 },
   inputTrailingAction: { position: 'absolute', right: 1, top: 1, bottom: 1, width: 46, alignItems: 'center', justifyContent: 'center' },
   passwordEyeIcon: { width: 20, height: 14, borderWidth: 1.5, borderColor: t.muted, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
   passwordEyePupil: { width: 5, height: 5, borderRadius: 3, backgroundColor: t.muted },
   passwordEyeSlash: { position: 'absolute', width: 24, height: 1.5, backgroundColor: t.muted, transform: [{ rotate: '45deg' }] },
-  amountInputRow: { minHeight: 48, borderRadius: 5, borderWidth: 1, borderColor: t.fieldEdge, backgroundColor: t.fieldBg, paddingHorizontal: 15, flexDirection: 'row', alignItems: 'center' },
+  amountInputRow: { minHeight: 52, borderRadius: t.radius.field, borderWidth: 1, borderColor: t.fieldEdge, backgroundColor: t.fieldBg, paddingHorizontal: 15, flexDirection: 'row', alignItems: 'center' },
   amountInput: { flex: 1, minHeight: 48, paddingVertical: 0, color: t.ink, fontSize: 17, fontWeight: '700' },
   amountCurrency: { color: t.ink, fontSize: 15, fontWeight: '700', marginLeft: 8 },
   inlineKeyboardDone: { minHeight: 48, paddingHorizontal: 8, justifyContent: 'center' },
@@ -6392,7 +6527,7 @@ const createAppStyles = (t: Theme) => StyleSheet.create({
   memberRemoveText: { color: t.muted, fontSize: 23, lineHeight: 26 },
   memberHint: { color: t.muted, fontSize: 12, lineHeight: 18, marginTop: -3, marginBottom: 19 },
   chipWrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 20 },
-  chip: { minHeight: 48, alignItems: 'center', justifyContent: 'center', borderRadius: 4, paddingHorizontal: 15, backgroundColor: t.glass, borderWidth: 1, borderColor: t.line },
+  chip: { minHeight: 36, alignItems: 'center', justifyContent: 'center', borderRadius: 18, paddingHorizontal: 15, backgroundColor: t.glass, borderWidth: 1, borderColor: t.line },
   selectedChip: { backgroundColor: t.primaryPale, borderColor: t.primary },
   chipText: { color: t.ink, fontSize: 13, fontWeight: '600' },
   selectedChipText: { color: t.primaryPaleText },
@@ -6409,7 +6544,7 @@ const createAppStyles = (t: Theme) => StyleSheet.create({
   summaryAmount: { color: t.ink, fontSize: 20, fontWeight: '800' },
   treasurerText: { color: t.muted, fontSize: 12, marginTop: 10 },
   tripStatusRow: { flexDirection: 'row', alignItems: 'center', marginTop: 12, gap: 6, flexWrap: 'wrap' },
-  tripPhaseBadge: { paddingHorizontal: 9, paddingVertical: 5, borderRadius: 12 },
+  tripPhaseBadge: { minHeight: 24, justifyContent: 'center', paddingHorizontal: 9, borderRadius: 12 },
   tripPhasePlanned: { backgroundColor: t.neutralPale },
   tripPhaseActive: { backgroundColor: t.primaryPale },
   tripPhaseEnded: { backgroundColor: t.neutralPale },

@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Keyboard, Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { GlassSurface } from './GlassSurface';
 import { makeStyleHook } from '../theme/ThemeContext';
 import type { Theme } from '../theme/themes';
 
@@ -139,7 +140,7 @@ function CalendarRangeModal({
     <Modal visible={visible} transparent animationType="slide" onRequestClose={onCancel}>
       <View style={styles.backdrop}>
         <Pressable style={StyleSheet.absoluteFill} onPress={onCancel} accessibilityLabel="닫기" />
-        <View style={styles.calendarSheet}>
+        <GlassSurface blur variant="strong" style={styles.calendarSheet}>
           <View style={styles.calendarHeader}>
             <View>
               <Text style={styles.calendarTitle}>여행 날짜</Text>
@@ -221,7 +222,7 @@ function CalendarRangeModal({
               <Text style={[styles.confirmButtonText, (!draftStart || !draftEnd) && styles.disabledConfirmText]}>이 기간으로 선택</Text>
             </Pressable>
           </View>
-        </View>
+        </GlassSurface>
       </View>
     </Modal>
   );
@@ -239,7 +240,7 @@ const useDateRangeStyles = makeStyleHook((t: Theme) => StyleSheet.create({
   dateRangeChevron: { color: t.muted, fontSize: 25, marginLeft: 8 },
   placeholder: { color: t.muted },
   backdrop: { flex: 1, justifyContent: 'flex-end', backgroundColor: t.scrim },
-  calendarSheet: { maxHeight: '90%', backgroundColor: t.glassStrong, borderTopLeftRadius: 7, borderTopRightRadius: 7, paddingHorizontal: 20, paddingTop: 20, paddingBottom: 26 },
+  calendarSheet: { maxHeight: '90%', borderRadius: 0, borderTopLeftRadius: t.radius.nav, borderTopRightRadius: t.radius.nav, paddingHorizontal: 20, paddingTop: 20, paddingBottom: 26 },
   calendarHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
   calendarTitle: { color: t.ink, fontSize: 19, fontWeight: '800' },
   calendarHint: { color: t.muted, fontSize: 12, marginTop: 4 },

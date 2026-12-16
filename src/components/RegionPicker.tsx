@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Keyboard, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View, type TextInputInstance } from 'react-native';
 import { KeyboardActionAccessory } from './KeyboardActionAccessory';
 import { KOREAN_REGIONS, type RegionNode } from '../data/koreanRegions';
+import { GlassSurface } from './GlassSurface';
 import { makeStyleHook, useTheme } from '../theme/ThemeContext';
 import type { Theme } from '../theme/themes';
 
@@ -154,7 +155,7 @@ export function RegionPicker({
       <Modal visible={visible} transparent animationType="slide" onRequestClose={close} onDismiss={focusAfterDismiss}>
         <View style={styles.backdrop}>
           <Pressable style={StyleSheet.absoluteFill} onPress={close} accessibilityLabel="닫기" />
-          <View style={styles.sheet}>
+          <GlassSurface blur variant="strong" style={styles.sheet}>
             <View style={styles.sheetHeader}>
               <View>
                 <Text style={styles.sheetTitle}>여행 지역 선택</Text>
@@ -197,7 +198,7 @@ export function RegionPicker({
               ))}
               {options.length === 0 ? <Text style={styles.emptyText}>더 상세한 행정구역이 없습니다.</Text> : null}
             </ScrollView>
-          </View>
+          </GlassSurface>
         </View>
       </Modal>
     </View>
@@ -219,7 +220,7 @@ const useRegionPickerStyles = makeStyleHook((t: Theme) => StyleSheet.create({
   textInput: { minHeight: 52, borderRadius: 5, borderWidth: 1, borderColor: t.fieldEdge, backgroundColor: t.fieldBg, paddingHorizontal: 15, color: t.ink, fontSize: 14 },
   detailField: { marginTop: 13 },
   backdrop: { flex: 1, justifyContent: 'flex-end', backgroundColor: t.scrim },
-  sheet: { maxHeight: '86%', backgroundColor: t.glassStrong, borderTopLeftRadius: 7, borderTopRightRadius: 7, paddingHorizontal: 20, paddingTop: 21, paddingBottom: 28 },
+  sheet: { maxHeight: '86%', borderRadius: 0, borderTopLeftRadius: t.radius.nav, borderTopRightRadius: t.radius.nav, paddingHorizontal: 20, paddingTop: 21, paddingBottom: 28 },
   sheetHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 15 },
   sheetTitle: { color: t.ink, fontSize: 19, fontWeight: '800' },
   sheetHint: { color: t.muted, fontSize: 11, lineHeight: 16, marginTop: 5 },

@@ -45,3 +45,10 @@ export function tripSyncFailureMessage(
     : '';
   return `${lead} ${stage} 단계에서 실패했어요.${progress} 코드: ${code}`;
 }
+
+// 정산 완료 결과 토스트. 저장이 확정된 뒤(로컬 전용: 기기 저장, 공유: 서버 성공)에만 성공 문구를 내고,
+// 실패로 되돌아가면 다시 시도 안내를 낸다. 다시 열기는 토스트가 없다(null).
+export function settlementStatusToastMessage(completed: boolean, outcome: 'saved' | 'failed'): string | null {
+  if (!completed) return null;
+  return outcome === 'saved' ? '정산을 완료했어요' : '정산 완료를 저장하지 못했어요. 다시 시도해 주세요.';
+}

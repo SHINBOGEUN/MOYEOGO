@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { RemoteTripSyncError } from '../src/data/remoteTripSync.ts';
-import { tripSyncFailureMessage } from '../src/domain/tripSyncMessage.ts';
+import { settlementStatusToastMessage, tripSyncFailureMessage } from '../src/domain/tripSyncMessage.ts';
 
 test('formats only a human stage and stable code from remote sync errors', () => {
   const error = new RemoteTripSyncError(
@@ -36,4 +36,11 @@ test('falls back to a stable generic code for unknown errors and codes', () => {
   assert.match(message, /공유 사진 다운로드 단계/);
   assert.match(message, /remote_trip_sync_failed/);
   assert.doesNotMatch(message, /https?:|host\/private|auth=secret|raw URL/);
+});
+
+test('settlement status toast shows success only for confirmed completion and a retry hint on failure', () => {
+  assert.equal(settlementStatusToastMessage(true, 'saved'), '정산을 완료했어요');
+  assert.equal(settlementStatusToastMessage(false, 'saved'), null);
+  assert.equal(settlementStatusToastMessage(true, 'failed'), '정산 완료를 저장하지 못했어요. 다시 시도해 주세요.');
+  assert.equal(settlementStatusToastMessage(false, 'failed'), null);
 });

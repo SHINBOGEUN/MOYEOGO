@@ -94,7 +94,7 @@ import {
   isKnownSharedGroup, mergeRemoteTripSyncSnapshot, mergeTripExpenses, preserveTripSyncEntities,
   separateCachedSharedGroupExpenses, setTripExpenseDraft,
 } from './src/domain/tripSyncMapping';
-import { tripSyncFailureMessage } from './src/domain/tripSyncMessage';
+import { settlementStatusToastMessage, tripSyncFailureMessage } from './src/domain/tripSyncMessage';
 import {
   rollbackExpenseOperation, rollbackSettlementOperation,
   tripSyncCommandStatusFromError,
@@ -1564,16 +1564,11 @@ function AppContent() {
   // 하단 탭의 위쪽 y(부모 기준). 떠 있는 + 버튼(탭 위 16)·토스트(탭 위 12) 위치에 쓴다
   const [bottomNavigationTop, setBottomNavigationTop] = useState<number | null>(null);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
-  // 정산 완료 버튼을 누른 여행. 확인창에서 완료되어 settledAt이 생기면 토스트를 1회 띄운다(정산 처리 로직은 건드리지 않음)
-  const pendingSettlementToastKey = useRef<string | null>(null);
-  useEffect(() => {
-    if (!trip?.settledAt || !group || pendingSettlementToastKey.current !== `${group.id}:${trip.id}`) return;
-    pendingSettlementToastKey.current = null;
-    setToastMessage('정산을 완료했어요');
-  }, [group?.id, trip?.id, trip?.settledAt]);
-  useEffect(() => {
-    if (screen !== 'settlement') pendingSettlementToastKey.current = null;
-  }, [screen]);
+  // 정산 완료 결과 토스트. 저장이 확정된 뒤(로컬 전용: 기기 저장, 공유: 서버 성공)에만, 실패로 되돌아가면 실패 문구
+  const showSettlementStatusToast = (completed: boolean, outcome: 'saved' | 'failed') => {
+    const message = settlementStatusToastMessage(completed, outcome);
+    if (message) setToastMessage(message);
+  };
 
   const goBack = () => {
     if (shouldIgnoreGroupEditBack(screen, groupEditOperation.current)) return;
@@ -4252,6 +4247,7 @@ function AppContent() {
             if (!canSyncSelectedTrip() || !supabase) {
               setGroups(update);
               finishTripSyncOperation(operationKey, operationId);
+              showSettlementStatusToast(completed, 'saved');
               return;
             }
             let localSaved = false;
@@ -4287,6 +4283,7 @@ function AppContent() {
                 setTripSyncMessage('');
                 setTripSyncOutcomeFor(group.id, trip.id, 'applied', result.commandId);
               }
+              if (ownsSyncStatus) showSettlementStatusToast(completed, 'saved');
             } catch (error) {
               if (localSaved) await recoverFailedTripSyncEntity({ kind: 'settlement', groupId: group.id, tripId: trip.id, dbId: remoteGroupDbIds[group.id], previous: previousSettledAt, optimistic: optimisticSettledAt, operationKey, operationId, revisionAtStart });
               const ownsSyncStatus = tripSyncOperations.current.get(operationKey) === operationId;
@@ -4294,6 +4291,7 @@ function AppContent() {
               const status = tripSyncCommandStatusFromError(error, localSaved);
               if (ownsSyncStatus && tripSyncStatusGenerations.current.isCurrent(key, statusGeneration)) setTripSyncOutcomeFor(group.id, trip.id, status.failureStage === 'local_save' ? 'local-save-failed' : status.remoteState === 'rejected' ? 'rejected' : 'unknown', status.commandId);
               if (ownsSyncStatus && tripSyncStatusGenerations.current.isCurrent(key, statusGeneration)) setTripSyncMessage(tripSyncFailureMessage(error, '정산 상태를 다른 기기와 동기화하지 못했어요.'));
+              if (ownsSyncStatus) showSettlementStatusToast(completed, 'failed');
               Alert.alert('정산 동기화 실패', '이 기기에서는 상태를 바꿨지만 모임 서버에 반영하지 못했습니다.');
             }
           })(); } },
@@ -5537,11 +5535,7 @@ function AppContent() {
                     )}
                     {!settlementRequestLoading && !settlementRequestLoadFailed && !settlementRequestBusy
                       && (!isSharedExpenseGroup || canSyncSelectedTrip()) && (!settlementRequest || trip.settledAt) ? <Pressable
-                      onPress={() => {
-                        // 토스트 표시용 표시만 남긴다. 확인창·처리는 기존 updateSettlementStatus 그대로
-                        pendingSettlementToastKey.current = trip.settledAt ? null : `${group.id}:${trip.id}`;
-                        updateSettlementStatus(!trip.settledAt);
-                      }}
+                      onPress={() => updateSettlementStatus(!trip.settledAt)}
                       style={({ pressed }) => trip.settledAt
                         ? [styles.secondaryButton, styles.settlementReopenButton, pressed && styles.secondaryButtonPressed]
                         : [styles.settlementStatusAction, pressed && styles.settlementStatusActionPressed]}

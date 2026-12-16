@@ -1,0 +1,64 @@
+<!DOCTYPE html><html><head><meta charset=utf-8><style>
+*{box-sizing:border-box} body{margin:0;background:#111;font-family:'Malgun Gothic',sans-serif;color:#F2F3F8}
+.ph{width:390px;height:844px;position:relative;overflow:hidden;background-size:cover;background-position:center}
+.ph::before{content:'';position:absolute;inset:0;background:rgba(10,12,22,0.40)}
+.ph>*{position:absolute;z-index:1}
+.gl{background:rgba(16,18,32,0.58);backdrop-filter:blur(26px) saturate(1.7);-webkit-backdrop-filter:blur(26px) saturate(1.7);
+  box-shadow:0 12px 32px rgba(0,0,0,0.45);border-radius:24px;overflow:hidden}
+.gl::before{content:'';position:absolute;inset:0;border-radius:inherit;pointer-events:none;
+  background:linear-gradient(rgba(255,255,255,0.09),rgba(255,255,255,0) 42%)}
+.gl::after{content:'';position:absolute;inset:0;border-radius:inherit;padding:1px;pointer-events:none;
+  background:linear-gradient(135deg,rgba(255,255,255,0.45),rgba(255,255,255,0.06) 55%,rgba(255,255,255,0.22));
+  -webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);-webkit-mask-composite:xor;mask-composite:exclude}
+.gl>*{position:relative;z-index:1}
+.row{display:flex;align-items:center;gap:12px;margin:6px 8px;padding:11px 12px;border-radius:16px;background:rgba(255,255,255,0.05);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,0.45),inset 0 0 0 1px rgba(255,255,255,0.06)}
+.t{font-size:16px;font-weight:700} .m{font-size:13px;font-weight:600;color:#DADEE9;margin-top:2px} .amt{margin-left:auto;font-size:16px;font-weight:800;color:#FFFFFF}
+.sec{font-size:14px;font-weight:800;color:#DADEE9;padding:14px 16px 2px}
+.thumb{width:56px;height:42px;border-radius:10px;background-size:cover;background-position:center;flex:none;box-shadow:inset 0 0 0 1px rgba(255,255,255,.5)}
+.chip{height:26px;padding:0 10px;border-radius:999px;font-size:12px;font-weight:800;display:inline-flex;align-items:center;margin-left:auto;box-shadow:inset 0 1px 0 rgba(255,255,255,.6)}
+.cp{background:rgba(242,193,78,0.12);color:#FFF0C8} .cs{background:rgba(76,195,143,0.12);color:#DAFAEA} .cw{background:rgba(255,177,92,0.12);color:#FFEEDA}
+.circ{width:44px;height:44px;border-radius:50%!important;display:flex;align-items:center;justify-content:center;font-size:18px;font-weight:800}
+.pill{border-radius:999px!important;display:flex;align-items:center;justify-content:center;font-weight:800}
+.pri{background:rgba(242,193,78,0.70)!important;color:#1A1405}
+.sec2{background:rgba(255,255,255,0.08)!important}
+.tab{left:16px;right:16px;bottom:20px;height:64px;border-radius:999px!important;display:flex;align-items:center;padding:0 7px}
+.tab div{flex:1;height:50px;border-radius:999px;display:flex;flex-direction:column;align-items:center;justify-content:center;font-size:11px;font-weight:700;color:#DADEE9}
+.tab .on{background:rgba(255,255,255,0.14);color:#FBE3A6;font-weight:800;box-shadow:inset 0 1px 0 rgba(255,255,255,0.45),0 4px 12px rgba(0,0,0,0.45)} .tab .off{opacity:.45} .tab b{font-size:17px}
+.field{margin:8px 12px;height:48px;border-radius:14px;background:rgba(16,18,32,0.55);box-shadow:inset 0 1px 2px rgba(0,0,0,0.45),inset 0 0 0 1px rgba(255,255,255,0.06);display:flex;align-items:center;padding:0 14px;font-size:15px;font-weight:600}
+.big{font-size:32px;font-weight:800}
+.lens{box-shadow:0 12px 32px rgba(0,0,0,0.45),inset 0 0 18px rgba(255,255,255,.18)}
+.note{left:0;right:0;bottom:2px;text-align:center;font-size:10px;color:#fff;text-shadow:0 1px 3px #000}
+
+.gb{position:relative;overflow:hidden;backdrop-filter:blur(14px) saturate(1.9);-webkit-backdrop-filter:blur(14px) saturate(1.9);font-weight:800}
+.gb::before{content:'';position:absolute;left:9%;right:9%;top:6%;height:30%;border-radius:999px 999px 50% 50%/999px 999px 100% 100%;
+  background:linear-gradient(rgba(255,255,255,0.45),rgba(255,255,255,0));pointer-events:none}
+.gb::after{content:'';position:absolute;inset:0;border-radius:inherit;padding:1.5px;pointer-events:none;
+  background:linear-gradient(180deg,rgba(255,255,255,0.8),rgba(255,255,255,.18) 45%,rgba(255,255,255,0.35));
+  -webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);-webkit-mask-composite:xor;mask-composite:exclude}
+.gb>span{position:relative;z-index:2}
+.gpri{background:linear-gradient(180deg,rgba(255,255,255,0) 62%,rgba(255,236,170,0.45) 100%),linear-gradient(90deg,rgba(242,193,78,0.3) 0%,rgba(242,193,78,0.86) 28%,rgba(242,193,78,0.86) 72%,rgba(242,193,78,0.3) 100%);color:#1A1405;text-shadow:0 1px 5px rgba(255,240,200,0.35);
+  box-shadow:0 10px 26px rgba(242,193,78,0.40),0 2px 4px rgba(0,0,0,.18),0 0 0 .5px rgba(255,255,255,0.3)}
+.gsec{background:linear-gradient(180deg,rgba(255,255,255,0) 62%,rgba(255,255,255,0.22) 100%),linear-gradient(90deg,rgba(16,18,32,0.18) 0%,rgba(16,18,32,0.6) 28%,rgba(16,18,32,0.6) 72%,rgba(16,18,32,0.18) 100%);color:#FFFFFF;
+  box-shadow:0 8px 20px rgba(0,0,0,.18),0 0 0 .5px rgba(255,255,255,0.3)}
+.gb.circ{border-radius:50%} .gb.circ.gsec{background:radial-gradient(circle at 50% 55%,rgba(16,18,32,0.6) 0 38%,rgba(16,18,32,0.18) 70%),linear-gradient(180deg,rgba(255,255,255,0) 62%,rgba(255,255,255,0.22))}
+.gb.circ.gpri{background:radial-gradient(circle at 50% 55%,rgba(242,193,78,0.86) 0 34%,rgba(242,193,78,0.3) 72%),linear-gradient(180deg,rgba(255,255,255,0) 62%,rgba(255,236,170,0.45))}
+.gb.circ::before{left:18%;right:18%}
+.pressed{transform:scale(1.04)} .gsec.pressed{filter:brightness(1.10)} .gpri.pressed{box-shadow:0 14px 34px rgba(0,0,0,.25),0 0 18px 2px rgba(255,255,255,.35)!important}
+.chip{position:relative;overflow:hidden;box-shadow:inset 0 1px 0 rgba(255,255,255,.95),inset 0 -1px 0 rgba(255,255,255,.35),inset 0 0 0 .5px rgba(255,255,255,.5),0 2px 6px rgba(0,0,0,.10)!important}
+</style></head><body><div class=ph style="background-image:url(../이미지v3/cover-4.jpg)">
+ <div style="left:20px;top:50px;font-size:24px;font-weight:800;color:#fff;text-shadow:0 1px 8px rgba(0,0,0,.4)">모여Go</div>
+ <div class='gb gsec circ' style="right:16px;top:44px;position:absolute"><span>🔔</span></div>
+ <div class='gl lens' style="left:16px;right:16px;top:104px;padding:16px">
+  <div class=m style="margin:0">다가오는 여행 · 렌즈 카드</div>
+  <div style="font-size:24px;font-weight:800;margin-top:4px">강릉 바다 여행</div>
+  <div class=m>12월 20–22일 · 친구 4명</div>
+  <div style="display:flex;gap:8px;margin-top:14px"><div class='gb gpri pill' style="position:relative;flex:1;height:48px;font-size:16px"><span>여행 열기</span></div><div class='gb gsec pill' style="position:relative;width:76px;height:48px;font-size:16px"><span>D-4</span></div></div>
+ </div>
+ <div class=gl style="left:16px;right:16px;top:322px;padding-bottom:4px">
+  <div class=sec>내 여행</div>
+  <div class=row><div class=thumb style="background-image:url(../이미지v3/cover-3.jpg)"></div><div><div class=t>경주 한옥 나들이</div><div class=m>11월 · 4명</div></div><span class='chip cs'>정산 완료</span></div>
+  <div class=row><div class=thumb style="background-image:url(../이미지v3/cover-5.jpg)"></div><div><div class=t>설악 숲길</div><div class=m>10월 · 3명</div></div><span class='chip cw'>정산 대기</span></div>
+  <div class=row><div class=thumb style="background-image:url(../이미지v3/cover-4.jpg)"></div><div><div class=t>춘천 강변</div><div class=m>9월 · 5명</div></div><span class='chip cs'>정산 완료</span></div>
+ </div>
+ <div class='gl tab'><div class=on><b>⌂</b>홈</div><div><b>◎</b>모임</div><div class=off><b>◇</b>지도</div><div><b>○</b>내 정보</div></div><div class=note>홈 (A) · 배경 = 다가오는 여행 표지 전체</div></div></body></html>

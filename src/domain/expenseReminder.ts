@@ -3,7 +3,12 @@
 
 export type ExpenseReminderAudience = 'treasurer' | 'all' | 'off';
 export type ExpenseReminderHour = 20 | 21 | 22;
-export type ExpenseReminderSettings = { audience: ExpenseReminderAudience; hour: ExpenseReminderHour };
+export type ExpenseReminderSettings = {
+  audience: ExpenseReminderAudience;
+  hour: ExpenseReminderHour;
+  /** 권한 먼저 묻기 시트를 이 기기에서 이미 보였거나 넘긴 시각(ISO). 있으면 다시 묻지 않는다 */
+  promptedAt?: string;
+};
 
 export const EXPENSE_REMINDER_HOURS: readonly ExpenseReminderHour[] = [20, 21, 22];
 export const DEFAULT_EXPENSE_REMINDER_SETTINGS: ExpenseReminderSettings = { audience: 'treasurer', hour: 21 };
@@ -55,7 +60,9 @@ export function parseExpenseReminderSettings(raw: string | null | undefined): Ex
       ? value.audience : DEFAULT_EXPENSE_REMINDER_SETTINGS.audience;
     const hour = EXPENSE_REMINDER_HOURS.includes(value.hour as ExpenseReminderHour)
       ? value.hour as ExpenseReminderHour : DEFAULT_EXPENSE_REMINDER_SETTINGS.hour;
-    return { audience, hour };
+    return typeof value.promptedAt === 'string' && value.promptedAt
+      ? { audience, hour, promptedAt: value.promptedAt }
+      : { audience, hour };
   } catch {
     return DEFAULT_EXPENSE_REMINDER_SETTINGS;
   }
@@ -147,4 +154,26 @@ export function planExpenseReminders({ trips, settings, notificationsEnabled, no
     plans.push(...tripPlans);
   }
   return plans.sort((a, b) => a.fireAt.getTime() - b.fireAt.getTime()).slice(0, MAX_TOTAL);
+}
+
+/** 시트 문구용 시각: 20 → 저녁 8시, 21 → 밤 9시, 22 → 밤 10시 */
+export function expenseReminderHourLabel(hour: ExpenseReminderHour): string {
+  return hour >= 21 ? `밤 ${hour - 12}시` : `저녁 ${hour - 12}시`;
+}
+
+/**
+ * 권한 먼저 묻기(261217_25): 이 여행을 연 사용자에게 저녁 알림을 물어볼 만한지.
+ * 기기당 한 번(promptedAt), 앱 알림 켬, 받을 여행이 끄기가 아님, 본인이 총무,
+ * 날짜가 있고 아직 끝나지 않은(기간·종료·정산) 여행일 때만. OS 권한 상태는 호출하는 쪽이 따로 본다.
+ */
+export function shouldOfferReminderPrompt({ trip, settings, notificationsEnabled, now }: {
+  trip: ExpenseReminderTrip | null | undefined;
+  settings: ExpenseReminderSettings;
+  notificationsEnabled: boolean;
+  now: Date;
+}): boolean {
+  if (!trip || !notificationsEnabled || settings.promptedAt || settings.audience === 'off') return false;
+  if (!trip.isTreasurer || trip.endedAt || trip.settledAt) return false;
+  const range = parseRange(trip.dateRange);
+  return Boolean(range && range.end >= dayIndex(localDay(now)));
 }

@@ -62,9 +62,10 @@ import { getExpenseCreatorName } from './src/domain/expenseAttribution';
 import { makeStyleHook, ThemeOverride, ThemeProvider, useTheme } from './src/theme/ThemeContext';
 import { photoCardThemes, THEME_ORDER, themes, type Theme, type ThemeId } from './src/theme/themes';
 import { getTripPhase } from './src/domain/tripLifecycle';
-import { DEFAULT_EXPENSE_REMINDER_SETTINGS, EXPENSE_REMINDER_KIND, expenseReminderDay, planExpenseReminders, type ExpenseReminderSettings } from './src/domain/expenseReminder';
-import { loadExpenseReminderSettings, saveExpenseReminderSettings, syncExpenseReminders } from './src/data/expenseReminder';
+import { DEFAULT_EXPENSE_REMINDER_SETTINGS, EXPENSE_REMINDER_KIND, expenseReminderDay, planExpenseReminders, shouldOfferReminderPrompt, type ExpenseReminderSettings } from './src/domain/expenseReminder';
+import { ensureExpenseReminderPermission, getExpenseReminderPermissionState, loadExpenseReminderSettings, resetExpenseReminderSync, saveExpenseReminderSettings, syncExpenseReminders } from './src/data/expenseReminder';
 import { ExpenseReminderSettings as ExpenseReminderSettingsRows } from './src/components/ExpenseReminderSettings';
+import { ExpenseReminderPromptSheet } from './src/components/ExpenseReminderPromptSheet';
 import { EveningExpenseCheckBand } from './src/components/EveningExpenseCheckBand';
 import { formatTripDday, getMillisecondsUntilNextSeoulDay, getTripDday } from './src/domain/tripDday';
 import { getSignupPasswordError, getSignupPasswordRequirements } from './src/domain/passwordPolicy';
@@ -559,6 +560,10 @@ function AppContent() {
   // 여행 중 저녁 결제 확인 알림(261217_24): 기기 설정, 알림으로 열 여행, 지출 화면 띠
   const [expenseReminderSettings, setExpenseReminderSettings] = useState<ExpenseReminderSettings>(DEFAULT_EXPENSE_REMINDER_SETTINGS);
   const [pendingExpenseReminder, setPendingExpenseReminder] = useState<{ groupId?: string; tripId: string } | null>(null);
+  const [expenseReminderSettingsLoaded, setExpenseReminderSettingsLoaded] = useState(false);
+  const [expenseReminderPromptOpen, setExpenseReminderPromptOpen] = useState(false);
+  // 권한 확인 중이거나 OS가 이미 거부한 세션에서는 다시 보지 않음
+  const expenseReminderPromptBusy = useRef(false);
   const [eveningCheck, setEveningCheck] = useState<{ tripId: string; stage: 'opening' | 'shown'; recordCount: number } | null>(null);
   const [profileBusy, setProfileBusy] = useState(false);
   const [authCallbackUrl] = useState(authRedirectUrl);
@@ -2650,13 +2655,64 @@ function AppContent() {
   }, [authStatus, authUser?.id]);
 
   useEffect(() => {
-    void loadExpenseReminderSettings().then(setExpenseReminderSettings).catch(() => undefined);
+    void loadExpenseReminderSettings().then(setExpenseReminderSettings).catch(() => undefined)
+      .finally(() => setExpenseReminderSettingsLoaded(true));
   }, []);
 
   const changeExpenseReminderSettings = (next: ExpenseReminderSettings) => {
     setExpenseReminderSettings(next);
     void saveExpenseReminderSettings(next).catch(() => undefined);
   };
+
+  // 권한 먼저 묻기는 기기당 한 번: 결과와 상관없이 promptedAt을 남김
+  const markExpenseReminderPrompted = () => {
+    setExpenseReminderSettings((current) => {
+      const next = { ...current, promptedAt: new Date().toISOString() };
+      void saveExpenseReminderSettings(next).catch(() => undefined);
+      return next;
+    });
+  };
+
+  const acceptExpenseReminderPrompt = async () => {
+    expenseReminderPromptBusy.current = true; // OS 권한 창이 떠 있는 동안 시트를 다시 띄우지 않음
+    setExpenseReminderPromptOpen(false);
+    const granted = await ensureExpenseReminderPermission().catch(() => false);
+    // 허용이면 설정 변경(promptedAt)으로 아래 예약 effect가 다시 돌며 실제로 예약됨
+    if (granted) resetExpenseReminderSync();
+    markExpenseReminderPrompted();
+    expenseReminderPromptBusy.current = false;
+  };
+
+  const laterExpenseReminderPrompt = () => {
+    setExpenseReminderPromptOpen(false);
+    markExpenseReminderPrompted();
+  };
+
+  // 날짜 있는 진행 중 여행 화면에서 본인이 총무일 때(열었을 때·총무가 됐을 때) 저녁 알림 권한을 먼저 물음
+  useEffect(() => {
+    if (!expenseReminderSettingsLoaded || expenseReminderPromptOpen || expenseReminderPromptBusy.current) return;
+    const userId = authUser?.id;
+    if (screen !== 'trip' || !group || !trip || authStatus !== 'signed-in' || !userId) return;
+    const shared = Boolean(remoteMemberAccounts[group.id]);
+    const isTreasurer = shared ? currentMemberIdForTrip(group.id, remoteMemberAccounts, userId) === trip.treasurerId : true;
+    if (!shouldOfferReminderPrompt({
+      trip: { groupId: group.id, id: trip.id, name: trip.name, dateRange: trip.dateRange, startedAt: trip.startedAt, endedAt: trip.endedAt, settledAt: trip.settledAt, isTreasurer },
+      settings: expenseReminderSettings,
+      notificationsEnabled,
+      now: new Date(),
+    })) return;
+    expenseReminderPromptBusy.current = true;
+    void getExpenseReminderPermissionState().then((state) => {
+      if (state === 'denied') return; // 이번 세션은 더 보지 않음(busy 유지)
+      expenseReminderPromptBusy.current = false;
+      if (state === 'granted') {
+        resetExpenseReminderSync();
+        markExpenseReminderPrompted();
+      } else {
+        setExpenseReminderPromptOpen(true);
+      }
+    }).catch(() => { expenseReminderPromptBusy.current = false; });
+  }, [expenseReminderSettingsLoaded, expenseReminderPromptOpen, screen, group?.id, trip?.id, trip?.dateRange, trip?.treasurerId, trip?.endedAt, trip?.settledAt, authStatus, authUser?.id, remoteMemberAccounts, expenseReminderSettings, notificationsEnabled]);
 
   // 저녁 확인 예약을 여행·설정과 맞춤. 로그아웃이면 모두 취소, 불러오는 중이면 그대로 둠
   useEffect(() => {
@@ -6354,6 +6410,12 @@ function AppContent() {
           <GlassText style={styles.addExpenseFabText} accessible={false}>+</GlassText>
         </GlassButton>
       ) : null}
+      <ExpenseReminderPromptSheet
+        visible={expenseReminderPromptOpen}
+        hour={expenseReminderSettings.hour}
+        onAccept={() => { void acceptExpenseReminderPrompt(); }}
+        onLater={laterExpenseReminderPrompt}
+      />
       {toastMessage ? (
         <Toast
           key={toastMessage}

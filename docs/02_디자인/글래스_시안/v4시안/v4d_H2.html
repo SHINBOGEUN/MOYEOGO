@@ -1,0 +1,51 @@
+<!DOCTYPE html><html><head><meta charset=utf-8><style>
+*{box-sizing:border-box} body{margin:0;background:#111;font-family:'Malgun Gothic',sans-serif;color:#0F2A3A}
+.ph{width:390px;height:844px;position:relative;overflow:hidden;background-size:cover;background-position:center}
+.ph::before{content:'';position:absolute;inset:0;background:rgba(255,255,255,0.1)}
+.ph>*{position:absolute;z-index:1}
+.sb{left:0;right:0;top:0;height:40px;padding:12px 26px 0;font-size:14px;font-weight:800;display:flex;justify-content:space-between;color:#0F2A3A;z-index:9}
+.gl{border:7px solid transparent;border-radius:24px;
+  background:linear-gradient(rgba(255,255,255,0.46),rgba(255,255,255,0.46)) padding-box,linear-gradient(rgba(255,255,255,0.2),rgba(255,255,255,0.2)) border-box;
+  backdrop-filter:blur(30px) saturate(1.8);-webkit-backdrop-filter:blur(30px) saturate(1.8);box-shadow:0 12px 32px rgba(10,40,60,0.18),inset 0 1px 0 rgba(255,255,255,.9);overflow:hidden}
+.gl::before{content:'';position:absolute;inset:-7px;border-radius:24px;pointer-events:none;background:linear-gradient(rgba(255,255,255,.28),rgba(255,255,255,0) 40%)}
+.gl::after{content:'';position:absolute;inset:-7px;border-radius:24px;padding:1.5px;pointer-events:none;
+  background:linear-gradient(180deg,rgba(255,255,255,.95),rgba(255,255,255,.15) 45%,rgba(255,255,255,.55));
+  -webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);-webkit-mask-composite:xor;mask-composite:exclude}
+.gl>*{position:relative;z-index:1}
+.row{display:flex;align-items:center;gap:12px;margin:5px 2px;padding:10px 12px;border-radius:16px;background:rgba(255,255,255,0.12);box-shadow:inset 0 1px 0 rgba(255,255,255,.8),inset 0 0 0 1px rgba(255,255,255,.18)}
+.t{font-size:16px;font-weight:800} .m{font-size:13px;font-weight:700;color:#1E3A48;margin-top:2px} .amt{margin-left:auto;font-size:16px;font-weight:800}
+.sec{font-size:14px;font-weight:800;color:#1E3A48;padding:8px 8px 2px}
+.thumb{width:56px;height:42px;border-radius:10px;background-size:cover;background-position:center;flex:none}
+.chip{height:26px;padding:0 10px;border-radius:999px;font-size:12px;font-weight:800;display:inline-flex;align-items:center;margin-left:auto;box-shadow:inset 0 1px 0 rgba(255,255,255,.9)}
+.cp{background:rgba(221,239,241,0.85);color:#0A5D65} .cs{background:rgba(220,238,227,0.85);color:#1B5E3E} .cw{background:rgba(248,230,214,0.90);color:#8A4612}
+.b{position:relative;display:flex;align-items:center;justify-content:center;font-weight:800;overflow:hidden;border-radius:999px;
+  backdrop-filter:blur(10px) saturate(2);-webkit-backdrop-filter:blur(10px) saturate(2)}
+.b::before{content:'';position:absolute;left:10%;right:10%;top:6%;height:30%;border-radius:999px 999px 50% 50%/999px 999px 100% 100%;background:linear-gradient(rgba(255,255,255,.45),rgba(255,255,255,0))}
+.b::after{content:'';position:absolute;inset:0;border-radius:inherit;padding:1.5px;background:linear-gradient(180deg,rgba(255,255,255,.98),rgba(255,255,255,.16) 45%,rgba(255,255,255,.55));
+  -webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);-webkit-mask-composite:xor;mask-composite:exclude}
+.b>span{position:relative;z-index:2}
+.ph>.b{position:absolute}
+.pri{color:#FFFFFF;background:linear-gradient(180deg,rgba(255,255,255,0) 64%,rgba(255,255,255,.22)),linear-gradient(90deg,rgba(6,74,81,0.26),rgba(6,74,81,0.8) 26%,rgba(6,74,81,0.8) 74%,rgba(6,74,81,0.26));box-shadow:0 10px 24px rgba(6,74,81,0.38)}
+.scd{color:#0F2A3A;background:linear-gradient(180deg,rgba(255,255,255,0) 64%,rgba(255,255,255,.20)),radial-gradient(ellipse at 50% 55%,rgba(255,255,255,0.42) 0 45%,rgba(255,255,255,0.12) 80%);box-shadow:0 8px 18px rgba(0,0,0,.16)}
+.circ{width:44px;height:44px;border-radius:50%;font-size:20px}
+.tab{left:16px;right:16px;bottom:20px;height:66px;border-radius:999px!important;display:flex;align-items:center;padding:0 2px}
+.tab div{flex:1;height:48px;border-radius:999px;display:flex;flex-direction:column;align-items:center;justify-content:center;font-size:11px;font-weight:800;color:#1E3A48}
+.tab .on{background:rgba(255,255,255,0.55);color:#0A5D65;box-shadow:inset 0 1px 0 rgba(255,255,255,.9)} .tab .off{opacity:.45} .tab b{font-size:17px}
+.big{font-size:32px;font-weight:800}
+.band{left:0;right:0;top:0;height:128px;backdrop-filter:blur(22px) saturate(1.6);-webkit-backdrop-filter:blur(22px) saturate(1.6);
+  background:linear-gradient(rgba(255,255,255,0.7),rgba(255,255,255,0.38) 60%,rgba(255,255,255,0));
+  -webkit-mask-image:linear-gradient(#000 55%,transparent);mask-image:linear-gradient(#000 55%,transparent)}
+.slab{left:0;right:0;top:40px;height:56px;background:rgba(255,255,255,0.2);backdrop-filter:blur(30px);-webkit-backdrop-filter:blur(30px);
+  border-top:1px solid rgba(255,255,255,.9);border-left:1px solid rgba(255,255,255,.9);border-right:1px solid rgba(255,255,255,.18);border-bottom:1px solid rgba(255,255,255,.45);
+  border-radius:0 0 24px 24px;display:flex;align-items:center;padding:0 10px;gap:8px;background-image:linear-gradient(rgba(255,255,255,.30),rgba(255,255,255,0) 42%)}
+.lbl{left:0;right:0;bottom:3px;text-align:center;font-size:11px;font-weight:800;color:#fff;text-shadow:0 1px 3px #000;z-index:9}
+.cap{left:10px;top:44px;color:#fff;font-size:12px;font-weight:800;background:rgba(0,0,0,.55);padding:3px 8px;border-radius:6px;z-index:10}
+</style></head><body><div class=ph style="background-image:url(../이미지v3/cover-2.jpg)"><div class=gl style="left:16px;right:16px;top:112px;padding:8px 10px">
+  <div class=m style="margin:0">총 지출</div><div class=big>₩482,000</div><div class=m>1인당 ₩120,500 · 지출 9건 · 4명</div></div>
+ <div class=gl style="left:16px;right:16px;top:262px;padding:4px 4px">
+  <div class=sec>지출 내역</div>
+  <div class=row><div><div class=t>회센터 저녁</div><div class=m>민수가 냄 · 4명</div></div><div class=amt>₩168,000</div></div>
+  <div class=row><div><div class=t>펜션 1박</div><div class=m>지은이 냄 · 4명</div></div><div class=amt>₩220,000</div></div>
+  <div class=row><div><div class=t>주유</div><div class=m>내가 냄 · 4명</div></div><div class=amt>₩94,000</div></div></div><div class=band></div><div class='b scd circ' style="left:16px;top:48px"><span>‹</span></div>
+ <div style="left:70px;top:58px;font-size:18px;font-weight:800;color:#0F2A3A">강릉 바다 여행</div>
+ <div class='b scd' style="right:16px;top:50px;height:40px;padding:0 16px;font-size:14px"><span>수정</span></div><div class=sb><span>9:41</span><span>▮▮ ◔ ▰</span></div><div class=lbl>H2 부드러운 흐림 띠(경계 없음)</div></div></body></html>

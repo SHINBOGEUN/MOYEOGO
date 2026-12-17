@@ -33,6 +33,9 @@
   "scripts": {
     "start": "expo start",
     "check": "node scripts/harness-check.mjs",
+    "test:only": "node scripts/test-only.mjs",
+    "typecheck": "node node_modules/typescript/bin/tsc --noEmit",
+    "build:check": "expo export --platform android --output-dir .expo-export-check",
     "android": "expo run:android",
     "ios": "expo run:ios",
     "web": "expo start --web",

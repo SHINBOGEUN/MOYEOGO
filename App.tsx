@@ -39,6 +39,7 @@ import { createLocalMigrationJob, runLocalMigration } from './src/data/localData
 import { localMigrationPhotos, migrationPhotoMimeType, prepareMigrationPhotoBytes, previewLocalMigration, type LocalMigrationJob, type OwnerChoice } from './src/domain/localDataMigration';
 import { DateRangePicker, formatDateRange } from './src/components/DateRangePicker';
 import { KeyboardActionAccessory } from './src/components/KeyboardActionAccessory';
+import { PaymentPasteSheet } from './src/components/PaymentPasteSheet';
 import { RegionPicker } from './src/components/RegionPicker';
 import { TripPhotos } from './src/components/TripPhotos';
 import { PhotoMapMarker } from './src/components/PhotoMapMarker';
@@ -384,6 +385,9 @@ function AppContent() {
   const [expenseTitle, setExpenseTitle] = useState('');
   const [expenseAmount, setExpenseAmount] = useState('');
   const [expenseAmountFocused, setExpenseAmountFocused] = useState(false);
+  const [paymentPasteOpen, setPaymentPasteOpen] = useState(false);
+  // 결제 문자에서 채운 금액(칩 '문자에서 읽음'). 금액을 손으로 바꾸면 사라짐
+  const [expenseAmountFromMessage, setExpenseAmountFromMessage] = useState<string | null>(null);
   const [payerId, setPayerId] = useState('');
   const [participantIds, setParticipantIds] = useState<string[]>([]);
   const [editingExpenseId, setEditingExpenseId] = useState<string | null>(null);
@@ -5890,6 +5894,29 @@ function AppContent() {
             <Text style={styles.eyebrow}>{screen === 'edit-expense' ? 'EDIT EXPENSE' : 'NEW EXPENSE'}</Text>
             <GlassText style={styles.pageTitle}>{screen === 'edit-expense' ? '지출을 수정해요' : '지출을 기록해요'}</GlassText>
             <Text style={styles.pageDescription}>이번 지출을 실제로 나눌 사람을 선택해 주세요.</Text>
+            {screen === 'add-expense' ? (
+              <View style={styles.paymentPasteEntry}>
+                <GlassButton tone="secondary" onPress={() => setPaymentPasteOpen(true)} style={styles.paymentPasteButton}>
+                  <Text style={styles.paymentPasteButtonText}>결제 문자 붙여넣기</Text>
+                </GlassButton>
+                <Text style={styles.paymentPasteHint}>금액만 읽어요 · 문자는 저장하지 않아요</Text>
+                <PaymentPasteSheet
+                  visible={paymentPasteOpen}
+                  currentAmount={Number(expenseAmount) || 0}
+                  onClose={() => setPaymentPasteOpen(false)}
+                  onApply={(amount) => {
+                    setPaymentPasteOpen(false);
+                    setExpenseAmount(String(amount));
+                    setExpenseAmountFromMessage(String(amount));
+                    setTimeout(() => expenseTitleInput.current?.focus(), 300);
+                  }}
+                  onManualEntry={() => {
+                    setPaymentPasteOpen(false);
+                    setTimeout(() => expenseAmountInput.current?.focus(), 300);
+                  }}
+                />
+              </View>
+            ) : null}
             <GlassCard style={styles.formCard}>
             <Field
               label="무엇을 결제했나요?"
@@ -5916,12 +5943,22 @@ function AppContent() {
               ))}
             </View>
             <View style={styles.field}>
-              <Text style={styles.fieldLabel}>결제 금액</Text>
+              <View style={styles.amountLabelRow}>
+                <Text style={styles.fieldLabel}>결제 금액</Text>
+                {screen === 'add-expense' && expenseAmountFromMessage !== null && expenseAmountFromMessage === expenseAmount ? (
+                  <View style={[styles.chip, styles.selectedChip, styles.amountSourceChip]}>
+                    <Text style={[styles.chipText, styles.selectedChipText, styles.amountSourceChipText]}>문자에서 읽음</Text>
+                  </View>
+                ) : null}
+              </View>
               <GlassSurface kind="field" style={styles.amountInputRow}>
                 <TextInput
                   ref={expenseAmountInput}
                   value={expenseAmount ? new Intl.NumberFormat('ko-KR').format(Number(expenseAmount)) : ''}
-                  onChangeText={(value) => setExpenseAmount(value.replace(/[^0-9]/g, ''))}
+                  onChangeText={(value) => {
+                    setExpenseAmount(value.replace(/[^0-9]/g, ''));
+                    setExpenseAmountFromMessage(null);
+                  }}
                   placeholder="금액 입력"
                   placeholderTextColor={theme.placeholder} selectionColor={theme.focusEdge} cursorColor={theme.focusEdge} keyboardAppearance={theme.keyboardAppearance}
                   keyboardType="number-pad"
@@ -7270,6 +7307,13 @@ const createAppStyles = (t: Theme) => StyleSheet.create({
   passwordEyeIcon: { width: 20, height: 14, borderWidth: 1.5, borderColor: t.fieldText ?? t.glassMuted, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
   passwordEyePupil: { width: 5, height: 5, borderRadius: 3, backgroundColor: t.fieldText ?? t.glassMuted },
   passwordEyeSlash: { position: 'absolute', width: 24, height: 1.5, backgroundColor: t.fieldText ?? t.glassMuted, transform: [{ rotate: '45deg' }] },
+  paymentPasteEntry: { marginBottom: 14 },
+  paymentPasteButton: { minHeight: 48 },
+  paymentPasteButtonText: { color: t.secondaryText, fontSize: 14, fontWeight: '800' },
+  paymentPasteHint: { color: t.glassMuted, fontSize: 12, fontWeight: '700', textAlign: 'center', marginTop: 8 },
+  amountLabelRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  amountSourceChip: { minHeight: 0, paddingVertical: 3, paddingHorizontal: 9, marginBottom: 4 },
+  amountSourceChipText: { fontSize: 12 },
   amountInputRow: { minHeight: 52, borderRadius: t.radius.field, paddingHorizontal: 15, flexDirection: 'row', alignItems: 'center' },
   amountInput: { flex: 1, minHeight: 48, paddingVertical: 0, color: t.ink, fontSize: 17, fontWeight: '700' },
   amountCurrency: { color: t.ink, fontSize: 15, fontWeight: '700', marginLeft: 8 },

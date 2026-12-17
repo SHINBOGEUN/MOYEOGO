@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Keyboard, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View, type TextInputInstance } from 'react-native';
 import { KeyboardActionAccessory } from './KeyboardActionAccessory';
+import { GlassText } from './GlassText';
 import { KOREAN_REGIONS, type RegionNode } from '../data/koreanRegions';
 import { GLASS_SHEET_RADIUS, GlassSurface, ModalGlassScope } from './GlassSurface';
 import { makeStyleHook, useTheme } from '../theme/ThemeContext';
@@ -76,7 +77,7 @@ export function RegionPicker({
 
   return (
     <View style={styles.field}>
-      <Text style={styles.label}>여행 지역</Text>
+      <GlassText variant="light" style={styles.label}>여행 지역</GlassText>
       <View style={styles.modeSwitch}>
         <Pressable onPress={() => { Keyboard.dismiss(); setMode('select'); }} style={[styles.modeButton, mode === 'select' && styles.selectedModeButton]} accessibilityRole="button">
           <Text style={[styles.modeText, mode === 'select' && styles.selectedModeText]}>지역 선택</Text>
@@ -129,7 +130,7 @@ export function RegionPicker({
       ) : null}
       {value.trim().length > 0 ? (
         <View style={styles.detailField}>
-          <Text style={styles.label}>상세 주소 (선택)</Text>
+          <GlassText variant="light" style={styles.label}>상세 주소 (선택)</GlassText>
           <TextInput
             ref={detailAddressInput}
             value={detailAddress}
@@ -159,8 +160,8 @@ export function RegionPicker({
           <GlassSurface kind="strong" radius={GLASS_SHEET_RADIUS} style={styles.sheet}>
             <View style={styles.sheetHeader}>
               <View>
-                <Text style={styles.sheetTitle}>여행 지역 선택</Text>
-                <Text style={styles.sheetHint}>더 상세한 지역으로 들어가거나 현재 지역을 선택하세요.</Text>
+                <GlassText style={styles.sheetTitle}>여행 지역 선택</GlassText>
+                <GlassText variant="light" style={styles.sheetHint}>더 상세한 지역으로 들어가거나 현재 지역을 선택하세요.</GlassText>
               </View>
               <Pressable onPress={close} style={styles.closeButton} accessibilityRole="button" accessibilityLabel="닫기">
                 <Text style={styles.closeText}>×</Text>
@@ -170,13 +171,13 @@ export function RegionPicker({
             <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.breadcrumbScroll}>
               <View style={styles.breadcrumbRow}>
                 <Pressable onPress={() => setPath([])} style={styles.crumbButton}>
-                  <Text style={[styles.crumbText, path.length === 0 && styles.activeCrumb]}>전국</Text>
+                  <GlassText variant="light" style={[styles.crumbText, path.length === 0 && styles.activeCrumb]}>전국</GlassText>
                 </Pressable>
                 {path.map((part, index) => (
                   <View key={`${part}-${index}`} style={styles.crumbPart}>
-                    <Text style={styles.crumbDivider}>›</Text>
+                    <GlassText variant="light" style={styles.crumbDivider}>›</GlassText>
                     <Pressable onPress={() => setPath((current) => current.slice(0, index + 1))} style={styles.crumbButton}>
-                      <Text style={[styles.crumbText, index === path.length - 1 && styles.activeCrumb]}>{part}</Text>
+                      <GlassText variant="light" style={[styles.crumbText, index === path.length - 1 && styles.activeCrumb]}>{part}</GlassText>
                     </Pressable>
                   </View>
                 ))}
@@ -189,15 +190,15 @@ export function RegionPicker({
               </Pressable>
             ) : null}
 
-            <Text style={styles.listHeading}>{path.length === 0 ? '시·도' : `${path[path.length - 1]} 아래 지역`}</Text>
+            <GlassText variant="light" style={styles.listHeading}>{path.length === 0 ? '시·도' : `${path[path.length - 1]} 아래 지역`}</GlassText>
             <ScrollView style={styles.optionsList}>
               {options.map((node) => (
                 <Pressable key={node.name} onPress={() => choose(node)} style={styles.optionRow}>
-                  <Text style={styles.optionName}>{node.name}</Text>
-                  <Text style={styles.optionAction}>{node.children?.length ? '›' : '선택'}</Text>
+                  <GlassText variant="light" style={styles.optionName}>{node.name}</GlassText>
+                  <GlassText variant="light" style={styles.optionAction}>{node.children?.length ? '›' : '선택'}</GlassText>
                 </Pressable>
               ))}
-              {options.length === 0 ? <Text style={styles.emptyText}>더 상세한 행정구역이 없습니다.</Text> : null}
+              {options.length === 0 ? <GlassText variant="light" style={styles.emptyText}>더 상세한 행정구역이 없습니다.</GlassText> : null}
             </ScrollView>
           </GlassSurface>
         </View>

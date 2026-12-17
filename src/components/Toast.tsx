@@ -1,7 +1,8 @@
 import { useEffect, useRef } from 'react';
-import { AccessibilityInfo, Animated, Platform, StyleSheet, Text, type StyleProp, type ViewStyle } from 'react-native';
+import { AccessibilityInfo, Animated, Platform, StyleSheet, type StyleProp, type ViewStyle } from 'react-native';
 import { useTheme } from '../theme/ThemeContext';
 import { GlassSurface } from './GlassSurface';
+import { GlassText } from './GlassText';
 
 const TOAST_VISIBLE_MS = 2500;
 const TOAST_FADE_MS = 200;
@@ -27,7 +28,7 @@ export function Toast({ message, onHide, style }: { message: string; onHide: () 
     <Animated.View pointerEvents="none" style={[styles.wrap, style, { opacity }]}>
       {/* 떠 있는 유리 판 (v4c 구성안 §2) */}
       <GlassSurface kind="panel" radius={24} style={styles.surface} accessibilityLiveRegion="polite" accessibilityRole="alert">
-        <Text style={[styles.text, { color: theme.ink }]} numberOfLines={1}>{message}</Text>
+        <GlassText style={[styles.text, { color: theme.ink }]} numberOfLines={1}>{message}</GlassText>
       </GlassSurface>
     </Animated.View>
   );

@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Keyboard, Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { GlassText } from './GlassText';
 import { GlassButton } from './GlassButton';
 import { GLASS_SHEET_RADIUS, GlassSurface, ModalGlassScope } from './GlassSurface';
 import { makeStyleHook } from '../theme/ThemeContext';
@@ -46,7 +47,7 @@ export function DateRangePicker({
 
   return (
     <View style={styles.field}>
-      <Text style={styles.label}>여행 날짜</Text>
+      <GlassText variant="light" style={styles.label}>여행 날짜</GlassText>
       <Pressable
         onPress={openCalendar}
         style={styles.dateRangeButton}
@@ -145,8 +146,8 @@ function CalendarRangeModal({
         <GlassSurface kind="strong" radius={GLASS_SHEET_RADIUS} style={styles.calendarSheet}>
           <View style={styles.calendarHeader}>
             <View>
-              <Text style={styles.calendarTitle}>여행 날짜</Text>
-              <Text style={styles.calendarHint}>{hint}</Text>
+              <GlassText style={styles.calendarTitle}>여행 날짜</GlassText>
+              <GlassText variant="light" style={styles.calendarHint}>{hint}</GlassText>
             </View>
             <Pressable onPress={onCancel} style={styles.closeButton} accessibilityRole="button" accessibilityLabel="닫기">
               <Text style={styles.closeText}>×</Text>
@@ -157,7 +158,7 @@ function CalendarRangeModal({
             <Pressable onPress={previousMonth} style={styles.monthArrowButton} accessibilityRole="button" accessibilityLabel="이전 달">
               <Text style={styles.monthArrow}>‹</Text>
             </Pressable>
-            <Text style={styles.monthLabel}>{monthLabel}</Text>
+            <GlassText style={styles.monthLabel}>{monthLabel}</GlassText>
             <Pressable onPress={nextMonth} style={styles.monthArrowButton} accessibilityRole="button" accessibilityLabel="다음 달">
               <Text style={styles.monthArrow}>›</Text>
             </Pressable>
@@ -165,7 +166,7 @@ function CalendarRangeModal({
 
           <View style={styles.weekdays}>
             {['일', '월', '화', '수', '목', '금', '토'].map((weekday) => (
-              <Text key={weekday} style={styles.weekday}>{weekday}</Text>
+              <GlassText key={weekday} variant="light" style={styles.weekday}>{weekday}</GlassText>
             ))}
           </View>
 
@@ -200,7 +201,7 @@ function CalendarRangeModal({
                       accessibilityLabel={`${date.getFullYear()}년 ${date.getMonth() + 1}월 ${date.getDate()}일${selectedLabel ? `, ${selectedLabel}` : ''}`}
                       accessibilityState={{ selected }}
                     >
-                      <Text style={[styles.dayText, selected && styles.selectedDayText]}>{date.getDate()}</Text>
+                      <GlassText variant={selected ? 'none' : 'light'} style={[styles.dayText, selected && styles.selectedDayText]}>{date.getDate()}</GlassText>
                     </Pressable>
                   </View>
                 );
@@ -208,9 +209,9 @@ function CalendarRangeModal({
             </View>
           </ScrollView>
 
-          <Text style={styles.rangeSummary}>
+          <GlassText variant="light" style={styles.rangeSummary}>
             {draftStart ? formatDate(draftStart) : '시작일'}  -  {draftEnd ? formatDate(draftEnd) : '종료일'}
-          </Text>
+          </GlassText>
           <View style={styles.calendarActions}>
             <GlassButton tone="secondary" onPress={onCancel} style={styles.cancelButton}>
               <Text style={styles.cancelButtonText}>취소</Text>

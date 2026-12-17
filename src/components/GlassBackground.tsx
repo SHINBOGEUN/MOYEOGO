@@ -3,48 +3,30 @@ import { createContext, useContext, useEffect, useRef, useState, type ReactNode 
 import { Animated, Image, StyleSheet, View, type ImageSourcePropType } from 'react-native';
 import { useGlassPrefs } from '../theme/GlassPrefs';
 import { useTheme } from '../theme/ThemeContext';
-import type { ThemeId } from '../theme/themes';
 import { useReduceMotion } from './GlassButton';
 import { BackgroundBlurTargetContext, type BlurTargetRef } from './GlassSurface';
 
-// 글래스 v4c 화면 배경 (구성안 §1·§7-1·§10): 표지 사진을 화면 전체에 깔고 그 위에 veil. 사진이 바뀌면 280ms 교차 페이드
+// 글래스 v4c 화면 배경 (구성안 §1·§7-1·§10): 사용자 표지 사진을 화면 전체에 깔고 그 위에 veil. 사진이 바뀌면 280ms 교차 페이드
 // (움직임 줄이기 → 즉시). 루트 한 곳(GlassBackgroundProvider)이 그리고, 화면은 useGlassBackground로 "지금 사진"만 알려 준다.
-// 이 배경이 Android 흐림 대상(BlurTargetView)이다. 유리 효과 줄이기 → v3 bg3 단색 바탕(assets/theme/bg-*.jpg).
+// 이 배경이 Android 흐림 대상(BlurTargetView)이다. 사진이 없으면 테마 바탕색(theme.bg)만 — 기본 그림 배경은 쓰지 않는다(261217_22).
+// 유리 효과 줄이기 → 사진 없이 테마 바탕색만.
 
 export type GlassBackgroundPhoto = {
-  /** 같은 사진이면 같은 열쇠 (예: 'cover-3', 'photo:<uri>') — 열쇠가 바뀔 때만 교차 페이드 */
+  /** 같은 사진이면 같은 열쇠 (예: 'photo:<uri>', 'plain') — 열쇠가 바뀔 때만 교차 페이드 */
   key: string;
-  source: ImageSourcePropType;
+  /** 없으면 사진 없음(테마 바탕색) */
+  source?: ImageSourcePropType;
 };
 
 const FADE_MS = 280;
-
-const covers: Record<1 | 2 | 3 | 4 | 5, number> = {
-  1: require('../../assets/covers/cover-1.jpg'),
-  2: require('../../assets/covers/cover-2.jpg'),
-  3: require('../../assets/covers/cover-3.jpg'),
-  4: require('../../assets/covers/cover-4.jpg'),
-  5: require('../../assets/covers/cover-5.jpg'),
-};
-
-const reducedBackgrounds: Record<ThemeId, number> = {
-  A: require('../../assets/theme/bg-A.jpg'),
-  B: require('../../assets/theme/bg-B.jpg'),
-  C: require('../../assets/theme/bg-C.jpg'),
-};
-
-/** 기본 표지(AI 그림 1~5, 모르는 값은 1번) */
-export function coverBackground(option: number): GlassBackgroundPhoto {
-  const n = (option in covers ? option : 1) as keyof typeof covers;
-  return { key: `cover-${n}`, source: covers[n] };
-}
 
 /** 사용자 사진 표지 */
 export function photoBackground(uri: string): GlassBackgroundPhoto {
   return { key: `photo:${uri}`, source: { uri } };
 }
 
-const DEFAULT_BACKGROUND = coverBackground(1);
+/** 사진 없음 = 테마 바탕색만 */
+export const PLAIN_BACKGROUND: GlassBackgroundPhoto = { key: 'plain' };
 
 const SetBackgroundContext = createContext<(photo: GlassBackgroundPhoto) => void>(() => undefined);
 
@@ -65,7 +47,7 @@ export function GlassBackgroundProvider({ children }: { children: ReactNode }) {
   const { reduced } = useGlassPrefs();
   const reduceMotion = useReduceMotion();
   const target = useRef<BlurTargetRef>(null);
-  const [layers, setLayers] = useState<Layer[]>(() => [{ ...DEFAULT_BACKGROUND, opacity: new Animated.Value(1) }]);
+  const [layers, setLayers] = useState<Layer[]>(() => [{ ...PLAIN_BACKGROUND, opacity: new Animated.Value(1) }]);
   const reduceMotionRef = useRef(reduceMotion);
   reduceMotionRef.current = reduceMotion;
 
@@ -98,23 +80,19 @@ export function GlassBackgroundProvider({ children }: { children: ReactNode }) {
   return (
     <View style={[styles.root, { backgroundColor: theme.bg }]}>
       <BlurTargetView ref={target} style={StyleSheet.absoluteFill}>
-        {reduced ? (
-          <Image source={reducedBackgrounds[theme.id]} resizeMode="cover" style={styles.fill} fadeDuration={0} accessible={false} />
-        ) : (
-          <>
-            {layers.map((layer) => (
-              <Animated.Image
-                key={layer.key}
-                source={layer.source}
-                resizeMode="cover"
-                style={[styles.fill, { opacity: layer.opacity }]}
-                fadeDuration={0}
-                accessible={false}
-              />
+        {reduced
+          ? null
+          : layers.map((layer) => (
+              // 층마다 바탕색을 깔아 사진 → 사진 없음으로 바뀔 때도 교차 페이드. veil은 사진 위에만
+              <Animated.View key={layer.key} style={[StyleSheet.absoluteFill, { backgroundColor: theme.bg, opacity: layer.opacity }]}>
+                {layer.source ? (
+                  <>
+                    <Image source={layer.source} resizeMode="cover" style={styles.fill} fadeDuration={0} accessible={false} />
+                    <View style={[StyleSheet.absoluteFill, { backgroundColor: theme.veil }]} />
+                  </>
+                ) : null}
+              </Animated.View>
             ))}
-            <View style={[StyleSheet.absoluteFill, { backgroundColor: theme.veil }]} />
-          </>
-        )}
       </BlurTargetView>
       <BackgroundBlurTargetContext.Provider value={reduced ? null : target}>
         <SetBackgroundContext.Provider value={setBackground}>{children}</SetBackgroundContext.Provider>

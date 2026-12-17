@@ -7,7 +7,6 @@ import {
   AppState,
   BackHandler,
   Image,
-  ImageBackground,
   Keyboard,
   Linking,
   Platform,
@@ -45,15 +44,15 @@ import { TripPhotos } from './src/components/TripPhotos';
 import { PhotoMapMarker } from './src/components/PhotoMapMarker';
 import { MapMemoryPoc } from './src/components/MapMemoryPoc';
 import { getMapPhotoRegion, getTripMapRepresentatives, hasMapCoordinates } from './src/domain/photoLocation';
-import { TripFallbackCover } from './src/components/TripFallbackCover';
 import { Toast } from './src/components/Toast';
 import { GLASS_SHEET_RADIUS, GlassSurface } from './src/components/GlassSurface';
-import { GlassBackgroundProvider, coverBackground, photoBackground, useGlassBackground } from './src/components/GlassBackground';
+import { GlassBackgroundProvider, PLAIN_BACKGROUND, photoBackground, useGlassBackground } from './src/components/GlassBackground';
+import { chooseGlassBackgroundPhotoUri } from './src/domain/glassBackgroundChoice';
 import { GlassText } from './src/components/GlassText';
 import { GlassButton, GlassPill, GlassToggle, useGlassButtonTextColor } from './src/components/GlassButton';
 import { GlassHeaderBand, useHeaderBandScroll } from './src/components/GlassHeaderBand';
 import { GlassPrefsProvider, useGlassPrefs } from './src/theme/GlassPrefs';
-import { getTripCoverPhoto, getTripFallbackCoverOption } from './src/domain/tripCoverPhoto';
+import { getTripCoverPhoto } from './src/domain/tripCoverPhoto';
 import { parseTripDateRange, type EditableTripDetails } from './src/domain/tripEditing';
 import { getExpenseMemberChoices, removeTripExpense, replaceTripExpense } from './src/domain/expenseEditing';
 import { createExpense, nextExpenseFormAfterSave } from './src/domain/expenseCreation';
@@ -1648,23 +1647,17 @@ function AppContent() {
     return () => { active = false; unsubscribe(); };
   }, [authStatus, authUser?.id, group?.id, trip?.id, remoteGroupDbIds[group?.id ?? ''], isAccountMember]);
   const tripRecords = getTripRecords(groups);
-  const tripsForCoverOrder = tripRecords.map(({ trip: recordTrip }) => recordTrip);
   const homeTripRecord = tripRecords[0];
   const homeTripCoverPhoto = homeTripRecord ? getTripCoverPhoto(homeTripRecord.trip.photos, homeTripRecord.trip.coverPhotoId) : undefined;
-  const homeFallbackOption = getTripFallbackCoverOption(tripsForCoverOrder, 0) ?? 2;
-  // 화면 전체 배경 사진 (글래스 v4c §1): 로그인 계열 = 날짜로 고른 표지, 홈 = 다가오는 여행 표지, 여행 상세·정산 = 그 여행 표지,
-  // 그 밖·여행 없음 = 표지 1번. 사용자 사진 표지가 있으면 그것, 없으면 TripFallbackCover 번호 규칙
-  const authCoverOption = (new Date().getDate() % 5) + 1;
-  const backgroundTripIndex = (screen === 'trip' || screen === 'settlement') && trip
-    ? tripRecords.findIndex((record) => record.trip.id === trip.id)
-    : screen === 'home' && homeTripRecord ? 0 : -1;
-  const backgroundTrip = backgroundTripIndex >= 0 ? tripRecords[backgroundTripIndex]?.trip : undefined;
-  const backgroundTripPhoto = backgroundTrip ? getTripCoverPhoto(backgroundTrip.photos, backgroundTrip.coverPhotoId) : undefined;
-  useGlassBackground(authStatus !== 'signed-in'
-    ? coverBackground(authCoverOption)
-    : backgroundTripPhoto ? photoBackground(backgroundTripPhoto.uri)
-    : backgroundTrip ? coverBackground(getTripFallbackCoverOption(tripsForCoverOrder, backgroundTripIndex) ?? 2)
-    : coverBackground(1));
+  // 화면 전체 배경 사진 (261217_22): 로그인 전 = 없음, 여행 안(여행 상세·정산) = 그 여행 표지, 그 밖 = 홈과 같은 첫 여행 표지.
+  // 사진이 없으면 테마 바탕색만 (기본 그림 배경 안 씀)
+  const backgroundPhotoUri = chooseGlassBackgroundPhotoUri({
+    signedIn: authStatus === 'signed-in',
+    insideTrip: screen === 'trip' || screen === 'settlement',
+    currentTrip: trip,
+    tripsInHomeOrder: tripRecords.map(({ trip: recordTrip }) => recordTrip),
+  });
+  useGlassBackground(backgroundPhotoUri ? photoBackground(backgroundPhotoUri) : PLAIN_BACKGROUND);
   const geotaggedPhotos = tripRecords.flatMap(({ group: photoGroup, trip: photoTrip }) =>
     (photoTrip.photos ?? [])
       .filter(hasMapCoordinates)
@@ -5145,12 +5138,11 @@ function AppContent() {
             </View>
             {tripRecords.length > 0 ? (
               <GlassCard style={styles.listCard}>
-                {tripRecords.slice(0, 5).map(({ group: recordGroup, trip: recordTrip }, index) => (
+                {tripRecords.slice(0, 5).map(({ group: recordGroup, trip: recordTrip }) => (
                   <JournalTripRow
                     key={`${recordGroup.id}-${recordTrip.id}`}
                     group={recordGroup}
                     trip={recordTrip}
-                    fallbackOption={getTripFallbackCoverOption(tripsForCoverOrder, index) ?? 2}
                     onPress={() => openTrip(recordGroup.id, recordTrip.id)}
                   />
                 ))}
@@ -6665,7 +6657,7 @@ function TripRecordCard({ group, trip, onPress }: { group: Group; trip: Trip; on
   );
 }
 
-function JournalTripRow({ group, trip, fallbackOption, onPress }: { group: Group; trip: Trip; fallbackOption: number; onPress: () => void }) {
+function JournalTripRow({ group, trip, onPress }: { group: Group; trip: Trip; onPress: () => void }) {
   const styles = useAppStyles();
   const total = trip.expenses.reduce((sum, expense) => sum + expense.amount, 0);
   const status = getJournalTripStatus(trip);
@@ -6680,7 +6672,9 @@ function JournalTripRow({ group, trip, fallbackOption, onPress }: { group: Group
         {coverPhoto ? (
           <Image source={{ uri: coverPhoto.uri }} style={styles.journalTripThumbnail} resizeMode="cover" />
         ) : (
-          <TripFallbackCover option={fallbackOption} style={styles.journalTripThumbnail} />
+          <View style={[styles.journalTripThumbnail, styles.journalTripThumbnailPlaceholder]} accessible={false}>
+            <Text style={styles.journalTripThumbnailInitial} maxFontSizeMultiplier={1.2}>{trip.name.slice(0, 1)}</Text>
+          </View>
         )}
       </View>
       <View style={styles.journalTripCopy}>
@@ -6804,18 +6798,13 @@ function ThemePickerCard() {
               accessibilityState={{ checked }}
               accessibilityLabel={`화면 테마 ${option.name}${note ? `, ${note}` : ''}`}
             >
-              <ImageBackground
-                source={themeBackgrounds[id]}
-                resizeMode="cover"
-                style={[styles.themePreview, { backgroundColor: option.bg }]}
-                imageStyle={styles.themePreviewImage}
-              >
+              <View style={[styles.themePreview, { backgroundColor: option.bg }]}>
                 <View style={[styles.themePreviewCard, { backgroundColor: option.surface, borderColor: option.surfaceEdge }]}>
                   <View style={[styles.themePreviewTitleBar, { backgroundColor: option.ink }]} />
                   <View style={[styles.themePreviewTextBar, { backgroundColor: option.muted }]} />
                 </View>
                 <View style={[styles.themePreviewButton, { backgroundColor: option.primary }]} />
-              </ImageBackground>
+              </View>
               <Text style={styles.themeOptionName} maxFontSizeMultiplier={1.3}>{option.name}</Text>
               <Text style={styles.themeOptionNote} maxFontSizeMultiplier={1.3}>{note}</Text>
               {checked ? <View style={styles.themeOptionCheck}><Text style={styles.themeOptionCheckMark}>✓</Text></View> : null}
@@ -6853,14 +6842,8 @@ function GlassReduceToggleCard() {
   );
 }
 
-const themeBackgrounds: Record<ThemeId, number> = {
-  A: require('./assets/theme/bg-A.jpg'),
-  B: require('./assets/theme/bg-B.jpg'),
-  C: require('./assets/theme/bg-C.jpg'),
-};
-
 // 루트에 배경 사진 1장(GlassBackgroundProvider: 표지 사진 + veil, 화면이 고른 사진으로 교차 페이드, Android 흐림 대상) + 상태바 1개.
-// 화면 바탕(safeArea)은 투명이라 배경이 비친다. 유리 효과 줄이기 → v3 단색 바탕(assets/theme/bg-*.jpg). 상태바: C·B dark, A light.
+// 화면 바탕(safeArea)은 투명이라 배경이 비친다. 사진 없음·유리 효과 줄이기 → 테마 바탕색만. 상태바: C·B dark, A light.
 function ThemedRoot() {
   const { theme } = useTheme();
   return (
@@ -6898,7 +6881,6 @@ const createAppStyles = (t: Theme) => StyleSheet.create({
   themeOption: { flex: 1, minHeight: 150, borderRadius: 16, borderWidth: 2.5, borderColor: 'transparent', padding: 4, paddingBottom: 8 },
   themeOptionSelected: { borderColor: t.primary },
   themePreview: { height: 96, borderRadius: 12, overflow: 'hidden', padding: 8, justifyContent: 'space-between' },
-  themePreviewImage: { borderRadius: 12 },
   themePreviewCard: { borderRadius: 8, borderWidth: 1, padding: 6, gap: 4 },
   themePreviewTitleBar: { width: '70%', height: 6, borderRadius: 3 },
   themePreviewTextBar: { width: '45%', height: 4, borderRadius: 2, opacity: 0.8 },
@@ -7141,6 +7123,8 @@ const createAppStyles = (t: Theme) => StyleSheet.create({
   journalTimelineRail: { position: 'absolute', left: 5, top: 0, bottom: 0, width: 1, backgroundColor: t.accentRust },
   journalTimelineDot: { position: 'absolute', left: 2, top: 23, width: 8, height: 8, borderRadius: 4, borderWidth: 1.5, borderColor: t.accentRust, backgroundColor: t.bg, zIndex: 1 },
   journalTripThumbnail: { width: 72, height: 54, borderRadius: 10, overflow: 'hidden', position: 'relative' },
+  journalTripThumbnailPlaceholder: { backgroundColor: t.primaryPale, alignItems: 'center', justifyContent: 'center' },
+  journalTripThumbnailInitial: { color: t.primaryPaleText, fontFamily: t.headingFamily, fontSize: 20, fontWeight: t.headingWeight },
   journalTripCopy: { flex: 1, minWidth: 0, paddingVertical: 3 },
   journalTripTopline: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 5 },
   journalTripDate: { color: t.glassMuted, fontWeight: '700', fontSize: 9, flex: 1 },

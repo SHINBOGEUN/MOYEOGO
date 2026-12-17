@@ -265,6 +265,19 @@ test('v4d tokens: §11-3 / §11-5 table values, band 7, same new keys in every t
   assert.equal(alphaOf(themes.B.glassTabSelected), 0.55);
 });
 
+test('v4e button tokens: §12-2 one rim, one specular, one shadow; old layer tokens gone', () => {
+  const want = {
+    C: { buttonSpecular: 'rgba(255,255,255,0.28)', buttonRim: 'rgba(255,255,255,0.60)', buttonShadow: 'rgba(10,40,60,0.20)' },
+    A: { buttonSpecular: 'rgba(255,255,255,0.14)', buttonRim: 'rgba(255,255,255,0.32)', buttonShadow: 'rgba(0,0,0,0.40)' },
+    B: { buttonSpecular: 'rgba(255,255,255,0.28)', buttonRim: 'rgba(255,255,255,0.60)', buttonShadow: 'rgba(110,80,40,0.20)' },
+  };
+  const removed = ['buttonRimTop', 'buttonRimMid', 'buttonRimBottom', 'buttonHairline', 'buttonContactShadow', 'buttonPressGlow', 'primaryGlow', 'secondaryGlow', 'primaryGlassShadow', 'successGlassShadow'];
+  for (const id of THEME_ORDER) {
+    for (const [key, value] of Object.entries(want[id])) assert.equal(themes[id][key], value, `${id}.${key}`);
+    for (const key of removed) assert.equal(themes[id][key], undefined, `${id}.${key} removed`);
+  }
+});
+
 test('v4d contrast (no halo) matches v4시안/contrast_v4d.md and passes 4.5', () => {
   const expected = {
     C: [5.79, 4.67, 6.61, 5.32, 4.72, 4.59, 5.33, 8.96, 4.67, 5.17, 4.88],

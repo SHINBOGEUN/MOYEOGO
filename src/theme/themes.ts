@@ -147,35 +147,23 @@ export type Theme = {
   primaryGlass: string;
   /** v4d: 주 버튼 글자 밑 (가로 그라데이션 26~74%) */
   primaryGlassCore: string;
-  primaryGlassShadow: string;
-  /** 주 버튼 아래 38% 안쪽 빛 */
-  primaryGlow: string;
   successGlass: string;
-  successGlassShadow: string;
   /** v4d: 정산 버튼 글자 밑 (앱 전용 — 구성안 표에 없음. C·B는 successPressed 색 88%, A 70%: 흰·짙은 글자 4.5 이상) */
   successGlassCore: string;
   /** 보조 버튼 가장자리 */
   secondaryGlass: string;
   /** v4d: 보조·원 버튼 가운데 (원형) */
   secondaryGlassCore: string;
-  secondaryGlow: string;
   /** 유리 주·정산 버튼 글자 (v4d: A는 #1A1405, C·B 흰색) */
   onPrimaryGlass: string;
   /** 유리 보조 버튼 글자 */
   onSecondaryGlass: string;
-  /** 버튼 위 초승달 반사광 시작색 */
+  /** v4e: 버튼 전체 위→아래 반사광 시작색 (높이 45%에서 0) */
   buttonSpecular: string;
-  /** 버튼 1.5px 테두리 위·가운데·아래 */
-  buttonRimTop: string;
-  buttonRimMid: string;
-  buttonRimBottom: string;
-  /** 버튼 접촉 그림자 0 2 4 / 보조 버튼 그림자 0 8 20 */
-  buttonContactShadow: string;
+  /** v4e: 버튼 1px 테두리 한 색 */
+  buttonRim: string;
+  /** v4e: 버튼 그림자 하나 0 6 16 (주·보조 공통) */
   buttonShadow: string;
-  /** 버튼 바깥 0.5px 머리카락 선 */
-  buttonHairline: string;
-  /** 주 버튼 눌림 바깥 빛 번짐 0 0 18 */
-  buttonPressGlow: string;
   /** 보조 버튼 눌림 10% 밝게 */
   buttonPressLift: string;
   /** 탭 바 고른 캡슐 / 글자 */
@@ -295,24 +283,15 @@ export const themes: Record<ThemeId, Theme> = {
     accent: '#06444A',
     primaryGlass: 'rgba(6,74,81,0.26)',
     primaryGlassCore: 'rgba(6,74,81,0.80)',
-    primaryGlassShadow: 'rgba(10,95,103,0.42)',
-    primaryGlow: 'rgba(170,245,240,0.30)',
     successGlass: 'rgba(36,115,79,0.26)',
-    successGlassShadow: 'rgba(36,115,79,0.40)',
     successGlassCore: 'rgba(27,90,61,0.88)',
     secondaryGlass: 'rgba(255,255,255,0.12)',
     secondaryGlassCore: 'rgba(255,255,255,0.42)',
-    secondaryGlow: 'rgba(255,255,255,0.24)',
     onPrimaryGlass: '#FFFFFF',
     onSecondaryGlass: '#0F2A3A',
-    buttonSpecular: 'rgba(255,255,255,0.60)',
-    buttonRimTop: 'rgba(255,255,255,0.98)',
-    buttonRimMid: 'rgba(255,255,255,0.16)',
-    buttonRimBottom: 'rgba(255,255,255,0.55)',
-    buttonContactShadow: 'rgba(0,0,0,0.18)',
-    buttonShadow: 'rgba(0,0,0,0.16)',
-    buttonHairline: 'rgba(255,255,255,0.50)',
-    buttonPressGlow: 'rgba(255,255,255,0.35)',
+    buttonSpecular: 'rgba(255,255,255,0.28)',
+    buttonRim: 'rgba(255,255,255,0.60)',
+    buttonShadow: 'rgba(10,40,60,0.20)',
     buttonPressLift: 'rgba(255,255,255,0.10)',
     glassTabSelected: 'rgba(255,255,255,0.55)',
     glassTabOn: '#0A5D65',
@@ -411,24 +390,15 @@ export const themes: Record<ThemeId, Theme> = {
     accent: '#FBE3A6',
     primaryGlass: 'rgba(242,193,78,0.26)',
     primaryGlassCore: 'rgba(242,193,78,0.62)',
-    primaryGlassShadow: 'rgba(242,193,78,0.40)',
-    primaryGlow: 'rgba(255,232,170,0.28)',
     successGlass: 'rgba(76,195,143,0.26)',
-    successGlassShadow: 'rgba(76,195,143,0.40)',
     successGlassCore: 'rgba(76,195,143,0.80)',
     secondaryGlass: 'rgba(16,18,32,0.10)',
     secondaryGlassCore: 'rgba(16,18,32,0.52)',
-    secondaryGlow: 'rgba(255,255,255,0.22)',
     onPrimaryGlass: '#1A1405',
     onSecondaryGlass: '#FFFFFF',
-    buttonSpecular: 'rgba(255,255,255,0.40)',
-    buttonRimTop: 'rgba(255,255,255,0.85)',
-    buttonRimMid: 'rgba(255,255,255,0.16)',
-    buttonRimBottom: 'rgba(255,255,255,0.35)',
-    buttonContactShadow: 'rgba(0,0,0,0.18)',
-    buttonShadow: 'rgba(0,0,0,0.16)',
-    buttonHairline: 'rgba(255,255,255,0.50)',
-    buttonPressGlow: 'rgba(255,255,255,0.35)',
+    buttonSpecular: 'rgba(255,255,255,0.14)',
+    buttonRim: 'rgba(255,255,255,0.32)',
+    buttonShadow: 'rgba(0,0,0,0.40)',
     buttonPressLift: 'rgba(255,255,255,0.10)',
     glassTabSelected: 'rgba(255,255,255,0.10)',
     glassTabOn: '#FFF0C8',
@@ -528,24 +498,15 @@ export const themes: Record<ThemeId, Theme> = {
     accent: '#8F3526',
     primaryGlass: 'rgba(143,53,38,0.26)',
     primaryGlassCore: 'rgba(143,53,38,0.86)',
-    primaryGlassShadow: 'rgba(184,71,49,0.40)',
-    primaryGlow: 'rgba(255,224,200,0.30)',
     successGlass: 'rgba(36,115,79,0.26)',
-    successGlassShadow: 'rgba(36,115,79,0.40)',
     successGlassCore: 'rgba(27,90,61,0.88)',
     secondaryGlass: 'rgba(255,252,245,0.12)',
     secondaryGlassCore: 'rgba(255,252,245,0.40)',
-    secondaryGlow: 'rgba(255,255,255,0.24)',
     onPrimaryGlass: '#FFFFFF',
     onSecondaryGlass: '#20221F',
-    buttonSpecular: 'rgba(255,255,255,0.60)',
-    buttonRimTop: 'rgba(255,255,255,0.98)',
-    buttonRimMid: 'rgba(255,255,255,0.16)',
-    buttonRimBottom: 'rgba(255,255,255,0.55)',
-    buttonContactShadow: 'rgba(0,0,0,0.18)',
-    buttonShadow: 'rgba(0,0,0,0.16)',
-    buttonHairline: 'rgba(255,255,255,0.50)',
-    buttonPressGlow: 'rgba(255,255,255,0.35)',
+    buttonSpecular: 'rgba(255,255,255,0.28)',
+    buttonRim: 'rgba(255,255,255,0.60)',
+    buttonShadow: 'rgba(110,80,40,0.20)',
     buttonPressLift: 'rgba(255,255,255,0.10)',
     glassTabSelected: 'rgba(255,252,245,0.55)',
     glassTabOn: '#8F3526',

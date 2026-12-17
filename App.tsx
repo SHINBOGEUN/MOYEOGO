@@ -1,5 +1,5 @@
 import { StatusBar } from 'expo-status-bar';
-import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useRef, useState, type ComponentProps } from 'react';
+import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type ComponentProps } from 'react';
 import MapView, { PROVIDER_GOOGLE } from 'react-native-maps';
 import {
   ActivityIndicator,
@@ -90,6 +90,7 @@ import {
   type PasswordResetStep,
 } from './src/domain/passwordReset';
 import { buildGroupMemberNames, buildRemoteFriendInvites, mergeSelectedFriendNames } from './src/domain/groupCreation';
+import { buildDevDummyFriends, DEV_DUMMY_FRIENDS_STORAGE_KEY, isDevDummyFriendId, mergeDevDummyFriends, parseDevDummyFriends, withoutDevDummyAccounts, withoutDevDummyInvites } from './src/domain/devDummyFriends';
 import { CreationRequest } from './src/domain/creationRequest';
 import { applyGroupEdits, buildGroupEditFriendAdditions, buildGroupEditFriendInvites, getMemberRemovalError, shouldIgnoreGroupEditBack } from './src/domain/groupEditing';
 import { formatGroupInvitationLink, GroupInvitationLinkSession, parseGroupInvitationLink, type GroupInvitationLink } from './src/domain/groupInvitationLink';
@@ -475,6 +476,24 @@ function AppContent() {
   const [profileLoadAttempt, setProfileLoadAttempt] = useState(0);
   const [socialProfile, setSocialProfile] = useState<SocialProfile | null>(null);
   const [socialData, setSocialData] = useState<SocialData | null>(null);
+  // 개발용 더미 친구(261217_26): __DEV__에서만, 기기 kv에만. 화면 친구 목록 = 서버 친구 + 더미(병합은 visibleFriends 한 곳)
+  const [devDummyFriends, setDevDummyFriends] = useState<FriendEntry[]>([]);
+  const visibleFriends = useMemo(
+    () => mergeDevDummyFriends(socialData?.friends ?? [], devDummyFriends, __DEV__),
+    [socialData, devDummyFriends],
+  );
+  useEffect(() => {
+    if (!__DEV__) return;
+    void Storage.getItem(DEV_DUMMY_FRIENDS_STORAGE_KEY).then((raw) => setDevDummyFriends(parseDevDummyFriends(raw))).catch(() => undefined);
+  }, []);
+  const setDevDummyFriendsFilled = (filled: boolean) => {
+    if (!__DEV__) return;
+    const next = filled ? buildDevDummyFriends() : [];
+    setDevDummyFriends(next);
+    void (filled
+      ? Storage.setItem(DEV_DUMMY_FRIENDS_STORAGE_KEY, JSON.stringify(next))
+      : Storage.removeItem(DEV_DUMMY_FRIENDS_STORAGE_KEY)).catch(() => undefined);
+  };
   const [profilePhotoUri, setProfilePhotoUri] = useState<string | null>(null);
   const [profilePhotoBusy, setProfilePhotoBusy] = useState(false);
   const [nicknameDraft, setNicknameDraft] = useState('');
@@ -2489,7 +2508,7 @@ function AppContent() {
     Alert.alert('친구 삭제', `${friend.nickname}님을 친구 목록에서 삭제할까요? 다시 친구가 되려면 요청을 보내야 해요.`, [
       { text: '유지', style: 'cancel' },
       { text: '삭제', style: 'destructive', onPress: () => {
-        if (!supabase) return;
+        if (!supabase || isDevDummyFriendId(friend.user_id)) return;
         setFriendBusy(true);
         setFriendMessage('');
         void removeFriend(supabase, friend.user_id).then(() => { setFriendSearchResult(null); return refreshSocialData(); }).then(() => {
@@ -3113,7 +3132,7 @@ function AppContent() {
 
   const renderFriendsPanel = () => {
     const requests = socialData?.requests ?? [];
-    const friends = socialData?.friends ?? [];
+    const friends = visibleFriends;
     const incoming = requests.filter((request) => request.direction === 'incoming');
     const outgoing = requests.filter((request) => request.direction === 'outgoing');
     return <>
@@ -3154,7 +3173,14 @@ function AppContent() {
           <Text style={styles.helperText}>친구 ID로 찾아 요청을 보내거나 내 ID를 공유해 보세요.</Text>
           <SecondaryButton title="내 ID 공유" compact onPress={shareMyFriendId} />
         </> : null}
-        {friends.map((friend) => <View key={friend.user_id} style={styles.friendResultCard}><View style={styles.cardMain}><Text style={styles.friendName}>{friend.nickname}</Text><Text style={styles.helperText}>{friend.friend_code}</Text></View><Pressable onPress={() => handleRemoveFriend(friend)} disabled={friendBusy} style={styles.rejectAction} accessibilityRole="button" accessibilityLabel={`${friend.nickname} 친구 삭제`}><Text style={styles.rejectActionText}>삭제</Text></Pressable></View>)}
+        {friends.map((friend) => <View key={friend.user_id} style={styles.friendResultCard}><View style={styles.cardMain}><Text style={styles.friendName}>{friend.nickname}</Text><Text style={styles.helperText}>{friend.friend_code}</Text></View>{isDevDummyFriendId(friend.user_id)
+          ? <Text style={styles.requestStatus}>더미</Text>
+          : <Pressable onPress={() => handleRemoveFriend(friend)} disabled={friendBusy} style={styles.rejectAction} accessibilityRole="button" accessibilityLabel={`${friend.nickname} 친구 삭제`}><Text style={styles.rejectActionText}>삭제</Text></Pressable>}</View>)}
+        {__DEV__ ? <SecondaryButton
+          title={devDummyFriends.length > 0 ? '더미 친구 지우기 (개발용)' : '더미 친구 채우기 (개발용)'}
+          compact
+          onPress={() => setDevDummyFriendsFilled(devDummyFriends.length === 0)}
+        /> : null}
       </GlassCard> : null}
       {friendSection === 'received' ? <GlassCard style={styles.accountCard}>
         {incoming.length === 0 ? <Text style={styles.helperText}>새로 받은 친구 요청이 없어요.</Text> : null}
@@ -3718,7 +3744,7 @@ function AppContent() {
   };
 
   const addSelectedGroupFriends = () => {
-    const selectedFriends = (socialData?.friends ?? []).filter((friend) => selectedGroupFriendIds.includes(friend.user_id));
+    const selectedFriends = visibleFriends.filter((friend) => selectedGroupFriendIds.includes(friend.user_id));
     if (selectedFriends.length === 0) return;
     const { added, skipped } = mergeSelectedFriendNames(ownerNickname, memberNames, selectedFriends.map((friend) => friend.nickname));
     if (added.length > 0) setMemberNames((current) => [...current, ...added]);
@@ -3727,7 +3753,8 @@ function AppContent() {
       setGroupMemberAccounts((current) => ({
         ...current,
         ...Object.fromEntries(selectedFriends
-          .filter((friend) => addedNames.has(friend.nickname.trim().toLocaleLowerCase()))
+          // 더미 친구는 손님 이름으로만 들어간다(계정 연결·초대 없음)
+          .filter((friend) => !isDevDummyFriendId(friend.user_id) && addedNames.has(friend.nickname.trim().toLocaleLowerCase()))
           .map((friend) => [friend.nickname.trim(), friend.user_id])),
       }));
     }
@@ -3758,7 +3785,7 @@ function AppContent() {
         members: groupMemberNames.map((name) => ({ id: makeId(), name })),
         trips: [],
       };
-      return { group, friendInvites: buildRemoteFriendInvites(group.members, groupMemberAccounts) };
+      return { group, friendInvites: withoutDevDummyInvites(buildRemoteFriendInvites(group.members, withoutDevDummyAccounts(groupMemberAccounts))) };
     });
     if (!attempt) return;
     setGroupCreating(true);
@@ -4061,7 +4088,7 @@ function AppContent() {
 
   const addSelectedEditFriends = () => {
     if (!group || groupEditOperation.current) return;
-    const selectedFriends = (socialData?.friends ?? []).filter((friend) => selectedEditFriendIds.includes(friend.user_id));
+    const selectedFriends = visibleFriends.filter((friend) => selectedEditFriendIds.includes(friend.user_id));
     const { added, skipped } = buildGroupEditFriendAdditions(
       editMembers, selectedFriends,
       [...Object.values(remoteMemberAccounts[group.id] ?? {}), ...Object.values(editFriendAccounts)], makeId,
@@ -4070,7 +4097,9 @@ function AppContent() {
     if (editGroupBase.current?.groupDbId) {
       setEditFriendAccounts((current) => ({
         ...current,
-        ...Object.fromEntries(added.map(({ member, friendUserId }) => [member.id, friendUserId])),
+        ...Object.fromEntries(added
+          .filter(({ friendUserId }) => !isDevDummyFriendId(friendUserId))
+          .map(({ member, friendUserId }) => [member.id, friendUserId])),
       }));
     }
     setSelectedEditFriendIds([]);
@@ -4116,7 +4145,7 @@ function AppContent() {
     groupEditOperation.current = true;
     setGroupEditSaving(true);
     try {
-      await saveRemoteGroup(supabase, updated, buildGroupEditFriendInvites(updated.members, editFriendAccounts), {
+      await saveRemoteGroup(supabase, updated, withoutDevDummyInvites(buildGroupEditFriendInvites(updated.members, withoutDevDummyAccounts(editFriendAccounts))), {
         groupDbId: base.groupDbId, userId, original: base.original,
       });
       if (activeNotificationUser.current !== userId) return;
@@ -5552,9 +5581,9 @@ function AppContent() {
             </View>
             <Text style={styles.fieldLabel}>앱 친구에서 선택</Text>
             <Text style={styles.groupFriendPickerHint}>수락된 친구는 모임을 만들면 초대돼요. 초대 수락 전에는 상대 모임 목록에 나타나지 않아요. 직접 입력한 사람은 이름만 게스트로 저장돼요.</Text>
-            {(socialData?.friends.length ?? 0) > 0 ? (
+            {visibleFriends.length > 0 ? (
               <View style={styles.groupFriendPicker}>
-                {socialData?.friends.map((friend) => {
+                {visibleFriends.map((friend) => {
                   const selected = selectedGroupFriendIds.includes(friend.user_id);
                   const alreadyAdded = [ownerNickname, ...memberNames].some((name) => name.trim().toLocaleLowerCase() === friend.nickname.trim().toLocaleLowerCase());
                   return (
@@ -5777,9 +5806,9 @@ function AppContent() {
             <Text style={styles.groupFriendPickerHint}>{editGroupBase.current?.groupDbId
               ? '저장하면 선택한 친구에게 모임 초대가 전송돼요. 친구가 수락하면 모임에 참여해요.'
               : '선택한 친구의 이름을 이 기기의 모임 명단에 추가해요.'}</Text>
-            {(socialData?.friends.length ?? 0) > 0 ? (
+            {visibleFriends.length > 0 ? (
               <View style={styles.groupFriendPicker}>
-                {socialData?.friends.map((friend) => {
+                {visibleFriends.map((friend) => {
                   const selected = selectedEditFriendIds.includes(friend.user_id);
                   const alreadyAdded = editMembers.some((member) => member.name.trim().toLocaleLowerCase() === friend.nickname.trim().toLocaleLowerCase()
                     || editFriendAccounts[member.id] === friend.user_id || remoteMemberAccounts[group.id]?.[member.id] === friend.user_id);
@@ -6804,12 +6833,12 @@ function EmptyCard({ title, description, icon = 'trips' }: { title: string; desc
 function DashboardStat({ label, value, unit, compact = false }: { label: string; value: string; unit?: string; compact?: boolean }) {
   const styles = useAppStyles();
   return (
-    <View style={styles.dashboardStat}>
+    <GlassSurface kind="panel" style={styles.dashboardStat}>
       <Text style={styles.dashboardStatLabel}>{label}</Text>
       <Text style={[styles.dashboardStatValue, compact && styles.dashboardStatValueCompact]} numberOfLines={1} adjustsFontSizeToFit>
         {value}{unit ? <Text style={styles.dashboardStatUnit}> {unit}</Text> : null}
       </Text>
-    </View>
+    </GlassSurface>
   );
 }
 
@@ -7387,9 +7416,9 @@ const createAppStyles = (t: Theme) => StyleSheet.create({
   memberChipPendingText: { color: t.primaryPaleText, fontWeight: '800' },
   memberChipRemovedText: { color: t.glassMuted, fontWeight: '800' },
   dashboardStatsRow: { flexDirection: 'row', gap: 8, marginBottom: 18 },
-  dashboardStat: { flex: 1, minWidth: 0, minHeight: 80, borderRadius: 5, backgroundColor: t.primaryPale, paddingHorizontal: 12, paddingVertical: 13, justifyContent: 'center' },
+  dashboardStat: { flex: 1, minWidth: 0, minHeight: 80, paddingHorizontal: 14, paddingVertical: 13, justifyContent: 'center' },
   dashboardStatLabel: { color: t.glassMuted, fontSize: 11, fontWeight: '700' },
-  dashboardStatValue: { color: t.primaryPaleText, fontSize: 19, fontWeight: '800', marginTop: 8 },
+  dashboardStatValue: { color: t.ink, fontSize: 19, fontWeight: '800', marginTop: 8 },
   dashboardStatValueCompact: { fontSize: 15 },
   dashboardStatUnit: { color: t.glassMuted, fontSize: 11, fontWeight: '700' },
   groupIcon: { width: 46, height: 46, borderRadius: 23, backgroundColor: t.primaryPale, alignItems: 'center', justifyContent: 'center', marginRight: 13 },

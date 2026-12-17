@@ -2,7 +2,7 @@ import { BlurView } from 'expo-blur';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { AccessibilityInfo, Animated, Pressable, StyleSheet, View, type AccessibilityState, type StyleProp, type ViewStyle } from 'react-native';
-import { withAlpha } from '../theme/color';
+import { parseColor, withAlpha } from '../theme/color';
 import { makeStyleHook, useTheme } from '../theme/ThemeContext';
 import type { Theme } from '../theme/themes';
 import { useGlassBlurAvailable } from './GlassSurface';
@@ -11,7 +11,8 @@ import { GlassButtonLabelContext, type GlassButtonLabel } from './GlassText';
 // 유리 버튼 (글래스 v4c 구성안 §9 만드는 법 + §10 투명도). 아래에서 위로:
 //  1 그림자: 주 = 색 그림자 0 10 26 + 접촉 그림자 0 2 4, 보조 = 0 8 20 — 모두 바깥 0.5px 흰 머리카락 선
 //  2 흐림 30 (떠 있는 버튼만, floating) — 판 위 버튼은 판이 이미 흐리므로 흐림 없음(흐림 개수 ≤12)
-//  3 몸통 채움: 주 primaryGlass(전체 26%) / 정산 successGlass / 보조 secondaryGlass. 원 버튼은 가운데 원 1개를 더 겹쳐 원형 그라데이션 근사
+//  3 몸통 채움(v4d §11-3): 주·정산 알약 = 가로 그라데이션 가장자리(primaryGlass·successGlass) → 글자 밑(…Core),
+//    보조·원 버튼 = 가장자리(secondaryGlass 등) 위에 가운데 진한(…Core) 원형 그라데이션을 겹친 타원 3장으로 근사
 //  4 아래 38% 안쪽 빛  5 위 초승달 반사광(좌우 9% 안쪽, 높이 6~36%)  6 1.5px 테두리(위 밝게·가운데 옅게·아래 중간)
 // 눌림 = 1.04배 스프링 + 주 버튼 바깥 빛 번짐, 보조는 10% 밝게. 글자 밑은 밝히지 않는다. 움직임 줄이기면 크기 변화 없음.
 // 글자는 GlassText로 넣으면 800 굵기·4% 크게·후광이 붙는다(GlassButtonLabelContext).
@@ -25,6 +26,21 @@ const PRESS_SCALE_SOLID = 0.97;
 const PRESS_MS = 100;
 const BUTTON_BLUR_INTENSITY = 30;
 const GLOW_START = 0.62;
+// 원형 그라데이션 근사: 가운데로 갈수록 작은 타원 3장(바깥 80% → 45%, 가운데가 55% 높이에 오게 위를 조금 더 띄움)
+const RADIAL_INSETS: ViewStyle[] = [
+  { left: '6%', right: '6%', top: '10%', bottom: '6%' },
+  { left: '15%', right: '15%', top: '20%', bottom: '14%' },
+  { left: '24%', right: '24%', top: '30%', bottom: '22%' },
+];
+
+/** 가장자리 채움(edge) 위에 core 색 타원 3장을 겹쳐 가운데 알파가 core가 되게 하는 각 장의 색 */
+function radialSteps(edge: string, core: string): string[] {
+  const edgeAlpha = parseColor(edge)[3];
+  const coreAlpha = parseColor(core)[3];
+  const remain = Math.min(1, Math.max(0, (1 - coreAlpha) / Math.max(0.0001, 1 - edgeAlpha)));
+  const step = Math.round((1 - remain ** (1 / RADIAL_INSETS.length)) * 1000) / 1000;
+  return RADIAL_INSETS.map(() => withAlpha(core, step));
+}
 
 /** 시스템 "움직임 줄이기" */
 export function useReduceMotion() {
@@ -132,6 +148,30 @@ export function GlassButton({
   );
 }
 
+/**
+ * 누르지 않는 보조 유리 알약·원 (v4d H3 머리줄: 제목 알약, 알림·내 정보 원의 바탕). 생김새는 떠 있는 보조 GlassButton과 같고
+ * 누르기·접근성은 안쪽 children(Pressable 등)이 맡는다. 유리 효과 줄이기 → surfaceAlt 단색.
+ */
+export function GlassPill({ shape = 'pill', floating = true, style, children }: {
+  shape?: GlassButtonShape;
+  floating?: boolean;
+  style?: StyleProp<ViewStyle>;
+  children: ReactNode;
+}) {
+  const styles = useGlassButtonStyles();
+  const { theme } = useTheme();
+  const { reduced, blur, target } = useGlassBlurAvailable();
+  const textColor = useGlassButtonTextColor('secondary');
+  const glass = !reduced;
+  const label = useMemo<GlassButtonLabel>(() => ({ glass, color: glass ? textColor : undefined }), [glass, textColor]);
+  return (
+    <View style={[styles.base, glass ? { boxShadow: glassShadow(theme, 'secondary', false) } : styles.secondary, style]}>
+      {glass ? <GlassButtonLayers tone="secondary" shape={shape} pressed={false} blur={blur && floating} target={target} /> : null}
+      <GlassButtonLabelContext.Provider value={label}>{children}</GlassButtonLabelContext.Provider>
+    </View>
+  );
+}
+
 function glassShadow(theme: Theme, tone: GlassButtonTone, pressed: boolean): string {
   const hair = `0px 0px 0px 0.5px ${theme.buttonHairline}`;
   if (tone === 'secondary') return `0px 8px 20px ${theme.buttonShadow}, ${hair}`;
@@ -151,8 +191,11 @@ function GlassButtonLayers({ tone, shape, pressed, blur, target }: {
   const styles = useGlassButtonStyles();
   const { theme } = useTheme();
   const fill = tone === 'primary' ? theme.primaryGlass : tone === 'success' ? theme.successGlass : theme.secondaryGlass;
+  const core = tone === 'primary' ? theme.primaryGlassCore : tone === 'success' ? theme.successGlassCore : theme.secondaryGlassCore;
   const glow = tone === 'secondary' ? theme.secondaryGlow : theme.primaryGlow;
   const circle = shape === 'circle';
+  // v4d §11-3: 주·정산 알약 = 가로 그라데이션(가장자리 → 글자 밑 진하게), 보조·원 = 가운데 진한 원형(겹친 타원으로 근사, Skia 없음)
+  const radial = circle || tone === 'secondary';
   return (
     <View pointerEvents="none" style={styles.layers}>
       {blur ? (
@@ -164,9 +207,22 @@ function GlassButtonLayers({ tone, shape, pressed, blur, target }: {
           style={StyleSheet.absoluteFill}
         />
       ) : null}
-      <View style={[StyleSheet.absoluteFill, { backgroundColor: fill }]} />
-      {/* 원 버튼: 가운데가 조금 더 진한 원형 그라데이션을 겹친 원으로 근사 */}
-      {circle ? <View style={[styles.circleCore, { backgroundColor: withAlpha(fill, 0.12) }]} /> : null}
+      {radial ? (
+        <>
+          <View style={[StyleSheet.absoluteFill, { backgroundColor: fill }]} />
+          {radialSteps(fill, core).map((color, index) => (
+            <View key={index} style={[styles.radialStep, RADIAL_INSETS[index], { backgroundColor: color }]} />
+          ))}
+        </>
+      ) : (
+        <LinearGradient
+          colors={[fill, core, core, fill]}
+          locations={[0, 0.26, 0.74, 1]}
+          start={{ x: 0, y: 0.5 }}
+          end={{ x: 1, y: 0.5 }}
+          style={StyleSheet.absoluteFill}
+        />
+      )}
       <LinearGradient colors={[withAlpha(glow, 0), glow]} locations={[GLOW_START, 1]} style={StyleSheet.absoluteFill} />
       {pressed && tone === 'secondary' ? <View style={[StyleSheet.absoluteFill, { backgroundColor: theme.buttonPressLift }]} /> : null}
       <View style={[styles.specular, circle && styles.specularCircle]}>
@@ -196,7 +252,7 @@ const useGlassButtonStyles = makeStyleHook((t: Theme) => StyleSheet.create({
   secondary: { backgroundColor: t.secondaryBg },
   disabled: { backgroundColor: t.disabledBg },
   layers: { ...StyleSheet.absoluteFill, borderRadius: 999, overflow: 'hidden' },
-  circleCore: { position: 'absolute', left: '18%', top: '18%', width: '64%', height: '64%', borderRadius: 999 },
+  radialStep: { position: 'absolute', borderRadius: 999 },
   // 위 초승달: 좌우 9% 안쪽, 높이 6% → 36%
   specular: {
     position: 'absolute',

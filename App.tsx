@@ -50,7 +50,8 @@ import { Toast } from './src/components/Toast';
 import { GLASS_SHEET_RADIUS, GlassSurface } from './src/components/GlassSurface';
 import { GlassBackgroundProvider, coverBackground, photoBackground, useGlassBackground } from './src/components/GlassBackground';
 import { GlassText } from './src/components/GlassText';
-import { GlassButton, GlassToggle, useGlassButtonTextColor } from './src/components/GlassButton';
+import { GlassButton, GlassPill, GlassToggle, useGlassButtonTextColor } from './src/components/GlassButton';
+import { GlassHeaderBand, useHeaderBandScroll } from './src/components/GlassHeaderBand';
 import { GlassPrefsProvider, useGlassPrefs } from './src/theme/GlassPrefs';
 import { getTripCoverPhoto, getTripFallbackCoverOption } from './src/domain/tripCoverPhoto';
 import { parseTripDateRange, type EditableTripDetails } from './src/domain/tripEditing';
@@ -146,6 +147,8 @@ const FLOATING_HEADER_SIZE = 44;
 // 머리줄 (v3 구성안 §4): 사진 없는 화면은 처음부터 chrome 머리줄, 사진 있는 화면은 스크롤 > 사진 높이 − 96이면 나타남
 const HEADER_BAR_HEIGHT = 56;
 const HEADER_BAR_CONTENT_TOP = HEADER_BAR_HEIGHT + 14;
+// 머리줄 흐림 띠가 상태바까지 덮도록 위로 늘리는 높이. Android = 상태바 높이(safeArea 위 여백과 같음), iOS = 노치·다이내믹 아일랜드 근사
+const HEADER_STATUS_TOP = Platform.OS === 'android' ? (NativeStatusBar.currentHeight ?? 0) : 59;
 
 const authRedirectUrl = () => ExpoLinking.createURL('auth/callback');
 
@@ -559,6 +562,8 @@ function AppContent() {
   const attachContentScroll = useCallback((node: ScrollViewInstance | null) => {
     contentScroll.current = node;
   }, []);
+  // v4d H3: 내용 스크롤 값 → 머리줄 흐림 띠 투명도 (리렌더 없음)
+  const headerBand = useHeaderBandScroll();
   const { width: windowWidth } = useWindowDimensions();
   const authNameInput = useRef<TextInputInstance>(null);
   const authEmailInput = useRef<TextInputInstance>(null);
@@ -5093,6 +5098,8 @@ function AppContent() {
         keyboardShouldPersistTaps="handled"
         keyboardDismissMode="on-drag"
         automaticallyAdjustKeyboardInsets
+        onScroll={headerBand.onScroll}
+        scrollEventThrottle={16}
       >
         {storageError ? (
           <View style={styles.storageWarning}>
@@ -6124,33 +6131,35 @@ function AppContent() {
         )}
       </ScrollView>
       </View>
-      {/* 머리줄 = 처음부터 유리 판 1장, 아래 모서리 24 (v4c §1) */}
-      <View style={styles.headerBar}>
-          <GlassSurface kind="panel" radius={0} style={[styles.headerBarSurface, isPrimaryTab && styles.headerBarSurfacePrimary]}>
+      {/* 머리줄 H3 (v4d §11-2): 폭 전체 판 없음. 쉴 때 = 사진 위 떠 있는 보조 유리 알약·원만, 스크롤하면 흐림 띠가 나타난다 */}
+      <GlassHeaderBand scrollY={headerBand.scrollY} topInset={HEADER_STATUS_TOP} />
+      <View style={[styles.headerBar, isPrimaryTab && styles.headerBarPrimary]}>
             {isPrimaryTab ? (
               <>
                 <BrandLogo editorial />
-                {screen === 'home' ? null : (
-                  <Text style={styles.headerContext} numberOfLines={1}>{headerContext}</Text>
-                )}
                 <View style={styles.headerActions}>
-                  {renderBellButton()}
-                  {renderAccountAvatarButton(false)}
+                  <GlassPill shape="circle" style={styles.headerGlassCircle}>{renderBellButton()}</GlassPill>
+                  <GlassPill shape="circle" style={styles.headerGlassCircle}>{renderAccountAvatarButton(false)}</GlassPill>
                 </View>
               </>
             ) : (
               <>
                 <ScreenBackButton bare onPress={goBack} disabled={(screen === 'edit-group' && groupEditSaving) || (screen === 'edit-trip' && tripSaving)} />
-                <GlassText style={styles.headerBarTitle} numberOfLines={1} accessibilityRole="header" maxFontSizeMultiplier={1.3}>{headerContext ?? ''}</GlassText>
+                {headerContext ? (
+                  <GlassPill style={styles.headerTitlePill}>
+                    <Text style={styles.headerBarTitle} numberOfLines={1} ellipsizeMode="tail" accessibilityRole="header" maxFontSizeMultiplier={1.3}>{headerContext}</Text>
+                  </GlassPill>
+                ) : null}
+                <View style={styles.headerFlexSpacer} />
                 {screen === 'trip' && group && trip ? (
-                  <Pressable onPress={startEditTrip} style={styles.headerPill} hitSlop={4} accessibilityRole="button" accessibilityLabel="여행 정보 수정">
-                    <GlassSurface kind="row" radius={20} pointerEvents="none" style={StyleSheet.absoluteFill} />
+                  <GlassButton tone="secondary" floating onPress={startEditTrip} style={styles.headerPill} accessibilityLabel="여행 정보 수정">
                     <Text style={styles.headerPillText}>수정</Text>
-                  </Pressable>
-                ) : floatingHeaderHasTrailing ? renderAccountAvatarButton(true) : <View style={styles.floatingHeaderSpacer} />}
+                  </GlassButton>
+                ) : floatingHeaderHasTrailing ? (
+                  <GlassPill shape="circle" style={styles.headerGlassCircle}>{renderAccountAvatarButton(true)}</GlassPill>
+                ) : <View style={styles.floatingHeaderSpacer} />}
               </>
             )}
-          </GlassSurface>
       </View>
       {bottomBarAction ? (
         <GlassSurface
@@ -6281,7 +6290,7 @@ function AuthDiagnosticDetails({ diagnostic }: { diagnostic: AuthDiagnostic }) {
   );
 }
 
-// bare = 떠 있는 헤더의 유리 원 안에 넣을 때(바탕·테두리는 GlassSurface가 그림)
+// bare = 떠 있는 머리줄의 유리 원(GlassButton 보조 원). Android 뒤로 키 처리는 두 모양 모두 같다
 function ScreenBackButton({ onPress, disabled = false, bare = false }: { onPress: () => void; disabled?: boolean; bare?: boolean }) {
   const styles = useAppStyles();
   const goBack = useEffectEvent(onPress);
@@ -6294,11 +6303,29 @@ function ScreenBackButton({ onPress, disabled = false, bare = false }: { onPress
     return () => subscription.remove();
   }, []);
 
+  if (bare) {
+    // v4d H3: 머리줄 뒤로 = 떠 있는 보조 유리 원 44
+    return (
+      <GlassButton
+        tone="secondary"
+        shape="circle"
+        floating
+        onPress={onPress}
+        disabled={disabled}
+        showDisabled={false}
+        style={[styles.backButtonBare, disabled && styles.backButtonDisabled]}
+        accessibilityLabel="뒤로"
+        accessibilityState={{ disabled }}
+      >
+        <Text style={styles.backText}>‹</Text>
+      </GlassButton>
+    );
+  }
   return (
     <Pressable
       onPress={onPress}
       disabled={disabled}
-      style={[bare ? styles.backButtonBare : styles.backButton, disabled && styles.backButtonDisabled]}
+      style={[styles.backButton, disabled && styles.backButtonDisabled]}
       hitSlop={8}
       accessibilityRole="button"
       accessibilityLabel="뒤로"
@@ -6322,7 +6349,8 @@ function BrandLogo({ editorial = false }: { editorial?: boolean }) {
     return (
       <View style={styles.editorialBrandLockup} accessibilityLabel="모여Go">
         <BrandMark style={styles.editorialBrandEmblem} />
-        <Text style={styles.editorialBrand}><Text>모여</Text><Text style={styles.wordmarkAccent}>Go</Text></Text>
+        {/* 사진 위 맨 글자 → 약한 후광 (v4d §11-3) */}
+        <Text variant="light" style={styles.editorialBrand}><Text>모여</Text><Text style={styles.wordmarkAccent}>Go</Text></Text>
       </View>
     );
   }
@@ -6450,10 +6478,10 @@ function Field({
   );
 }
 
-// 화면 전체가 배경 사진 위 유리라서(v4c), 이 파일의 글자는 기본으로 후광 1겹(light). 제목·금액은 <GlassText>(2겹)로 따로 쓴다.
-// 칩처럼 후광이 필요 없는 곳은 variant="none". 유리 효과 줄이기면 GlassText가 그냥 글자로 그린다.
+// 이 파일의 Text = GlassText 별칭(유리 버튼 안 글자색·굵기를 받기 위해). v4d(§11-3): 읽힘은 판 받침이 맡아 후광 기본 없음.
+// 사진 위 맨 글자(로고, 머리줄 제목)만 variant="light"(약한 후광). 유리 효과 줄이기면 GlassText가 그냥 글자로 그린다.
 function Text(props: ComponentProps<typeof GlassText>) {
-  return <GlassText variant="light" {...props} />;
+  return <GlassText {...props} />;
 }
 
 /** 유리 위 칩 글자 후광: C·B는 칩 바탕만으로 읽혀 없음, A는 후광 (v4c §10) */
@@ -6881,10 +6909,13 @@ const createAppStyles = (t: Theme) => StyleSheet.create({
   // 헤더 아래 화면 몸통: 스크롤 콘텐츠(흐림 대상) + 떠 있는 헤더·탭·+ 원·토스트(형제)
   screenBody: { flex: 1 },
   screenScroll: { flex: 1 },
-  headerBar: { position: 'absolute', top: 0, left: 0, right: 0, height: HEADER_BAR_HEIGHT },
-  headerBarSurface: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 10, borderBottomLeftRadius: 24, borderBottomRightRadius: 24 },
-  headerBarSurfacePrimary: { gap: 0, paddingHorizontal: 18 },
-  headerBarTitle: { flex: 1, minWidth: 0, color: t.ink, fontSize: 16, fontWeight: '800', textAlign: 'center' },
+  headerBar: { position: 'absolute', top: 0, left: 0, right: 0, height: HEADER_BAR_HEIGHT, flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 16 },
+  headerBarPrimary: { gap: 0, paddingHorizontal: 18 },
+  // v4d H3: 제목 알약 40(16/800, 최대 폭 55%, 넘치면 말줄임), 수정 알약 40, 원 44
+  headerTitlePill: { height: 40, maxWidth: '55%', flexShrink: 1, paddingHorizontal: 16, borderRadius: 20 },
+  headerBarTitle: { minWidth: 0, flexShrink: 1, color: t.ink, fontSize: 16, fontWeight: '800' },
+  headerFlexSpacer: { flex: 1 },
+  headerGlassCircle: { width: FLOATING_HEADER_SIZE, height: FLOATING_HEADER_SIZE, borderRadius: FLOATING_HEADER_SIZE / 2 },
   bottomActionBar: { position: 'absolute', left: 0, right: 0, bottom: 0, borderBottomLeftRadius: 0, borderBottomRightRadius: 0, paddingHorizontal: 16, paddingTop: 8 },
   floatingHeaderCirclePress: { width: FLOATING_HEADER_SIZE, height: FLOATING_HEADER_SIZE, borderRadius: FLOATING_HEADER_SIZE / 2, alignItems: 'center', justifyContent: 'center' },
   floatingHeaderSpacer: { width: FLOATING_HEADER_SIZE, height: FLOATING_HEADER_SIZE },
@@ -6939,7 +6970,7 @@ const createAppStyles = (t: Theme) => StyleSheet.create({
   // ---- 위쪽 유리 요약 판 (v4c 시안: 배경 사진이 비치는 빈 공간 + 유리 판) ----
   photoGap: { height: 18 },
   photoGapSmall: { height: 6 },
-  headerPill: { height: 38, paddingHorizontal: 16, borderRadius: 19, justifyContent: 'center', alignItems: 'center' },
+  headerPill: { height: 40, paddingHorizontal: 16, borderRadius: 20, justifyContent: 'center', alignItems: 'center' },
   headerPillText: { color: t.ink, fontSize: 14, fontWeight: '800' },
   heroTitle: { color: t.ink, fontSize: 24, lineHeight: 30, fontWeight: '800' },
   heroSubtitle: { color: t.glassMuted, fontSize: 13, lineHeight: 18, fontWeight: '700', marginTop: 2, marginBottom: 10 },
@@ -7059,7 +7090,7 @@ const createAppStyles = (t: Theme) => StyleSheet.create({
   passwordRequirements: { gap: 6, marginTop: -6, marginBottom: 14 },
   compactPasswordRequirements: { gap: 4, marginTop: -5, marginBottom: 10 },
   passwordRequirementRow: { flexDirection: 'row', alignItems: 'center', gap: 7 },
-  passwordRequirementMark: { width: 16, color: t.glassMuted, fontSize: 13, textAlign: 'center' },
+  passwordRequirementMark: { width: 16, color: t.glassMuted, fontWeight: '700', fontSize: 13, textAlign: 'center' },
   passwordRequirementText: { color: t.glassMuted, fontWeight: '700', fontSize: 12 },
   passwordRequirementMet: { color: t.link, fontWeight: '700' },
   passwordMatchHint: { color: t.dangerText, fontSize: 12, marginTop: -7, marginBottom: 12 },
@@ -7108,7 +7139,7 @@ const createAppStyles = (t: Theme) => StyleSheet.create({
   journalTripStatus: { fontSize: 9, fontWeight: '700' },
   journalStatusSettled: { color: t.successText },
   journalStatusInProgress: { color: t.primaryPaleText },
-  journalStatusEnded: { color: t.glassMuted },
+  journalStatusEnded: { color: t.glassMuted, fontWeight: '700' },
   journalStatusPending: { color: t.warnText },
   journalTripMainline: { flexDirection: 'row', alignItems: 'flex-end', justifyContent: 'space-between', marginTop: 3 },
   journalTripTitleBlock: { flex: 1, minWidth: 0, marginRight: 8 },
@@ -7322,7 +7353,7 @@ const createAppStyles = (t: Theme) => StyleSheet.create({
   settlementStatusCard: { padding: 16, marginTop: 4, marginBottom: 20 },
   settlementStatusCardDone: { borderWidth: 1, borderColor: t.success },
   settlementStatusCopy: { flexDirection: 'row', alignItems: 'center', gap: 10 },
-  settlementStatusDescription: { flex: 1, color: t.glassMuted, fontSize: 12, lineHeight: 18 },
+  settlementStatusDescription: { flex: 1, color: t.glassMuted, fontWeight: '700', fontSize: 12, lineHeight: 18 },
   settlementStatusAction: { width: '100%', minHeight: 54, marginTop: 4, marginBottom: 20, paddingHorizontal: 18 },
   settlementDoneText: { flex: 1, color: t.successText, fontSize: 13, fontWeight: '600', lineHeight: 19 },
   settlementStatusActionText: { color: t.onSuccess, fontSize: 17, fontWeight: '700' },

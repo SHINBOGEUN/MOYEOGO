@@ -4,8 +4,9 @@ import { luminance, withAlpha } from '../theme/color';
 import { useGlassPrefs } from '../theme/GlassPrefs';
 import { useTheme } from '../theme/ThemeContext';
 
-// 글자 후광 (글래스 v4c 구성안 §10 "읽힘 = 글자 후광"). RN textShadow는 1겹만 되므로 같은 글자를 2번 겹쳐 그린다:
-//  뒤 = 넓은 번짐(반경 9, 60%), 앞 = 좁은 테(반경 2, 95%). variant 'light' = 앞 1겹(반경 3)만 — 긴 목록용. 'none' = 후광 없음(C 칩 등).
+// 유리 위 글자. v4d(구성안 §11-3): 읽힘은 판 받침(glassBed)이 맡으므로 **후광 기본 끔**(variant 'none').
+//  'light' = 약한 후광 1겹(반경 2, 70%) — 사진 위 맨 글자(로고, 머리줄 띠 위 제목)만.
+//  'full' = v4c 2겹 후광(뒤 반경 9·60% + 앞 반경 2·95%, 같은 글자를 2번 겹쳐 그림). 지금은 쓰지 않음.
 // 후광 색: 어두운 글자(휘도 < 0.3) → haloLight(C·B 흰색, A 연금색), 밝은 글자 → haloDark. 유리 효과 줄이기면 후광 없음.
 
 export type GlassTextVariant = 'full' | 'light' | 'none';
@@ -16,7 +17,7 @@ export const GlassButtonLabelContext = createContext<GlassButtonLabel | null>(nu
 
 const BACK = { radius: 9, alpha: 0.6 };
 const FRONT = { radius: 2, alpha: 0.95 };
-const LIGHT = { radius: 3, alpha: 0.9 };
+const LIGHT = { radius: 2, alpha: 0.7 };
 const BUTTON_TEXT_SCALE = 1.04;
 
 // 바깥 상자(줄 배치)가 맡을 스타일. 나머지(글꼴·색·정렬·안쪽 여백)는 두 겹 글자에 똑같이 준다
@@ -32,7 +33,7 @@ type GlassTextProps = TextProps & {
   color?: string;
 };
 
-export function GlassText({ variant = 'full', color: colorProp, style, children, ...textProps }: GlassTextProps) {
+export function GlassText({ variant = 'none', color: colorProp, style, children, ...textProps }: GlassTextProps) {
   const { theme } = useTheme();
   const { reduced } = useGlassPrefs();
   const button = useContext(GlassButtonLabelContext);

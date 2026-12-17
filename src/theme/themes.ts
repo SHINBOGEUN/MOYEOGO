@@ -1,5 +1,5 @@
 // 글래스 v3 테마 3종 토큰. 정본: docs/02_디자인/글래스_시안/gen_v3.py `T`·`COMMON` (구성안 docs/02_디자인/글래스_v3_구성안.md §3).
-// v4c 유리 토큰(veil·glass…halo)은 docs/02_디자인/글래스_v4_구성안.md §10·§9·§4 / gen_v4c.py 정본. v3 값(surface 등)은 '유리 효과 줄이기' 대체로 쓴다.
+// v4c 유리 토큰(veil·glass…halo)은 docs/02_디자인/글래스_v4_구성안.md §10·§9·§4 / gen_v4c.py 정본, v4d 변경(받침·버튼 가운데·글자색·띠)은 §11-3 / gen_v4d.py 정본. v3 값(surface 등)은 '유리 효과 줄이기' 대체로 쓴다.
 // 기존 역할 키(…Pale = gen_v3 …Tonal, secondaryBg = surfaceAlt 등)는 이름을 유지하고 v3 값을 넣었다.
 // React Native import 금지 — node 단위 테스트(scripts/theme.test.mjs)에서 직접 읽는다.
 
@@ -113,8 +113,12 @@ export type Theme = {
   // ---- 글래스 v4c: 사진 배경 위 투명 유리 (구성안 docs/02_디자인/글래스_v4_구성안.md §10 > §9 > §4, gen_v4c.py) ----
   /** 배경 표지 사진 위 전체 베일 */
   veil: string;
-  /** 유리 판(panel) 채움 */
+  /** 유리 판(panel) 채움 = v4d 가장자리 띠(glassBandWidth) 투명도 */
   glass: string;
+  /** v4d L4: 판 안쪽 글자 받침 (가장자리 띠 안쪽에 한 겹 더) */
+  glassBed: string;
+  /** v4d L4: 맑게 비치는 판 가장자리 띠 폭(px) */
+  glassBandWidth: number;
   /** 시트·확인창(strong) 채움 */
   glassStrong: string;
   /** 흐림 불가(Android 11 이하·대상 없음) 때 panel 대체 = 같은 채움보다 진한 v3 surface 혼합 */
@@ -139,16 +143,23 @@ export type Theme = {
   glassMuted: string;
   amount: string;
   accent: string;
-  /** 주 버튼 몸통 (전체 26%) */
+  /** 주 버튼 몸통 가장자리 (26%) */
   primaryGlass: string;
+  /** v4d: 주 버튼 글자 밑 (가로 그라데이션 26~74%) */
+  primaryGlassCore: string;
   primaryGlassShadow: string;
   /** 주 버튼 아래 38% 안쪽 빛 */
   primaryGlow: string;
   successGlass: string;
   successGlassShadow: string;
+  /** v4d: 정산 버튼 글자 밑 (앱 전용 — 구성안 표에 없음. C·B는 successPressed 색 88%, A 70%: 흰·짙은 글자 4.5 이상) */
+  successGlassCore: string;
+  /** 보조 버튼 가장자리 */
   secondaryGlass: string;
+  /** v4d: 보조·원 버튼 가운데 (원형) */
+  secondaryGlassCore: string;
   secondaryGlow: string;
-  /** 유리 주·정산 버튼 글자 (A도 흰색) */
+  /** 유리 주·정산 버튼 글자 (v4d: A는 #1A1405, C·B 흰색) */
   onPrimaryGlass: string;
   /** 유리 보조 버튼 글자 */
   onSecondaryGlass: string;
@@ -180,6 +191,8 @@ export type Theme = {
   /** 글자 후광: 어두운 글자 뒤(haloLight) / 밝은 글자 뒤(haloDark). rgb(r,g,b) — 알파는 GlassText가 붙인다 */
   haloLight: string;
   haloDark: string;
+  /** v4d 머리줄 흐림 띠·상태바 그라데이션 색. rgb(r,g,b) — 알파는 GlassHeaderBand가 붙인다 */
+  glassBandFade: string;
 };
 
 const RADIUS: ThemeRadius = { card: 20, photo: 26, nav: 31, row: 20, field: 14, button: 999 };
@@ -264,6 +277,8 @@ export const themes: Record<ThemeId, Theme> = {
     navSelectedDot: '#E0603F',
     veil: 'rgba(255,255,255,0.10)',
     glass: 'rgba(255,255,255,0.20)',
+    glassBed: 'rgba(255,255,255,0.46)',
+    glassBandWidth: 7,
     glassStrong: 'rgba(255,255,255,0.34)',
     glassFlat: 'rgba(255,255,255,0.72)',
     glassStrongFlat: 'rgba(255,255,255,0.86)',
@@ -275,15 +290,18 @@ export const themes: Record<ThemeId, Theme> = {
     sheen: 'rgba(255,255,255,0.30)',
     glassShadow: 'rgba(10,40,60,0.18)',
     glassBlurIntensity: 70,
-    glassMuted: '#264452',
+    glassMuted: '#1E3A48',
     amount: '#0F2A3A',
     accent: '#06444A',
     primaryGlass: 'rgba(6,74,81,0.26)',
+    primaryGlassCore: 'rgba(6,74,81,0.80)',
     primaryGlassShadow: 'rgba(10,95,103,0.42)',
     primaryGlow: 'rgba(170,245,240,0.30)',
     successGlass: 'rgba(36,115,79,0.26)',
     successGlassShadow: 'rgba(36,115,79,0.40)',
+    successGlassCore: 'rgba(27,90,61,0.88)',
     secondaryGlass: 'rgba(255,255,255,0.12)',
+    secondaryGlassCore: 'rgba(255,255,255,0.42)',
     secondaryGlow: 'rgba(255,255,255,0.24)',
     onPrimaryGlass: '#FFFFFF',
     onSecondaryGlass: '#0F2A3A',
@@ -296,7 +314,7 @@ export const themes: Record<ThemeId, Theme> = {
     buttonHairline: 'rgba(255,255,255,0.50)',
     buttonPressGlow: 'rgba(255,255,255,0.35)',
     buttonPressLift: 'rgba(255,255,255,0.10)',
-    glassTabSelected: 'rgba(255,255,255,0.40)',
+    glassTabSelected: 'rgba(255,255,255,0.55)',
     glassTabOn: '#0A5D65',
     glassChipProgress: 'rgba(221,239,241,0.85)',
     glassChipProgressText: '#0A5D65',
@@ -306,6 +324,7 @@ export const themes: Record<ThemeId, Theme> = {
     glassChipWaitText: '#8A4612',
     haloLight: 'rgb(255,255,255)',
     haloDark: 'rgb(0,36,42)',
+    glassBandFade: 'rgb(255,255,255)',
     ...COMMON,
   },
   A: {
@@ -374,10 +393,12 @@ export const themes: Record<ThemeId, Theme> = {
     navSelectedDot: '#FF6B81',
     veil: 'rgba(10,12,22,0.30)',
     glass: 'rgba(16,18,32,0.26)',
+    glassBed: 'rgba(16,18,32,0.59)',
+    glassBandWidth: 7,
     glassStrong: 'rgba(16,18,32,0.40)',
     glassFlat: 'rgba(21,24,39,0.78)',
     glassStrongFlat: 'rgba(21,24,39,0.90)',
-    rowGlass: 'rgba(255,255,255,0.05)',
+    rowGlass: 'rgba(255,255,255,0.04)',
     fieldGlass: 'rgba(16,18,32,0.30)',
     rimA: 'rgba(255,255,255,0.45)',
     rimB: 'rgba(255,255,255,0.06)',
@@ -385,17 +406,20 @@ export const themes: Record<ThemeId, Theme> = {
     sheen: 'rgba(255,255,255,0.10)',
     glassShadow: 'rgba(0,0,0,0.45)',
     glassBlurIntensity: 70,
-    glassMuted: '#DADEE9',
+    glassMuted: '#E4E7F0',
     amount: '#FFFFFF',
     accent: '#FBE3A6',
     primaryGlass: 'rgba(242,193,78,0.26)',
+    primaryGlassCore: 'rgba(242,193,78,0.62)',
     primaryGlassShadow: 'rgba(242,193,78,0.40)',
     primaryGlow: 'rgba(255,232,170,0.28)',
     successGlass: 'rgba(76,195,143,0.26)',
     successGlassShadow: 'rgba(76,195,143,0.40)',
-    secondaryGlass: 'rgba(255,255,255,0.06)',
+    successGlassCore: 'rgba(76,195,143,0.70)',
+    secondaryGlass: 'rgba(16,18,32,0.10)',
+    secondaryGlassCore: 'rgba(16,18,32,0.52)',
     secondaryGlow: 'rgba(255,255,255,0.22)',
-    onPrimaryGlass: '#FFFFFF',
+    onPrimaryGlass: '#1A1405',
     onSecondaryGlass: '#FFFFFF',
     buttonSpecular: 'rgba(255,255,255,0.40)',
     buttonRimTop: 'rgba(255,255,255,0.85)',
@@ -406,8 +430,8 @@ export const themes: Record<ThemeId, Theme> = {
     buttonHairline: 'rgba(255,255,255,0.50)',
     buttonPressGlow: 'rgba(255,255,255,0.35)',
     buttonPressLift: 'rgba(255,255,255,0.10)',
-    glassTabSelected: 'rgba(255,255,255,0.16)',
-    glassTabOn: '#FBE3A6',
+    glassTabSelected: 'rgba(255,255,255,0.10)',
+    glassTabOn: '#FFF0C8',
     glassChipProgress: 'rgba(242,193,78,0.12)',
     glassChipProgressText: '#FFF0C8',
     glassChipDone: 'rgba(76,195,143,0.12)',
@@ -416,6 +440,7 @@ export const themes: Record<ThemeId, Theme> = {
     glassChipWaitText: '#FFEEDA',
     haloLight: 'rgb(255,240,200)',
     haloDark: 'rgb(6,8,18)',
+    glassBandFade: 'rgb(10,12,22)',
     ...COMMON,
   },
   B: {
@@ -485,6 +510,8 @@ export const themes: Record<ThemeId, Theme> = {
     // v4c 유리 (B는 design 확인 대기: docs/02_디자인/글래스_v4_B값_요청.md)
     veil: 'rgba(255,252,245,0.10)',
     glass: 'rgba(255,252,245,0.20)',
+    glassBed: 'rgba(255,252,245,0.46)',
+    glassBandWidth: 7,
     glassStrong: 'rgba(255,252,245,0.34)',
     glassFlat: 'rgba(255,253,248,0.72)',
     glassStrongFlat: 'rgba(255,253,248,0.86)',
@@ -496,15 +523,18 @@ export const themes: Record<ThemeId, Theme> = {
     sheen: 'rgba(255,255,255,0.30)',
     glassShadow: 'rgba(110,80,40,0.18)',
     glassBlurIntensity: 70,
-    glassMuted: '#4A453D',
+    glassMuted: '#3A362F',
     amount: '#20221F',
     accent: '#8F3526',
     primaryGlass: 'rgba(143,53,38,0.26)',
+    primaryGlassCore: 'rgba(143,53,38,0.86)',
     primaryGlassShadow: 'rgba(184,71,49,0.40)',
     primaryGlow: 'rgba(255,224,200,0.30)',
     successGlass: 'rgba(36,115,79,0.26)',
     successGlassShadow: 'rgba(36,115,79,0.40)',
+    successGlassCore: 'rgba(27,90,61,0.88)',
     secondaryGlass: 'rgba(255,252,245,0.12)',
+    secondaryGlassCore: 'rgba(255,252,245,0.40)',
     secondaryGlow: 'rgba(255,255,255,0.24)',
     onPrimaryGlass: '#FFFFFF',
     onSecondaryGlass: '#20221F',
@@ -517,7 +547,7 @@ export const themes: Record<ThemeId, Theme> = {
     buttonHairline: 'rgba(255,255,255,0.50)',
     buttonPressGlow: 'rgba(255,255,255,0.35)',
     buttonPressLift: 'rgba(255,255,255,0.10)',
-    glassTabSelected: 'rgba(255,252,245,0.40)',
+    glassTabSelected: 'rgba(255,252,245,0.55)',
     glassTabOn: '#8F3526',
     glassChipProgress: 'rgba(245,225,216,0.85)',
     glassChipProgressText: '#8F3526',
@@ -527,6 +557,7 @@ export const themes: Record<ThemeId, Theme> = {
     glassChipWaitText: '#7F4F1D',
     haloLight: 'rgb(255,255,255)',
     haloDark: 'rgb(40,24,16)',
+    glassBandFade: 'rgb(255,252,245)',
     ...COMMON,
   },
 };

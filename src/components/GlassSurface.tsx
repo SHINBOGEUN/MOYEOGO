@@ -10,7 +10,7 @@ import type { Theme } from '../theme/themes';
 import { GLASS_BLUR_ENABLED } from './glassConfig';
 
 // 글래스 v4c 표면 (구성안 docs/02_디자인/글래스_v4_구성안.md §2·§10). 흐림(expo-blur)은 이 부품과 GlassButton 안에서만 쓴다.
-//  panel  = 유리 판: 그림자 0 12 32 → 흐림 → glass 채움 → 위 0→42% 광택 → 1px 테두리(왼쪽 위 rimA → rimB → 오른쪽 아래 rimEnd)
+//  panel  = 유리 판: 그림자 0 12 32 → 흐림 → glass 채움 → (v4d §11-3) 안쪽 받침 glassBed(가장자리 7px 띠 제외) → 위 0→42% 광택 → 1px 테두리(왼쪽 위 rimA → rimB → 오른쪽 아래 rimEnd)
 //  strong = 시트·확인창: panel과 같고 채움만 glassStrong
 //  row    = 판 안 행: 흐림 없음, rowGlass + 위 1px 빛 + 둘레
 //  field  = 입력칸: 흐림 없음, fieldGlass + 안쪽 그림자
@@ -106,6 +106,10 @@ export function GlassSurface({ kind, radius: radiusProp, style, children, ...vie
             />
           ) : null}
           <View style={[StyleSheet.absoluteFill, { backgroundColor: fillColor(theme, kind, resolved) }]} />
+          {resolved === 'blur' && isPanel ? (
+            // v4d L4: 가장자리 띠(glassBandWidth)는 맑게 두고 안쪽만 글자 받침(glassBed). 흐림 개수는 그대로
+            <View style={[bedStyle(radiusStyle, theme.glassBandWidth), { backgroundColor: theme.glassBed }]} />
+          ) : null}
           {isPanel ? (
             <LinearGradient
               colors={[theme.sheen, withAlpha(theme.sheen, 0)]}
@@ -129,6 +133,20 @@ export function GlassSurface({ kind, radius: radiusProp, style, children, ...vie
       {children}
     </View>
   );
+}
+
+/** 안쪽 받침: inset = 띠 폭, 모서리 = 바깥 − 띠 폭(0 아래로는 안 감) */
+function bedStyle(radiusStyle: ViewStyle, band: number): ViewStyle {
+  const inner = (value: unknown) => Math.max(0, (typeof value === 'number' ? value : 0) - band);
+  return {
+    position: 'absolute',
+    top: band,
+    left: band,
+    right: band,
+    bottom: band,
+    borderRadius: inner(radiusStyle.borderRadius),
+    ...Object.fromEntries(CORNER_KEYS.filter((key) => typeof radiusStyle[key] === 'number').map((key) => [key, inner(radiusStyle[key])])),
+  };
 }
 
 function fillColor(theme: Theme, kind: GlassSurfaceKind, resolved: GlassSurfaceResolved): string {

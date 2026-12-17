@@ -212,68 +212,88 @@ test('parseThemeId falls back to the default C theme', () => {
   assert.deepEqual(photoOverlay, { bg: 'rgba(0,0,0,0.55)', text: '#FFFFFF' });
 });
 
-// ---- 글래스 v4c: 사진 배경 위 투명 유리 + 글자 후광 (gen_v4c.py checks() 이식) ----
+// ---- 글래스 v4d: 투명 테두리 + 글자 받침(L4), 후광 없이 (gen_v4d.py checks() 이식, 구성안 §11-3) ----
 // 표지 5장을 화면에 채워 15px 흐린 뒤 가장 어두운·밝은 픽셀 (gen_v4.bg_extremes(15) 결과)
 const BG_V4_EXTREMES = [[57, 63, 77, 1], [231, 226, 222, 1]];
-const HALO_A = 0.70; // 획 바로 옆 실효 덮임 (겹친 그림자 2겹 근사)
+const SPEC_TAIL = 0.12; // 글자 윗줄에 걸리는 반사광 꼬리(흰)
 const rgbOf = (c) => parse(c.replace(/^rgb\(/, 'rgba(')).slice(0, 3);
+const alphaOf = (c) => parse(c)[3];
 
-function v4cPairs(t) {
+function v4dPairs(t) {
   const rows = [];
-  const pair = (label, fg, bases) => {
-    const halo = rgbOf(lum(fg) < 0.3 ? t.haloLight : t.haloDark);
-    rows.push({
-      label,
-      body: Math.min(...bases.map((b) => ratio(fg, b))),
-      halo: Math.min(...bases.map((b) => ratio(fg, over([...halo, HALO_A], b)))),
-    });
-  };
-  const spec = parse(t.buttonSpecular)[3];
+  const add = (label, fg, bases) => rows.push({ label, ratio: Math.min(...bases.map((b) => ratio(fg, b))) });
   const base = BG_V4_EXTREMES.map((x) => over(t.veil, x));
-  const card = base.map((x) => over(t.glass, x));
-  const cardS = [...card.map((c) => over(t.sheen, c)), ...card];
-  const row = cardS.map((c) => over(t.rowGlass, c));
-  pair('판 본문 ink', t.ink, cardS);
-  pair('판 보조 glassMuted', t.glassMuted, cardS);
-  pair('행 제목·금액', t.ink, row);
-  pair('행 보조', t.glassMuted, row);
-  pair('진행 칩', t.glassChipProgressText, row.map((r) => over(t.glassChipProgress, r)));
-  pair('완료 칩', t.glassChipDoneText, row.map((r) => over(t.glassChipDone, r)));
-  pair('대기 칩', t.glassChipWaitText, row.map((r) => over(t.glassChipWait, r)));
-  for (const [where, unders] of [['맨 사진 위', base], ['판 위', card]]) {
-    const withSpec = (fill) => {
-      const layer = unders.map((u) => over(fill, u));
-      return [...layer, ...layer.map((p) => over([255, 255, 255, spec * 0.3], p))]; // 글자 윗줄에 걸리는 반사광 꼬리
-    };
-    pair(`주 버튼 글자 · ${where}`, t.onPrimaryGlass, withSpec(t.primaryGlass));
-    pair(`보조 버튼 글자 · ${where}`, t.onSecondaryGlass, withSpec(t.secondaryGlass));
-  }
-  const tab = base.map((x) => over(t.glass, x));
-  pair('탭 글자', t.glassMuted, tab);
-  pair('고른 탭', t.glassTabOn, tab.map((x) => over(t.glassTabSelected, x)));
+  const bed = base.map((x) => over(t.glassBed, x));
+  const bedS = [...bed, ...bed.map((c) => over([255, 255, 255, 0.10], c))];
+  const row = bedS.map((c) => over([255, 255, 255, alphaOf(t.rowGlass)], c));
+  add('판 본문 ink(받침 위)', t.ink, bedS);
+  add('판 보조 muted(받침 위)', t.glassMuted, bedS);
+  add('행 제목·금액', t.ink, row);
+  add('행 보조', t.glassMuted, row);
+  const button = (label, core, fg, unders) => {
+    const cs = unders.map((u) => over(core, u));
+    add(label, fg, [...cs, ...cs.map((c) => over([255, 255, 255, SPEC_TAIL], c))]);
+  };
+  button('주 버튼(맨 사진 위) 글자', t.primaryGlassCore, t.onPrimaryGlass, base);
+  button('주 버튼(판 위) 글자', t.primaryGlassCore, t.onPrimaryGlass, bed);
+  button('보조 버튼(맨 사진 위) 글자', t.secondaryGlassCore, t.onSecondaryGlass, base);
+  button('보조 버튼(판 위) 글자', t.secondaryGlassCore, t.onSecondaryGlass, bed);
+  add('탭 글자(안 고름)', t.glassMuted, bed);
+  add('고른 탭', t.glassTabOn, bed.map((x) => over([255, 255, 255, alphaOf(t.glassTabSelected)], x)));
+  add('머리줄 띠 위 제목', t.ink, base.map((x) => over([...rgbOf(t.glassBandFade), 0.38], x)));
   return rows;
 }
 
-test('v4c contrast (halo model) matches v4시안/contrast_v4c.md for C·A, and B passes 4.5', () => {
-  // [채움만, 후광 포함] — contrast_v4c.md 순서
-  const expected = {
-    C: [[3.21, 10.18], [2.23, 7.08], [4.04, 10.68], [2.81, 7.43], [5.54, 6.93], [5.55, 7.03], [5.31, 6.51], [1.71, 7.99], [2.62, 9.77], [1.65, 7.87], [4.04, 10.68], [2.23, 7.08], [3.34, 6.09]],
-    A: [[3.11, 12.04], [2.56, 9.91], [2.89, 11.74], [2.38, 9.66], [2.61, 11.19], [2.77, 11.53], [2.63, 11.20], [2.04, 11.01], [2.11, 11.14], [2.71, 12.30], [3.05, 12.80], [3.06, 10.47], [2.47, 10.22]],
+test('v4d tokens: §11-3 table values, band 7, same new keys in every theme', () => {
+  const want = {
+    C: { glassBed: 'rgba(255,255,255,0.46)', glassMuted: '#1E3A48', rowGlass: 'rgba(255,255,255,0.12)', primaryGlass: 'rgba(6,74,81,0.26)', primaryGlassCore: 'rgba(6,74,81,0.80)', secondaryGlass: 'rgba(255,255,255,0.12)', secondaryGlassCore: 'rgba(255,255,255,0.42)', onPrimaryGlass: '#FFFFFF', glassTabOn: '#0A5D65', glassBandFade: 'rgb(255,255,255)' },
+    A: { glassBed: 'rgba(16,18,32,0.59)', glassMuted: '#E4E7F0', rowGlass: 'rgba(255,255,255,0.04)', primaryGlass: 'rgba(242,193,78,0.26)', primaryGlassCore: 'rgba(242,193,78,0.62)', secondaryGlass: 'rgba(16,18,32,0.10)', secondaryGlassCore: 'rgba(16,18,32,0.52)', onPrimaryGlass: '#1A1405', onSecondaryGlass: '#FFFFFF', glassTabOn: '#FFF0C8', glassTabSelected: 'rgba(255,255,255,0.10)', glassBandFade: 'rgb(10,12,22)' },
+    B: { glassBed: 'rgba(255,252,245,0.46)', glassMuted: '#3A362F', primaryGlassCore: 'rgba(143,53,38,0.86)', secondaryGlassCore: 'rgba(255,252,245,0.40)', glassBandFade: 'rgb(255,252,245)' },
   };
-  for (const id of ['C', 'A']) {
-    const rows = v4cPairs(themes[id]);
+  for (const id of THEME_ORDER) {
+    const t = themes[id];
+    for (const [key, value] of Object.entries(want[id])) assert.equal(t[key], value, `${id}.${key}`);
+    assert.equal(t.glassBandWidth, 7);
+    // 가장자리 띠는 v4c 투명도 그대로, 받침이 더 진하다
+    assert.ok(alphaOf(t.glassBed) > alphaOf(t.glass));
+    assert.ok(alphaOf(t.primaryGlassCore) > alphaOf(t.primaryGlass));
+    assert.ok(alphaOf(t.successGlassCore) > alphaOf(t.successGlass));
+    assert.ok(alphaOf(t.secondaryGlassCore) > alphaOf(t.secondaryGlass));
+    assert.match(t.glassBandFade, /^rgb\(\d+,\d+,\d+\)$/);
+  }
+  assert.equal(alphaOf(themes.C.glassTabSelected), 0.55);
+  assert.equal(alphaOf(themes.B.glassTabSelected), 0.55);
+});
+
+test('v4d contrast (no halo) matches v4시안/contrast_v4d.md and passes 4.5', () => {
+  const expected = {
+    C: [5.79, 4.67, 6.61, 5.32, 4.72, 4.59, 5.33, 8.96, 4.67, 5.17, 4.88],
+    A: [5.73, 5.14, 5.20, 4.66, 5.53, 5.09, 5.27, 9.16, 6.77, 5.61, 4.93],
+    B: [6.14, 4.60, 7.02, 5.26, 4.59, 4.51, 5.41, 9.28, 4.60, 5.25, 5.18],
+  };
+  for (const id of THEME_ORDER) {
+    const rows = v4dPairs(themes[id]);
     assert.equal(rows.length, expected[id].length);
     rows.forEach((row, i) => {
-      assert.ok(Math.abs(round2(row.body) - expected[id][i][0]) <= 0.011, `${id} ${row.label} body ${row.body.toFixed(2)} vs ${expected[id][i][0]}`);
-      assert.ok(Math.abs(round2(row.halo) - expected[id][i][1]) <= 0.011, `${id} ${row.label} halo ${row.halo.toFixed(2)} vs ${expected[id][i][1]}`);
+      assert.ok(Math.abs(round2(row.ratio) - expected[id][i]) <= 0.02, `${id} ${row.label} ${row.ratio.toFixed(2)} vs ${expected[id][i]}`);
+      assert.ok(row.ratio >= 4.5, `${id} ${row.label}: ${row.ratio.toFixed(2)} < 4.5`);
     });
-  }
-  for (const id of THEME_ORDER) {
-    for (const row of v4cPairs(themes[id])) assert.ok(row.halo >= 4.5, `${id} ${row.label}: ${row.halo.toFixed(2)} < 4.5`);
   }
 });
 
-test('v4c fallbacks: flat panels (blur unavailable) are readable without halo', () => {
+test('v4d success button: text over successGlassCore passes 4.5 (app-only, not in contrast_v4d.md)', () => {
+  for (const id of THEME_ORDER) {
+    const t = themes[id];
+    const base = BG_V4_EXTREMES.map((x) => over(t.veil, x));
+    for (const unders of [base, base.map((x) => over(t.glassBed, x))]) {
+      const cs = unders.map((u) => over(t.successGlassCore, u));
+      const r = Math.min(...[...cs, ...cs.map((c) => over([255, 255, 255, SPEC_TAIL], c))].map((c) => ratio(t.onPrimaryGlass, c)));
+      assert.ok(r >= 4.5, `${id} success: ${r.toFixed(2)}`);
+    }
+  }
+});
+
+test('fallbacks: flat panels (blur unavailable) are readable without halo', () => {
   for (const id of THEME_ORDER) {
     const t = themes[id];
     const base = BG_V4_EXTREMES.map((x) => over(t.veil, x));

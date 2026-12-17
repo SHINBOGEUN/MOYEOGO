@@ -47,7 +47,7 @@ export function DateRangePicker({
 
   return (
     <View style={styles.field}>
-      <GlassText variant="light" style={styles.label}>여행 날짜</GlassText>
+      <GlassText style={styles.label}>여행 날짜</GlassText>
       <Pressable
         onPress={openCalendar}
         style={styles.dateRangeButton}
@@ -147,7 +147,7 @@ function CalendarRangeModal({
           <View style={styles.calendarHeader}>
             <View>
               <GlassText style={styles.calendarTitle}>여행 날짜</GlassText>
-              <GlassText variant="light" style={styles.calendarHint}>{hint}</GlassText>
+              <GlassText style={styles.calendarHint}>{hint}</GlassText>
             </View>
             <Pressable onPress={onCancel} style={styles.closeButton} accessibilityRole="button" accessibilityLabel="닫기">
               <Text style={styles.closeText}>×</Text>
@@ -209,7 +209,7 @@ function CalendarRangeModal({
             </View>
           </ScrollView>
 
-          <GlassText variant="light" style={styles.rangeSummary}>
+          <GlassText style={styles.rangeSummary}>
             {draftStart ? formatDate(draftStart) : '시작일'}  -  {draftEnd ? formatDate(draftEnd) : '종료일'}
           </GlassText>
           <View style={styles.calendarActions}>
@@ -236,14 +236,14 @@ const useDateRangeStyles = makeStyleHook((t: Theme) => StyleSheet.create({
   dateRangeTextWrap: { flex: 1 },
   dateRangeTitle: { color: t.ink, fontSize: 13, fontWeight: '700' },
   dateRangeValue: { color: t.link, fontSize: 12, fontWeight: '600', marginTop: 5 },
-  dateRangeChevron: { color: t.glassMuted, fontSize: 25, marginLeft: 8 },
-  placeholder: { color: t.glassMuted },
+  dateRangeChevron: { color: t.glassMuted, fontWeight: '700', fontSize: 25, marginLeft: 8 },
+  placeholder: { color: t.glassMuted, fontWeight: '700' },
   // 떠 있는 시트: 좌우 8 · 아래 8, 모서리 24 (GLASS_SHEET_RADIUS, strong)
   backdrop: { flex: 1, justifyContent: 'flex-end', backgroundColor: t.scrim, paddingHorizontal: 8, paddingBottom: 8 },
   calendarSheet: { maxHeight: '90%', paddingHorizontal: 20, paddingTop: 20, paddingBottom: 22 },
   calendarHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
   calendarTitle: { color: t.ink, fontSize: 19, fontWeight: '800' },
-  calendarHint: { color: t.glassMuted, fontSize: 12, marginTop: 4 },
+  calendarHint: { color: t.glassMuted, fontWeight: '700', fontSize: 12, marginTop: 4 },
   closeButton: { width: 34, height: 34, borderRadius: 17, backgroundColor: t.neutralPale, alignItems: 'center', justifyContent: 'center' },
   closeText: { color: t.ink, fontSize: 23, lineHeight: 26 },
   monthHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 14, marginBottom: 7 },

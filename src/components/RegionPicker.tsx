@@ -77,7 +77,7 @@ export function RegionPicker({
 
   return (
     <View style={styles.field}>
-      <GlassText variant="light" style={styles.label}>여행 지역</GlassText>
+      <GlassText style={styles.label}>여행 지역</GlassText>
       <View style={styles.modeSwitch}>
         <Pressable onPress={() => { Keyboard.dismiss(); setMode('select'); }} style={[styles.modeButton, mode === 'select' && styles.selectedModeButton]} accessibilityRole="button">
           <Text style={[styles.modeText, mode === 'select' && styles.selectedModeText]}>지역 선택</Text>
@@ -130,7 +130,7 @@ export function RegionPicker({
       ) : null}
       {value.trim().length > 0 ? (
         <View style={styles.detailField}>
-          <GlassText variant="light" style={styles.label}>상세 주소 (선택)</GlassText>
+          <GlassText style={styles.label}>상세 주소 (선택)</GlassText>
           <TextInput
             ref={detailAddressInput}
             value={detailAddress}
@@ -161,7 +161,7 @@ export function RegionPicker({
             <View style={styles.sheetHeader}>
               <View>
                 <GlassText style={styles.sheetTitle}>여행 지역 선택</GlassText>
-                <GlassText variant="light" style={styles.sheetHint}>더 상세한 지역으로 들어가거나 현재 지역을 선택하세요.</GlassText>
+                <GlassText style={styles.sheetHint}>더 상세한 지역으로 들어가거나 현재 지역을 선택하세요.</GlassText>
               </View>
               <Pressable onPress={close} style={styles.closeButton} accessibilityRole="button" accessibilityLabel="닫기">
                 <Text style={styles.closeText}>×</Text>
@@ -171,13 +171,13 @@ export function RegionPicker({
             <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.breadcrumbScroll}>
               <View style={styles.breadcrumbRow}>
                 <Pressable onPress={() => setPath([])} style={styles.crumbButton}>
-                  <GlassText variant="light" style={[styles.crumbText, path.length === 0 && styles.activeCrumb]}>전국</GlassText>
+                  <GlassText style={[styles.crumbText, path.length === 0 && styles.activeCrumb]}>전국</GlassText>
                 </Pressable>
                 {path.map((part, index) => (
                   <View key={`${part}-${index}`} style={styles.crumbPart}>
-                    <GlassText variant="light" style={styles.crumbDivider}>›</GlassText>
+                    <GlassText style={styles.crumbDivider}>›</GlassText>
                     <Pressable onPress={() => setPath((current) => current.slice(0, index + 1))} style={styles.crumbButton}>
-                      <GlassText variant="light" style={[styles.crumbText, index === path.length - 1 && styles.activeCrumb]}>{part}</GlassText>
+                      <GlassText style={[styles.crumbText, index === path.length - 1 && styles.activeCrumb]}>{part}</GlassText>
                     </Pressable>
                   </View>
                 ))}
@@ -190,15 +190,15 @@ export function RegionPicker({
               </Pressable>
             ) : null}
 
-            <GlassText variant="light" style={styles.listHeading}>{path.length === 0 ? '시·도' : `${path[path.length - 1]} 아래 지역`}</GlassText>
+            <GlassText style={styles.listHeading}>{path.length === 0 ? '시·도' : `${path[path.length - 1]} 아래 지역`}</GlassText>
             <ScrollView style={styles.optionsList}>
               {options.map((node) => (
                 <Pressable key={node.name} onPress={() => choose(node)} style={styles.optionRow}>
-                  <GlassText variant="light" style={styles.optionName}>{node.name}</GlassText>
-                  <GlassText variant="light" style={styles.optionAction}>{node.children?.length ? '›' : '선택'}</GlassText>
+                  <GlassText style={styles.optionName}>{node.name}</GlassText>
+                  <GlassText style={styles.optionAction}>{node.children?.length ? '›' : '선택'}</GlassText>
                 </Pressable>
               ))}
-              {options.length === 0 ? <GlassText variant="light" style={styles.emptyText}>더 상세한 행정구역이 없습니다.</GlassText> : null}
+              {options.length === 0 ? <GlassText style={styles.emptyText}>더 상세한 행정구역이 없습니다.</GlassText> : null}
             </ScrollView>
           </GlassSurface>
         </View>
@@ -227,16 +227,16 @@ const useRegionPickerStyles = makeStyleHook((t: Theme) => StyleSheet.create({
   sheet: { maxHeight: '86%', paddingHorizontal: 20, paddingTop: 21, paddingBottom: 24 },
   sheetHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 15 },
   sheetTitle: { color: t.ink, fontSize: 19, fontWeight: '800' },
-  sheetHint: { color: t.glassMuted, fontSize: 11, lineHeight: 16, marginTop: 5 },
+  sheetHint: { color: t.glassMuted, fontWeight: '700', fontSize: 11, lineHeight: 16, marginTop: 5 },
   closeButton: { width: 34, height: 34, borderRadius: 17, backgroundColor: t.neutralPale, alignItems: 'center', justifyContent: 'center' },
   closeText: { color: t.ink, fontSize: 23, lineHeight: 26 },
   breadcrumbScroll: { flexGrow: 0, marginBottom: 10 },
   breadcrumbRow: { flexDirection: 'row', alignItems: 'center' },
   crumbPart: { flexDirection: 'row', alignItems: 'center' },
   crumbButton: { paddingVertical: 8, paddingHorizontal: 3 },
-  crumbText: { color: t.glassMuted, fontSize: 12, fontWeight: '600' },
+  crumbText: { color: t.glassMuted, fontSize: 12, fontWeight: '700' },
   activeCrumb: { color: t.link, fontWeight: '800' },
-  crumbDivider: { color: t.glassMuted, marginHorizontal: 5 },
+  crumbDivider: { color: t.glassMuted, fontWeight: '700', marginHorizontal: 5 },
   chooseCurrentButton: { minHeight: 43, backgroundColor: t.primaryPale, borderRadius: 4, alignItems: 'center', justifyContent: 'center', marginBottom: 15 },
   chooseCurrentText: { color: t.primaryPaleText, fontSize: 13, fontWeight: '800' },
   listHeading: { color: t.ink, fontSize: 13, fontWeight: '800', marginBottom: 8 },
@@ -244,5 +244,5 @@ const useRegionPickerStyles = makeStyleHook((t: Theme) => StyleSheet.create({
   optionRow: { minHeight: 50, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', borderBottomWidth: 1, borderBottomColor: t.line, paddingHorizontal: 3 },
   optionName: { color: t.ink, fontSize: 14, fontWeight: '600' },
   optionAction: { color: t.link, fontSize: 15, fontWeight: '700' },
-  emptyText: { color: t.glassMuted, fontSize: 13, paddingVertical: 18, textAlign: 'center' },
+  emptyText: { color: t.glassMuted, fontWeight: '700', fontSize: 13, paddingVertical: 18, textAlign: 'center' },
 }));

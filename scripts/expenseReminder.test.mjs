@@ -3,8 +3,10 @@ import assert from 'node:assert/strict';
 import {
   DEFAULT_EXPENSE_REMINDER_SETTINGS,
   expenseReminderDay,
+  expenseReminderHourLabel,
   parseExpenseReminderSettings,
   planExpenseReminders,
+  shouldOfferReminderPrompt,
 } from '../src/domain/expenseReminder.ts';
 
 const trip = (overrides = {}) => ({
@@ -77,4 +79,32 @@ test('settings parse with safe defaults', () => {
 test('day label inside and outside the range', () => {
   assert.deepEqual(expenseReminderDay('2026. 12. 20. ~ 2026. 12. 22.', new Date(2026, 11, 21, 21)), { dayNumber: 2, last: false });
   assert.equal(expenseReminderDay('2026. 12. 20. ~ 2026. 12. 22.', new Date(2026, 11, 23, 21)), null);
+});
+
+test('promptedAt survives parsing, junk is dropped', () => {
+  assert.deepEqual(parseExpenseReminderSettings('{"audience":"treasurer","hour":21,"promptedAt":"2026-12-17T10:00:00.000Z"}'),
+    { audience: 'treasurer', hour: 21, promptedAt: '2026-12-17T10:00:00.000Z' });
+  assert.deepEqual(parseExpenseReminderSettings('{"audience":"all","hour":20,"promptedAt":5}'), { audience: 'all', hour: 20 });
+});
+
+test('hour label for the prompt sheet', () => {
+  assert.equal(expenseReminderHourLabel(20), '저녁 8시');
+  assert.equal(expenseReminderHourLabel(21), '밤 9시');
+  assert.equal(expenseReminderHourLabel(22), '밤 10시');
+});
+
+test('prompt is offered once per device to the treasurer of a dated, unfinished trip', () => {
+  const offer = (tripValue, { settings = DEFAULT_EXPENSE_REMINDER_SETTINGS, notificationsEnabled = true, now = new Date(2026, 11, 17, 10) } = {}) =>
+    shouldOfferReminderPrompt({ trip: tripValue, settings, notificationsEnabled, now });
+  assert.equal(offer(trip()), true);
+  assert.equal(offer(trip(), { now: new Date(2026, 11, 22, 23) }), true, 'last day still counts');
+  assert.equal(offer(trip(), { now: new Date(2026, 11, 23, 9) }), false, 'period over');
+  assert.equal(offer(trip({ isTreasurer: false })), false);
+  assert.equal(offer(trip({ dateRange: '' })), false, 'no dates');
+  assert.equal(offer(trip({ endedAt: '2026-12-21T05:00:00.000Z' })), false);
+  assert.equal(offer(trip({ settledAt: '2026-12-21T05:00:00.000Z' })), false);
+  assert.equal(offer(null), false);
+  assert.equal(offer(trip(), { notificationsEnabled: false }), false);
+  assert.equal(offer(trip(), { settings: { audience: 'off', hour: 21 } }), false);
+  assert.equal(offer(trip(), { settings: { audience: 'treasurer', hour: 21, promptedAt: '2026-12-17T09:00:00.000Z' } }), false, 'asked before');
 });

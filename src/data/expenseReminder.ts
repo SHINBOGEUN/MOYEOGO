@@ -33,6 +33,14 @@ export async function ensureExpenseReminderPermission(): Promise<boolean> {
   return (await Notifications.requestPermissionsAsync()).granted;
 }
 
+/** 시트를 띄울지 정하는 OS 권한 상태. 'ask' = 아직 한 번도 묻지 않음(undetermined). 거부됐으면 시트 없이 둔다 */
+export async function getExpenseReminderPermissionState(): Promise<'granted' | 'ask' | 'denied'> {
+  if (Platform.OS === 'web') return 'denied';
+  const current = await Notifications.getPermissionsAsync();
+  if (current.granted) return 'granted';
+  return current.status === 'undetermined' && current.canAskAgain ? 'ask' : 'denied';
+}
+
 export function openPhoneNotificationSettings() {
   void Linking.openSettings().catch(() => undefined);
 }

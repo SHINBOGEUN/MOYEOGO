@@ -62,6 +62,10 @@ import { getExpenseCreatorName } from './src/domain/expenseAttribution';
 import { makeStyleHook, ThemeOverride, ThemeProvider, useTheme } from './src/theme/ThemeContext';
 import { photoCardThemes, THEME_ORDER, themes, type Theme, type ThemeId } from './src/theme/themes';
 import { getTripPhase } from './src/domain/tripLifecycle';
+import { DEFAULT_EXPENSE_REMINDER_SETTINGS, EXPENSE_REMINDER_KIND, expenseReminderDay, planExpenseReminders, type ExpenseReminderSettings } from './src/domain/expenseReminder';
+import { loadExpenseReminderSettings, saveExpenseReminderSettings, syncExpenseReminders } from './src/data/expenseReminder';
+import { ExpenseReminderSettings as ExpenseReminderSettingsRows } from './src/components/ExpenseReminderSettings';
+import { EveningExpenseCheckBand } from './src/components/EveningExpenseCheckBand';
 import { formatTripDday, getMillisecondsUntilNextSeoulDay, getTripDday } from './src/domain/tripDday';
 import { getSignupPasswordError, getSignupPasswordRequirements } from './src/domain/passwordPolicy';
 import { hasVerifiedEmailForApp, isDuplicateSignupResponse } from './src/domain/authSignup';
@@ -552,6 +556,10 @@ function AppContent() {
   const [settlementReturnScreen, setSettlementReturnScreen] = useState<'trip' | 'settlements'>('trip');
   const [accountReturnScreen, setAccountReturnScreen] = useState<Screen>('home');
   const [notificationsEnabled, setNotificationsEnabled] = useState(true);
+  // 여행 중 저녁 결제 확인 알림(261217_24): 기기 설정, 알림으로 열 여행, 지출 화면 띠
+  const [expenseReminderSettings, setExpenseReminderSettings] = useState<ExpenseReminderSettings>(DEFAULT_EXPENSE_REMINDER_SETTINGS);
+  const [pendingExpenseReminder, setPendingExpenseReminder] = useState<{ groupId?: string; tripId: string } | null>(null);
+  const [eveningCheck, setEveningCheck] = useState<{ tripId: string; stage: 'opening' | 'shown'; recordCount: number } | null>(null);
   const [profileBusy, setProfileBusy] = useState(false);
   const [authCallbackUrl] = useState(authRedirectUrl);
   const [handleAuthCallback] = useState(() => createAuthCallbackHandler(authCallbackUrl,
@@ -2609,6 +2617,13 @@ function AppContent() {
 
   const openFromPush = useEffectEvent((response: Notifications.NotificationResponse) => {
     const kind = response.notification.request.content.data?.kind;
+    if (kind === EXPENSE_REMINDER_KIND) {
+      const { tripId, groupId } = response.notification.request.content.data ?? {};
+      if (lastOpenedPush.current === response.notification.request.identifier) return;
+      lastOpenedPush.current = response.notification.request.identifier;
+      setPendingExpenseReminder(typeof tripId === 'string' ? { tripId, groupId: typeof groupId === 'string' ? groupId : undefined } : { tripId: '' });
+      return;
+    }
     if (typeof kind !== 'string' || (kind !== 'friend_request' && kind !== 'friend_accepted' && !groupPushKinds.has(kind))) return;
     const requestId = response.notification.request.identifier;
     if (lastOpenedPush.current === requestId) return;
@@ -2633,6 +2648,72 @@ function AppContent() {
       responseSubscription.remove();
     };
   }, [authStatus, authUser?.id]);
+
+  useEffect(() => {
+    void loadExpenseReminderSettings().then(setExpenseReminderSettings).catch(() => undefined);
+  }, []);
+
+  const changeExpenseReminderSettings = (next: ExpenseReminderSettings) => {
+    setExpenseReminderSettings(next);
+    void saveExpenseReminderSettings(next).catch(() => undefined);
+  };
+
+  // 저녁 확인 예약을 여행·설정과 맞춤. 로그아웃이면 모두 취소, 불러오는 중이면 그대로 둠
+  useEffect(() => {
+    if (authStatus === 'signed-out') {
+      void syncExpenseReminders([]);
+      return;
+    }
+    const userId = authUser?.id;
+    if (authStatus !== 'signed-in' || !userId || storageState !== 'ready' || remoteGroupSnapshotState === 'loading' || !socialProfile) return;
+    const trips = groups.flatMap((item) => {
+      const shared = Boolean(remoteMemberAccounts[item.id]);
+      const memberId = shared ? currentMemberIdForTrip(item.id, remoteMemberAccounts, userId) : undefined;
+      return item.trips.map((candidate) => ({
+        groupId: item.id,
+        id: candidate.id,
+        name: candidate.name,
+        dateRange: candidate.dateRange,
+        startedAt: candidate.startedAt,
+        endedAt: candidate.endedAt,
+        settledAt: candidate.settledAt,
+        // 이 기기 전용 모임은 기록하는 본인이 총무 역할
+        isTreasurer: shared ? memberId === candidate.treasurerId : true,
+      }));
+    });
+    void syncExpenseReminders(planExpenseReminders({ trips, settings: expenseReminderSettings, notificationsEnabled, now: new Date() }));
+  }, [authStatus, authUser?.id, storageState, remoteGroupSnapshotState, socialProfile, groups, remoteMemberAccounts, expenseReminderSettings, notificationsEnabled]);
+
+  // 저녁 확인 알림을 눌렀을 때: 기기 기록이 준비되면 그 여행을 열고 지출 추가 화면으로
+  useEffect(() => {
+    const pending = pendingExpenseReminder;
+    if (!pending || storageState !== 'ready') return;
+    setPendingExpenseReminder(null);
+    const target = groups.find((item) => (!pending.groupId || item.id === pending.groupId) && item.trips.some(({ id }) => id === pending.tripId))
+      ?? groups.find((item) => item.trips.some(({ id }) => id === pending.tripId));
+    const targetTrip = target?.trips.find(({ id }) => id === pending.tripId);
+    if (!target || !targetTrip) {
+      setActiveTab('home');
+      setScreen('home');
+      setToastMessage('이 여행을 열 수 없어요');
+      return;
+    }
+    openTrip(target.id, targetTrip.id);
+    setEveningCheck(targetTrip.settledAt ? null : { tripId: targetTrip.id, stage: 'opening', recordCount: 0 });
+  }, [pendingExpenseReminder, storageState, groups]);
+
+  useEffect(() => {
+    if (!eveningCheck) return;
+    const recordCount = trip ? trip.expenses.length + (trip.expenseDrafts?.length ?? 0) : 0;
+    if (eveningCheck.stage === 'opening') {
+      if (screen !== 'trip' || trip?.id !== eveningCheck.tripId) return;
+      startAddExpense();
+      setEveningCheck({ ...eveningCheck, stage: 'shown', recordCount });
+      return;
+    }
+    // 지출 하나 저장하거나 화면을 떠나면 띠는 사라짐
+    if (screen !== 'add-expense' || trip?.id !== eveningCheck.tripId || recordCount !== eveningCheck.recordCount) setEveningCheck(null);
+  }, [eveningCheck, screen, trip]);
 
   const finishFriendIntro = async (action: 'home' | 'find' | 'share') => {
     if (authUser?.id) await Storage.setItem(friendIntroStorageKey(authUser.id), 'done').catch(() => undefined);
@@ -2871,6 +2952,7 @@ function AppContent() {
           <View style={styles.accountToggleCopy}><Text style={styles.accountRowTitle}>알림 받기</Text><Text style={styles.accountRowDescription}>친구, 모임, 정산 기기 알림 설정</Text></View>
           <GlassToggle checked={notificationsEnabled} />
         </Pressable>
+        <ExpenseReminderSettingsRows settings={expenseReminderSettings} notificationsEnabled={notificationsEnabled} onChange={changeExpenseReminderSettings} Chip={ChoiceChip} />
         {pushMessage ? <Text style={styles.accountFootnote} accessibilityLiveRegion="polite">{pushMessage}</Text> : null}
       </GlassCard>
 
@@ -5891,6 +5973,9 @@ function AppContent() {
 
         {(screen === 'add-expense' || screen === 'edit-expense') && group && trip && (
           <>
+            {screen === 'add-expense' && eveningCheck?.stage === 'shown' && eveningCheck.tripId === trip.id ? (
+              <EveningExpenseCheckBand dayNumber={expenseReminderDay(trip.dateRange, new Date())?.dayNumber ?? null} onDone={() => { setEveningCheck(null); setScreen('trip'); }} />
+            ) : null}
             <Text style={styles.eyebrow}>{screen === 'edit-expense' ? 'EDIT EXPENSE' : 'NEW EXPENSE'}</Text>
             <GlassText style={styles.pageTitle}>{screen === 'edit-expense' ? '지출을 수정해요' : '지출을 기록해요'}</GlassText>
             <Text style={styles.pageDescription}>이번 지출을 실제로 나눌 사람을 선택해 주세요.</Text>

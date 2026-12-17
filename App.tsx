@@ -7192,7 +7192,8 @@ const createAppStyles = (t: Theme) => StyleSheet.create({
   sectionTitle: { color: t.ink, fontFamily: t.headingFamily, fontSize: 18, fontWeight: '800' },
   sectionTrailing: { color: t.ink, fontSize: 12, marginLeft: 8 },
   groupCard: { minHeight: 56, flexDirection: 'row', alignItems: 'center', backgroundColor: 'transparent', borderRadius: 16, paddingHorizontal: 12, marginVertical: 4, paddingVertical: 13 },
-  groupInvitationRefreshButton: { width: 44, height: 44, marginLeft: 'auto', alignItems: 'center', justifyContent: 'center', borderRadius: 22 },
+  // 제목 바로 옆(오른쪽 끝 아님): 오른쪽 위 끝은 개발 빌드의 Expo 도구 버튼(톱니)이 떠 있는 자리라 겹쳐 보였다(261217)
+  groupInvitationRefreshButton: { width: 44, height: 44, marginLeft: 4, alignItems: 'center', justifyContent: 'center', borderRadius: 22 },
   groupInvitationRefreshIcon: { color: t.ink, fontSize: 21, lineHeight: 26 },
   groupInvitationCard: { minHeight: 66, flexDirection: 'row', alignItems: 'center', gap: 12, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: t.line, paddingVertical: 12 },
   groupInvitationEmpty: { color: t.ink, fontSize: 12, paddingVertical: 11 },

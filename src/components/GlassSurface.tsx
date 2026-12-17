@@ -36,6 +36,16 @@ const CORNER_KEYS = ['borderTopLeftRadius', 'borderTopRightRadius', 'borderBotto
 
 export const ANDROID_API_LEVEL = Platform.OS === 'android' ? Number(Platform.Version) : 0;
 
+// Android expo-blur는 tint 색 덮개를 (intensity/100 × 0.69~0.78) 알파로 흐림 위에 깐다(A dark #191919 ≈ .48, C·B light 흰 ≈ .55).
+// 그 위에 glass·glassBed를 또 얹으면 A 판이 거의 검은 불투명 판이 된다(261217 모임 탭 빈 카드). 표면 색은 테마 토큰만 쓰도록
+// intensity를 1/10로 낮춰 덮개를 지우고, blurReductionFactor(기본 4)도 같은 비율로 낮춰 흐림 반경은 그대로 둔다.
+const ANDROID_TINT_SCALE = 0.1;
+const DEFAULT_BLUR_REDUCTION = 4;
+export function blurIntensityProps(intensity: number): { intensity: number; blurReductionFactor?: number } {
+  if (Platform.OS !== 'android') return { intensity };
+  return { intensity: intensity * ANDROID_TINT_SCALE, blurReductionFactor: DEFAULT_BLUR_REDUCTION * ANDROID_TINT_SCALE };
+}
+
 /** 지금 흐림을 쓸 수 있는지 (GlassButton용). 판 안 버튼은 흐림을 쓰지 않으므로 떠 있는 버튼만 묻는다 */
 export function useGlassBlurAvailable(): { reduced: boolean; blur: boolean; target: RefObject<BlurTargetRef | null> | null } {
   const { reduced } = useGlassPrefs();
@@ -99,7 +109,7 @@ export function GlassSurface({ kind, radius: radiusProp, style, children, ...vie
           {resolved === 'blur' ? (
             <BlurView
               tint={theme.chromeTint}
-              intensity={theme.glassBlurIntensity}
+              {...blurIntensityProps(theme.glassBlurIntensity)}
               blurTarget={target ?? undefined}
               blurMethod="dimezisBlurViewSdk31Plus"
               style={StyleSheet.absoluteFill}

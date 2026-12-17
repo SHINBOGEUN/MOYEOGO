@@ -29,7 +29,7 @@
           "image": "./assets/brand/splash-mark.png",
           "imageWidth": 200,
           "resizeMode": "contain",
-          "backgroundColor": "#E8F4FA"
+          "backgroundColor": "#EAF4F6"
         }
       ]
     ],
@@ -39,7 +39,7 @@
     "android": {
       "googleServicesFile": "./google-services.json",
       "adaptiveIcon": {
-        "backgroundColor": "#5FD0E0",
+        "backgroundColor": "#10575D",
         "foregroundImage": "./assets/brand/adaptive-foreground.png",
         "backgroundImage": "./assets/brand/adaptive-background.png"
       },

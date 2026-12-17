@@ -244,11 +244,11 @@ function v4dPairs(t) {
   return rows;
 }
 
-test('v4d tokens: §11-3 table values, band 7, same new keys in every theme', () => {
+test('v4d tokens: §11-3 / §11-5 table values, band 7, same new keys in every theme', () => {
   const want = {
-    C: { glassBed: 'rgba(255,255,255,0.46)', glassMuted: '#1E3A48', rowGlass: 'rgba(255,255,255,0.12)', primaryGlass: 'rgba(6,74,81,0.26)', primaryGlassCore: 'rgba(6,74,81,0.80)', secondaryGlass: 'rgba(255,255,255,0.12)', secondaryGlassCore: 'rgba(255,255,255,0.42)', onPrimaryGlass: '#FFFFFF', glassTabOn: '#0A5D65', glassBandFade: 'rgb(255,255,255)' },
-    A: { glassBed: 'rgba(16,18,32,0.59)', glassMuted: '#E4E7F0', rowGlass: 'rgba(255,255,255,0.04)', primaryGlass: 'rgba(242,193,78,0.26)', primaryGlassCore: 'rgba(242,193,78,0.62)', secondaryGlass: 'rgba(16,18,32,0.10)', secondaryGlassCore: 'rgba(16,18,32,0.52)', onPrimaryGlass: '#1A1405', onSecondaryGlass: '#FFFFFF', glassTabOn: '#FFF0C8', glassTabSelected: 'rgba(255,255,255,0.10)', glassBandFade: 'rgb(10,12,22)' },
-    B: { glassBed: 'rgba(255,252,245,0.46)', glassMuted: '#3A362F', primaryGlassCore: 'rgba(143,53,38,0.86)', secondaryGlassCore: 'rgba(255,252,245,0.40)', glassBandFade: 'rgb(255,252,245)' },
+    C: { successGlassCore: 'rgba(27,90,61,0.88)', glassBed: 'rgba(255,255,255,0.46)', glassMuted: '#1E3A48', rowGlass: 'rgba(255,255,255,0.12)', primaryGlass: 'rgba(6,74,81,0.26)', primaryGlassCore: 'rgba(6,74,81,0.80)', secondaryGlass: 'rgba(255,255,255,0.12)', secondaryGlassCore: 'rgba(255,255,255,0.42)', onPrimaryGlass: '#FFFFFF', glassTabOn: '#0A5D65', glassBandFade: 'rgb(255,255,255)' },
+    A: { successGlassCore: 'rgba(76,195,143,0.80)', glassBed: 'rgba(16,18,32,0.59)', glassMuted: '#E4E7F0', rowGlass: 'rgba(255,255,255,0.04)', primaryGlass: 'rgba(242,193,78,0.26)', primaryGlassCore: 'rgba(242,193,78,0.62)', secondaryGlass: 'rgba(16,18,32,0.10)', secondaryGlassCore: 'rgba(16,18,32,0.52)', onPrimaryGlass: '#1A1405', onSecondaryGlass: '#FFFFFF', glassTabOn: '#FFF0C8', glassTabSelected: 'rgba(255,255,255,0.10)', glassBandFade: 'rgb(10,12,22)' },
+    B: { successGlassCore: 'rgba(27,90,61,0.88)', glass: 'rgba(255,252,245,0.20)', glassBed: 'rgba(255,252,245,0.46)', glassMuted: '#3A362F', rowGlass: 'rgba(255,252,245,0.12)', primaryGlass: 'rgba(143,53,38,0.26)', primaryGlassCore: 'rgba(143,53,38,0.86)', secondaryGlass: 'rgba(255,252,245,0.12)', secondaryGlassCore: 'rgba(255,252,245,0.40)', glassTabSelected: 'rgba(255,252,245,0.55)', glassTabOn: '#8F3526', glassBandFade: 'rgb(255,252,245)' },
   };
   for (const id of THEME_ORDER) {
     const t = themes[id];

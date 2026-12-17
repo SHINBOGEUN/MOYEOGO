@@ -415,7 +415,7 @@ export const themes: Record<ThemeId, Theme> = {
     primaryGlow: 'rgba(255,232,170,0.28)',
     successGlass: 'rgba(76,195,143,0.26)',
     successGlassShadow: 'rgba(76,195,143,0.40)',
-    successGlassCore: 'rgba(76,195,143,0.70)',
+    successGlassCore: 'rgba(76,195,143,0.80)',
     secondaryGlass: 'rgba(16,18,32,0.10)',
     secondaryGlassCore: 'rgba(16,18,32,0.52)',
     secondaryGlow: 'rgba(255,255,255,0.22)',

@@ -6136,7 +6136,14 @@ function AppContent() {
       <View style={[styles.headerBar, isPrimaryTab && styles.headerBarPrimary]}>
             {isPrimaryTab ? (
               <>
-                <BrandLogo editorial />
+                {screen === 'home' || !headerContext ? (
+                  <BrandLogo editorial />
+                ) : (
+                  // v4d §11-5: 홈 외 메인 탭은 로고 자리에 떠 있는 제목 알약(누를 수 없음, 화면 읽기용 header)
+                  <GlassPill style={[styles.headerTitlePill, styles.headerTitlePillPrimary]}>
+                    <Text style={styles.headerBarTitle} numberOfLines={1} ellipsizeMode="tail" accessibilityRole="header" maxFontSizeMultiplier={1.3}>{headerContext}</Text>
+                  </GlassPill>
+                )}
                 <View style={styles.headerActions}>
                   <GlassPill shape="circle" style={styles.headerGlassCircle}>{renderBellButton()}</GlassPill>
                   <GlassPill shape="circle" style={styles.headerGlassCircle}>{renderAccountAvatarButton(false)}</GlassPill>
@@ -6913,6 +6920,7 @@ const createAppStyles = (t: Theme) => StyleSheet.create({
   headerBarPrimary: { gap: 0, paddingHorizontal: 18 },
   // v4d H3: 제목 알약 40(16/800, 최대 폭 55%, 넘치면 말줄임), 수정 알약 40, 원 44
   headerTitlePill: { height: 40, maxWidth: '55%', flexShrink: 1, paddingHorizontal: 16, borderRadius: 20 },
+  headerTitlePillPrimary: { maxWidth: '60%' },
   headerBarTitle: { minWidth: 0, flexShrink: 1, color: t.ink, fontSize: 16, fontWeight: '800' },
   headerFlexSpacer: { flex: 1 },
   headerGlassCircle: { width: FLOATING_HEADER_SIZE, height: FLOATING_HEADER_SIZE, borderRadius: FLOATING_HEADER_SIZE / 2 },

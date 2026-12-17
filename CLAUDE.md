@@ -29,7 +29,7 @@ Expo SDK 58 · React Native · TypeScript · Supabase(로그인·DB, `supabase/`
 - 기존 문서: `docs/DECISIONS.md`(현재 결정), `docs/PRODUCT_HISTORY.md`(요청·이유 이력) — 계속 쓴다. `docs/tasks/`는 옛 Codex 작업 기록(참고만)
 
 ## 명령
-- 검사: `npm run check` ← 앱 코드 고친 뒤 반드시. 통과해야 완료
+- 검사: `npm run check` (전체 테스트) ← 사용자가 요청할 때만 돌린다 (2026-12-17 사용자 결정). 평소엔 고친 부분 관련 테스트만
 - 실행: `npm start` / `npm run android`
 
 ## 꼭 지킬 규칙

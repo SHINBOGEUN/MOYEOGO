@@ -7,6 +7,7 @@ import { coordinatesFromExif } from '../domain/photoLocation';
 import { appendTripPhotos, copyTripPhotoBatch, isTripPhotoDraft, removeTripPhoto, TripPhotoBatchError } from '../data/localGroupPhotos';
 import { createIdempotencyKey } from '../data/remoteTripSync';
 import { useTripPhotosStyles } from './TripPhotos.styles';
+import { GlassSurface } from './GlassSurface';
 
 export function TripPhotos({ accountId, groupId, tripId, photos, coverPhotoId, shared, onChange, onCoverPhotoChange, onSharePhotos, onRemovePhoto }: {
   accountId: string;
@@ -137,7 +138,8 @@ export function TripPhotos({ accountId, groupId, tripId, photos, coverPhotoId, s
   });
 
   return (
-    <View style={styles.container}>
+    // 표지 사진 위에서도 제목·안내가 읽히게 유리 판 안에 (261218_27)
+    <GlassSurface kind="panel" style={styles.container}>
       <View style={styles.heading}>
         <View>
           <Text style={styles.title}>여행 사진</Text>
@@ -185,6 +187,6 @@ export function TripPhotos({ accountId, groupId, tripId, photos, coverPhotoId, s
           ))}
         </ScrollView>
       )}
-    </View>
+    </GlassSurface>
   );
 }

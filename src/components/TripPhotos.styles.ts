@@ -3,7 +3,7 @@ import { makeStyleHook } from '../theme/ThemeContext';
 import { photoOverlay, type Theme } from '../theme/themes';
 
 export const useTripPhotosStyles = makeStyleHook((t: Theme) => StyleSheet.create({
-  container: { marginTop: 22, marginBottom: 20 },
+  container: { marginTop: 6, marginBottom: 16, paddingHorizontal: 14, paddingTop: 8, paddingBottom: 14 },
   heading: { minHeight: 48, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12, marginBottom: 10 },
   title: { color: t.ink, fontFamily: t.headingFamily, fontSize: 19 },
   note: { color: t.glassMuted, fontWeight: '700', fontSize: 10, marginTop: 3 },

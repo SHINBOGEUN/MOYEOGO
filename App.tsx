@@ -1,5 +1,5 @@
 import { StatusBar } from 'expo-status-bar';
-import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type ComponentProps } from 'react';
+import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type ReactNode } from 'react';
 import MapView, { PROVIDER_GOOGLE } from 'react-native-maps';
 import {
   ActivityIndicator,
@@ -5527,6 +5527,8 @@ function AppContent() {
 
         {screen === 'create-group' && (
           <>
+            {/* 사진 배경 위 맨 글자가 안 읽혀(261218_27) 안내·입력·추가된 친구를 한 유리 판 안에 둔다 */}
+            <GlassSurface kind="panel" style={styles.formPanel}>
             <Text style={styles.eyebrow}>NEW CIRCLE</Text>
             <GlassText style={styles.pageTitle}>친구 모임 만들기</GlassText>
             <Text style={styles.pageDescription}>내 닉네임은 자동으로 멤버에 들어가요. 이름을 직접 쓰거나 연결된 친구를 여러 명 선택해 주세요.</Text>
@@ -5641,6 +5643,7 @@ function AppContent() {
             ) : (
               <Text style={styles.memberHint}>앱에 등록되지 않은 친구도 이름으로 추가할 수 있어요. 모임에는 나와 친구 한 명 이상이 필요해요.</Text>
             )}
+            </GlassSurface>
             <PrimaryButton title={groupCreating ? '저장 중…' : '모임 만들기'} onPress={() => { void createGroup(); }} disabled={groupCreating} />
           </>
         )}
@@ -5918,7 +5921,7 @@ function AppContent() {
             <View style={styles.tripStatusRow}>
               <TripPhaseBadge phase={getTripPhase(trip)} />
               {getTripPhase(trip) === 'planned' && getTripDday(trip.dateRange, tripDateNow) !== null ? (
-                <Text style={styles.tripDday} accessibilityRole="text">{formatTripDday(getTripDday(trip.dateRange, tripDateNow)!)}</Text>
+                <View style={[styles.tripPhaseBadge, styles.tripPhasePlanned]}><Text variant={chipHalo} style={styles.tripDdayChipText} accessibilityRole="text">{formatTripDday(getTripDday(trip.dateRange, tripDateNow)!)}</Text></View>
               ) : null}
               <SettlementStatusBadge completed={Boolean(trip.settledAt)} />
               {trip.settledAt ? <Text style={styles.settledDate}>완료 {new Date(trip.settledAt).toLocaleDateString('ko-KR')}</Text> : null}
@@ -5952,11 +5955,11 @@ function AppContent() {
               <>
                 <SectionTitle title="활동 내역" />
                 {groupActivityUi?.key !== groupActivityKey || groupActivityUi.status === 'loading' ? (
-                  <View style={styles.groupActivityStatus} accessibilityRole="progressbar"><ActivityIndicator color={theme.primary} /><Text style={[styles.cardDescription, styles.onBareInk]}>활동 내역을 불러오고 있어요.</Text></View>
+                  <GlassCard style={styles.tripInfoCard}><View style={styles.groupActivityStatus} accessibilityRole="progressbar"><ActivityIndicator color={theme.primary} /><Text style={[styles.cardDescription, styles.onBareInk]}>활동 내역을 불러오고 있어요.</Text></View></GlassCard>
                 ) : groupActivityUi.status === 'error' ? (
-                  <View style={styles.groupActivityStatus}><Text style={[styles.cardDescription, styles.onBareInk]}>활동 내역을 불러오지 못했어요. 잠시 후 다시 시도해 주세요.</Text><SecondaryButton title="다시 시도" compact onPress={() => setGroupActivityReload((value) => value + 1)} /></View>
+                  <GlassCard style={styles.tripInfoCard}><View style={styles.groupActivityStatus}><Text style={[styles.cardDescription, styles.onBareInk, styles.tripInfoText]}>활동 내역을 불러오지 못했어요. 잠시 후 다시 시도해 주세요.</Text><SecondaryButton title="다시 시도" compact onPress={() => setGroupActivityReload((value) => value + 1)} /></View></GlassCard>
                 ) : groupActivityUi.events.length === 0 ? (
-                  <Text style={styles.groupActivityEmpty}>아직 표시할 활동 내역이 없어요.</Text>
+                  <GlassCard style={styles.tripInfoCard}><Text style={styles.groupActivityEmpty}>아직 표시할 활동 내역이 없어요.</Text></GlassCard>
                 ) : <GlassCard style={styles.listCard}>
                   {groupActivityUi.events.map((event) => {
                     const eventDate = new Date(event.occurredAt);
@@ -5984,17 +5987,20 @@ function AppContent() {
               </>
             ) : null}
             {authUser && isAccountMember && remoteGroupDbIds[group.id] ? (
-              <View style={styles.groupInvitationCard} accessibilityLiveRegion="polite">
+              <GlassCard style={[styles.tripInfoCard, styles.tripInfoRow]} accessibilityLiveRegion="polite">
+                <View style={styles.tripInfoText}>
                 {tripSyncOutcomeTripKey === `${group.id}:${trip.id}` && tripSyncOutcome ? <Text accessibilityLabel={tripSyncOutcomeCommandId ? "동기화 요청 결과" : "기기 저장 상태"} style={[styles.cardDescription, styles.onBareInk]}>{tripSyncOutcome === 'local-save-failed' ? '이 기기 저장 실패' : tripSyncOutcome === 'applied' ? '서버 반영 확인됨' : tripSyncOutcome === 'rejected' ? '서버가 변경을 거절함 · 이 기기에는 저장됨' : '서버 반영 여부 불명확 · 이 기기에는 저장됨'}</Text> : null}
                 <Text style={[styles.cardDescription, styles.onBareInk]}>{(tripSyncMessageTripKey === `${group.id}:${trip.id}` ? tripSyncMessage : '') || (tripSyncLoadingTripKey === `${group.id}:${trip.id}` && tripSyncLoading ? '공유 여행 정보를 동기화하는 중…' : '모임 멤버의 지출·정산·사진과 연결됨')}</Text>
+                </View>
                 <SecondaryButton title="다시 동기화" compact onPress={() => { void retryTripSync(); }} disabled={tripSyncLoadingTripKey === `${group.id}:${trip.id}` && tripSyncLoading} />
-              </View>
+              </GlassCard>
             ) : null}
             {trip.expenseDrafts?.length ? (
               <>
                 <SectionTitle title="공유 지출 초안" trailing={`${trip.expenseDrafts.length}건`} />
+                <GlassCard style={styles.listCard}>
                 {trip.expenseDrafts.map((draft) => (
-                  <View key={draft.expense.id} style={styles.groupInvitationCard}>
+                  <View key={draft.expense.id} style={[styles.groupInvitationCard, styles.tripDraftRow]}>
                     <Text style={styles.cardTitle}>{draft.expense.title} · {money(draft.expense.amount)}</Text>
                     <Text style={[styles.cardDescription, styles.onBareInk]}>
                       {group.members.find(({ id }) => id === draft.expense.payerId)?.name ?? '알 수 없음'} 결제 · {group.members.filter(({ id }) => draft.expense.participantIds.includes(id)).map(({ name }) => name).join(', ')} 부담
@@ -6009,11 +6015,15 @@ function AppContent() {
                           onPress={() => startAddExpense(draft)} />}
                   </View>
                 ))}
+                </GlassCard>
               </>
             ) : null}
             <SectionTitle title="지출 내역" trailing={`${trip.expenses.length}건`} />
             {trip.expenses.length === 0 ? (
-              <EmptyCard title="첫 지출을 기록해 보세요" description="지출마다 비용을 나눌 멤버를 다르게 선택할 수 있어요." />
+              <EmptyCard title="첫 지출을 기록해 보세요" description="지출마다 비용을 나눌 멤버를 다르게 선택할 수 있어요.">
+                {/* + 원만으로는 찾기 어려워(261218_27) 빈 상태 안에도 같은 동작 버튼. 정산 완료면 잠김 문구가 대신 */}
+                {trip.settledAt ? null : <PrimaryButton title="지출 추가" onPress={() => startAddExpense()} disabled={expenseDraftBusy} />}
+              </EmptyCard>
             ) : <GlassCard style={styles.listCard}>{trip.expenses.map((expense) => {
               const payer = group.members.find((member) => member.id === expense.payerId);
               const participants = group.members.filter((member) => expense.participantIds.includes(member.id));
@@ -6819,13 +6829,14 @@ function SectionTitle({ title, trailing, onRefresh }: { title: string; trailing?
   );
 }
 
-function EmptyCard({ title, description, icon = 'trips' }: { title: string; description: string; icon?: PrimaryTab }) {
+function EmptyCard({ title, description, icon = 'trips', children }: { title: string; description: string; icon?: PrimaryTab; children?: ReactNode }) {
   const styles = useAppStyles();
   return (
     <GlassCard style={styles.emptyCard}>
       <Image source={navigationIconSources[icon]} style={styles.emptyIcon} resizeMode="contain" accessible={false} />
       <GlassText style={styles.emptyTitle}>{title}</GlassText>
       <Text style={styles.emptyDescription}>{description}</Text>
+      {children ? <View style={styles.emptyAction}>{children}</View> : null}
     </GlassCard>
   );
 }
@@ -7178,6 +7189,8 @@ const createAppStyles = (t: Theme) => StyleSheet.create({
   heroTitle: { color: t.ink, fontSize: 24, lineHeight: 30, fontWeight: '800' },
   heroSubtitle: { color: t.glassMuted, fontSize: 13, lineHeight: 18, fontWeight: '700', marginTop: 2, marginBottom: 10 },
   heroCard: { paddingHorizontal: 18, paddingVertical: 16, marginBottom: 16 },
+  // 폼 전체를 담는 유리 판(모임 만들기). 마지막 안내 글의 아래 여백이 판 안 여백을 겸한다
+  formPanel: { paddingHorizontal: 16, paddingTop: 18, paddingBottom: 2, marginBottom: 16 },
   homeTripCardPress: { marginBottom: 16 },
   heroCardFlush: { marginBottom: 0 },
   heroEmptyCard: { paddingTop: 18, paddingBottom: 4 },
@@ -7452,6 +7465,12 @@ const createAppStyles = (t: Theme) => StyleSheet.create({
   settlementTripTitle: { flex: 1, marginRight: 8 },
   tripCardTop: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   tripDday: { alignSelf: 'flex-start', color: t.link, fontSize: 11, fontWeight: '700', marginTop: 6 },
+  tripDdayChipText: { color: t.link, fontSize: 10, fontWeight: '700' },
+  // 여행 상세의 상태 안내(활동 내역 없음·동기화 상태)를 담는 유리 판 — 사진 위 맨 글자 금지(261218_27)
+  tripInfoCard: { paddingHorizontal: 14, paddingVertical: 4, marginBottom: 16 },
+  tripInfoRow: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 10 },
+  tripInfoText: { flex: 1 },
+  tripDraftRow: { paddingHorizontal: 10 },
   tripAmount: { color: t.link, fontSize: 12, fontWeight: '700', marginTop: 13 },
   mapCanvas: { height: 290, overflow: 'hidden', borderRadius: 10, backgroundColor: t.skeleton, marginBottom: 10, position: 'relative' },
   mapView: { flex: 1 },
@@ -7468,6 +7487,8 @@ const createAppStyles = (t: Theme) => StyleSheet.create({
   emptyIcon: { width: 40, height: 40, tintColor: t.tabIcon, marginBottom: 10 },
   emptyTitle: { color: t.ink, fontFamily: t.headingFamily, fontSize: 17, fontWeight: t.headingWeight, textAlign: 'center' },
   emptyDescription: { color: t.glassMuted, fontWeight: '700', fontSize: 13, lineHeight: 19, textAlign: 'center', marginTop: 7 },
+  // PrimaryButton 아래 여백(20)을 판 안에서는 상쇄
+  emptyAction: { alignSelf: 'stretch', marginTop: 14, marginBottom: -20 },
   field: { marginBottom: 14 },
   fieldLabel: { color: t.ink, fontSize: 13, fontWeight: '700', marginBottom: 6, marginTop: 2 },
   fieldHint: { color: t.ink, fontSize: 12, lineHeight: 18, marginTop: -3, marginBottom: 10 },

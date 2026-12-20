@@ -2900,12 +2900,14 @@ function AppContent() {
     if (legacyMigration === 'error') return renderLegacyPreview();
     const { groups: originals, job } = legacyMigration;
     if (job && job.userId !== authUser?.id) {
-      return <Text style={styles.screenDescription}>다른 계정으로 시작한 이전입니다. 해당 계정으로 로그인하면 진행 상태를 확인할 수 있습니다.</Text>;
+      return <GlassSurface kind="panel" style={styles.statusPanel}><Text style={[styles.cardDescription, styles.statusPanelText]}>다른 계정으로 시작한 이전입니다. 해당 계정으로 로그인하면 진행 상태를 확인할 수 있습니다.</Text></GlassSurface>;
     }
-    if (!originals.length) return <Text style={styles.screenDescription}>이전할 기존 기록이 없습니다.</Text>;
+    if (!originals.length) return <GlassSurface kind="panel" style={styles.statusPanel}><Text style={[styles.cardDescription, styles.statusPanelText]}>이전할 기존 기록이 없습니다.</Text></GlassSurface>;
     if (job?.complete) return <>
-      <GlassText style={styles.screenTitle}>이전을 완료했습니다</GlassText>
-      <Text style={styles.screenDescription}>서버에서 기록을 확인했습니다. 기존 기록과 사진 원본은 이 휴대폰에 보관됩니다.</Text>
+      <GlassSurface kind="panel" style={styles.pageIntroPanel}>
+        <GlassText style={styles.screenTitle}>이전을 완료했습니다</GlassText>
+        <Text style={[styles.screenDescription, styles.pageIntroDescription]}>서버에서 기록을 확인했습니다. 기존 기록과 사진 원본은 이 휴대폰에 보관됩니다.</Text>
+      </GlassSurface>
       <PrimaryButton title="내 모임 열기" onPress={() => setScreen('groups')} />
     </>;
 
@@ -2915,8 +2917,8 @@ function AppContent() {
     };
     const progress = job ? Object.values(job.photoProgress) : [];
     return <>
-      <GlassText style={styles.screenTitle}>이 휴대폰 기록 이전</GlassText>
-      <Text style={styles.screenDescription}>받을 계정은 {authUser?.email ?? ownerNickname}입니다. 옮긴 모임의 소유자는 이 계정이며, 기존 멤버는 초대를 수락한 뒤 계정이 연결됩니다.</Text>
+      {/* 제목은 머리줄 제목 알약(headerContext), 설명은 유리 판 안(261221_29) */}
+      <GlassSurface kind="panel" style={styles.statusPanel}><Text style={[styles.cardDescription, styles.statusPanelText]}>받을 계정은 {authUser?.email ?? ownerNickname}입니다. 옮긴 모임의 소유자는 이 계정이며, 기존 멤버는 초대를 수락한 뒤 계정이 연결됩니다.</Text></GlassSurface>
       {renderLegacyPreview()}
       {job ? <GlassCard style={styles.accountCard}>
         <Text style={styles.cardTitle}>선택한 이전 범위</Text>
@@ -2964,7 +2966,7 @@ function AppContent() {
           </> : null}
         </GlassCard> : null}
       </>}
-      <Text style={[styles.helperText, styles.onBareInk]}>이전 중이나 완료 후에도 기존 기록과 원본 사진은 이 휴대폰에 보관됩니다.</Text>
+      <GlassSurface kind="panel" style={styles.statusPanel}><Text style={[styles.cardDescription, styles.statusPanelText]}>이전 중이나 완료 후에도 기존 기록과 원본 사진은 이 휴대폰에 보관됩니다.</Text></GlassSurface>
       {migrationError ? <Text style={styles.formError} accessibilityLiveRegion="polite">{migrationError}</Text> : null}
       <PrimaryButton title={migrationBusy ? '이전 및 서버 확인 중…' : job ? '이전 다시 시도' : '이 계정으로 이전 시작'}
         disabled={migrationBusy || (!job && originals.some((item) => !migrationChoices.has(item.id)))}
@@ -3041,17 +3043,17 @@ function AppContent() {
       <GlassButton tone="secondary" style={styles.logoutButton} onPress={() => { void signOut(); }} disabled={authBusy} showDisabled={false}>
         <Text style={styles.logoutButtonText}>{authBusy ? '로그아웃 중…' : '로그아웃'}</Text>
       </GlassButton>
-      <Text style={[styles.accountFootnote, styles.onBareInk]}>여행 기록은 현재 이 기기에 저장돼요.</Text>
+      <GlassSurface kind="panel" style={styles.statusPanel}><Text style={[styles.cardDescription, styles.statusPanelText]}>여행 기록은 현재 이 기기에 저장돼요.</Text></GlassSurface>
     </>
   );
 
   const renderNotificationsPanel = () => (
     <>
-      <GlassText style={styles.screenTitle}>알림</GlassText>
+      {/* 제목은 머리줄 제목 알약(headerContext '알림')(261221_29) */}
       <SectionTitle title="모임 알림" trailing={groupNotifications.length ? `${groupNotifications.length}개` : undefined} onRefresh={() => { void refreshGroupNotifications(); }} />
       {groupNotificationState === 'loading' ? <ActivityIndicator color={theme.primary} style={{ marginVertical: 12 }} /> : null}
       {groupNotificationState === 'error' ? <GlassCard style={styles.accountCard}><Text style={styles.accountRowDescription}>모임 알림을 불러오지 못했어요.</Text><SecondaryButton title="다시 시도" compact onPress={() => { void refreshGroupNotifications(); }} /></GlassCard> : null}
-      {groupNotificationState === 'ready' && groupNotifications.length === 0 ? <Text style={styles.groupInvitationEmpty}>새 모임 알림이 없어요.</Text> : null}
+      {groupNotificationState === 'ready' && groupNotifications.length === 0 ? <GlassSurface kind="panel" style={styles.statusPanel}><Text style={[styles.cardDescription, styles.statusPanelText]}>새 모임 알림이 없어요.</Text></GlassSurface> : null}
       {groupNotificationState === 'ready' && groupNotifications.map((notification) => {
         const isInvitation = notification.type === 'group_invitation';
         const isAccepted = notification.type === 'invitation_accepted';
@@ -3126,7 +3128,7 @@ function AppContent() {
           </View> : notification.kind === 'friend_request' ? <Text style={styles.notificationStatus}>{isFriend ? '이미 친구가 되었어요.' : '요청을 처리했거나 취소했어요.'}</Text> : null}
         </GlassCard>;
       })}
-      {notificationState === 'ready' && notificationMessage ? <Text style={styles.friendFeedback} accessibilityLiveRegion="polite">{notificationMessage}</Text> : null}
+      {notificationState === 'ready' && notificationMessage ? <GlassSurface kind="panel" style={styles.statusPanel}><Text style={[styles.cardDescription, styles.statusPanelText]} accessibilityLiveRegion="polite">{notificationMessage}</Text></GlassSurface> : null}
     </>
   );
 
@@ -3136,8 +3138,8 @@ function AppContent() {
     const incoming = requests.filter((request) => request.direction === 'incoming');
     const outgoing = requests.filter((request) => request.direction === 'outgoing');
     return <>
-      <GlassText style={styles.screenTitle}>친구 관리</GlassText>
-      <Text style={styles.screenDescription}>친구 ID로 연결하고, 받은 요청과 보낸 요청을 확인하세요.</Text>
+      {/* 제목은 머리줄 제목 알약(headerContext '친구 관리'), 설명은 유리 판 안(261221_29) */}
+      <GlassSurface kind="panel" style={styles.statusPanel}><Text style={[styles.cardDescription, styles.statusPanelText]}>친구 ID로 연결하고, 받은 요청과 보낸 요청을 확인하세요.</Text></GlassSurface>
       <Pressable style={styles.friendAddAction} onPress={() => {
         setFriendSearchVisible((visible) => !visible);
       }} accessibilityRole="button">
@@ -3159,7 +3161,7 @@ function AppContent() {
           </View>
         ) : null}
       </GlassCard> : null}
-      {friendMessage ? <Text style={styles.friendFeedback} accessibilityLiveRegion="polite">{friendMessage}</Text> : null}
+      {friendMessage ? <GlassSurface kind="panel" style={styles.statusPanel}><Text style={[styles.cardDescription, styles.statusPanelText]} accessibilityLiveRegion="polite">{friendMessage}</Text></GlassSurface> : null}
       <View style={styles.friendTabs}>
         {([
           ['friends', `내 친구 ${friends.length}`],
@@ -5176,12 +5178,17 @@ function AppContent() {
     return (
       <SafeAreaView style={styles.safeArea}>
         <ScrollView contentContainerStyle={styles.authGateContent}>
-          <GlassText style={styles.pageTitle}>모임 초대</GlassText>
-          {failure ? <Text style={styles.pageDescription} accessibilityLiveRegion="polite">{failure.message}</Text> : null}
-          {!details && !failure ? <ActivityIndicator color={theme.primary} accessibilityLabel="초대 확인 중" /> : null}
+          {/* 제목·안내는 사진 위 맨 글자 대신 유리 판 안(261221_29) */}
+          <GlassSurface kind="panel" style={styles.pageIntroPanel}>
+            <GlassText style={styles.pageTitle}>모임 초대</GlassText>
+            {failure ? <Text style={[styles.pageDescription, styles.pageIntroDescription]} accessibilityLiveRegion="polite">{failure.message}</Text> : null}
+            {!details && !failure ? <ActivityIndicator color={theme.primary} accessibilityLabel="초대 확인 중" style={styles.pageIntroDescription} /> : null}
+            {details ? <>
+              <Text style={styles.cardTitle}>{details.groupName}</Text>
+              <Text style={[styles.pageDescription, styles.pageIntroDescription]}>{details.memberName} 이름으로 초대받았어요. 수락하면 이 계정으로 모임에 참여해요.</Text>
+            </> : null}
+          </GlassSurface>
           {details ? <>
-            <Text style={styles.cardTitle}>{details.groupName}</Text>
-            <Text style={[styles.pageDescription, styles.onBareInk]}>{details.memberName} 이름으로 초대받았어요. 수락하면 이 계정으로 모임에 참여해요.</Text>
             <PrimaryButton title={invitationLinkAccepting ? '수락 중…' : '초대 수락'} onPress={() => { void confirmInvitationLink(); }} disabled={invitationLinkAccepting} />
           </> : null}
           {failure?.retry ? <PrimaryButton title="다시 시도" onPress={() => setInvitationPreviewAttempt((attempt) => attempt + 1)} /> : null}
@@ -5324,7 +5331,7 @@ function AppContent() {
                 description={groups.length === 0 ? '친구들과 모임을 만들고 다녀온 곳을 기록해 보세요.' : '모임에서 여행을 만들면 이곳에서 최근 기록을 볼 수 있어요.'}
               />
             )}
-            <Text style={styles.journalLocalNote}>여행 기록은 이 기기에 저장돼요. 다른 기기와 공유는 아직 지원하지 않아요.</Text>
+            <GlassSurface kind="panel" style={styles.statusPanel}><Text style={[styles.cardDescription, styles.statusPanelText]}>여행 기록은 이 기기에 저장돼요. 다른 기기와 공유는 아직 지원하지 않아요.</Text></GlassSurface>
           </>
         )}
 
@@ -5341,7 +5348,7 @@ function AppContent() {
             {groupInvitationState === 'error' ? <GlassSurface kind="panel" style={styles.statusPanel}>
               <Text style={styles.cardDescription}>초대함을 불러오지 못했어요.</Text>
             </GlassSurface> : null}
-            {groupInvitationState === 'ready' && groupInvitations.length === 0 ? <Text style={styles.groupInvitationEmpty}>새로운 초대가 여기에 표시돼요.</Text> : null}
+            {groupInvitationState === 'ready' && groupInvitations.length === 0 ? <GlassSurface kind="panel" style={styles.statusPanel}><Text style={[styles.cardDescription, styles.statusPanelText]}>새로운 초대가 여기에 표시돼요.</Text></GlassSurface> : null}
             {groupInvitationState === 'ready' && groupInvitations.length > 0 ? <GlassCard style={styles.listCard}>{groupInvitations.map((invitation) => (
               <View key={invitation.invitationId} style={[styles.groupInvitationCard, styles.rowTile]} accessibilityLabel={invitation.groupName + " 모임 초대, " + invitation.memberName + " 이름으로 초대됨, 대기 중"}>
                 <RowGlass />
@@ -5363,8 +5370,8 @@ function AppContent() {
                 </Pressable>
               </View>
             ))}</GlassCard> : null}
-            <GlassText style={styles.pageTitle}>내 모임</GlassText>
-            <Text style={[styles.pageDescription, styles.onBareInk]}>친구 모임을 나누어 여행과 지출을 관리해요.</Text>
+            {/* 제목은 머리줄 제목 알약(headerContext '내 모임'), 설명은 유리 판 안(261221_29) */}
+            <GlassSurface kind="panel" style={styles.statusPanel}><Text style={[styles.cardDescription, styles.statusPanelText]}>친구 모임을 나누어 여행과 지출을 관리해요.</Text></GlassSurface>
             <PrimaryButton title="새 모임 만들기" onPress={startCreateGroup} />
             <SectionTitle title="모임 목록" trailing={`${groups.length}개`} />
             {authUser && remoteGroupSnapshotState === 'loading' ? <GlassSurface kind="panel" style={styles.statusPanel} accessibilityRole="progressbar"><ActivityIndicator color={theme.primary} /><Text style={[styles.cardDescription, styles.statusPanelText]}>모임 멤버 정보를 확인하고 있어요.</Text></GlassSurface> : null}
@@ -5387,9 +5394,8 @@ function AppContent() {
 
         {screen === 'trips' && (
           <>
-            <Text style={styles.eyebrow}>ALL TRIPS</Text>
-            <GlassText style={styles.pageTitle}>여행 기록</GlassText>
-            <Text style={styles.pageDescription}>모든 모임의 여행을 날짜순으로 모아봤어요.</Text>
+            {/* 제목은 머리줄 제목 알약(headerContext), 설명은 유리 판 안(261221_29) */}
+            <GlassSurface kind="panel" style={styles.statusPanel}><Text style={[styles.cardDescription, styles.statusPanelText]}>모든 모임의 여행을 날짜순으로 모아봤어요.</Text></GlassSurface>
             <View style={styles.dashboardStatsRow}>
               <DashboardStat label="여행" value={`${tripRecords.length}`} unit="개" />
               <DashboardStat label="누적 지출" value={money(allExpenseTotal)} compact />
@@ -5419,9 +5425,8 @@ function AppContent() {
 
         {screen === 'map' && (
           <>
-            <Text style={styles.eyebrow}>TRAVEL MEMORIES</Text>
-            <GlassText style={styles.pageTitle}>추억 지도</GlassText>
-            <Text style={styles.pageDescription}>사진에 기록된 위치를 여행별로 모아봐요.</Text>
+            {/* 제목은 머리줄 제목 알약(headerContext), 설명은 유리 판 안(261221_29) */}
+            <GlassSurface kind="panel" style={styles.statusPanel}><Text style={[styles.cardDescription, styles.statusPanelText]}>사진에 기록된 위치를 여행별로 모아봐요.</Text></GlassSurface>
             <View style={styles.mapCanvas}>
               <MapView
                 style={styles.mapView}
@@ -5492,9 +5497,8 @@ function AppContent() {
 
         {screen === 'settlements' && (
           <>
-            <Text style={styles.eyebrow}>SETTLEMENTS</Text>
-            <GlassText style={styles.pageTitle}>여행 정산</GlassText>
-            <Text style={styles.pageDescription}>진행 중인 정산과 완료된 정산을 확인해요.</Text>
+            {/* 제목은 머리줄 제목 알약(headerContext), 설명은 유리 판 안(261221_29) */}
+            <GlassSurface kind="panel" style={styles.statusPanel}><Text style={[styles.cardDescription, styles.statusPanelText]}>진행 중인 정산과 완료된 정산을 확인해요.</Text></GlassSurface>
             <SectionTitle title="정산 기록" trailing={`${settlementRecords.length}개`} />
             {settlementRecords.length === 0 ? (
               <EmptyCard title="정산할 여행이 아직 없어요" description="여행에서 지출을 기록하면 멤버별 정산을 확인할 수 있어요." />
@@ -5650,13 +5654,13 @@ function AppContent() {
 
         {screen === 'group' && group && (
           <>
-            <Text style={styles.eyebrow}>FRIENDS CIRCLE</Text>
-            <View style={styles.groupTitleRow}>
+            {/* 모임 이름·수정 버튼은 유리 판 안(261221_29) */}
+            <GlassSurface kind="panel" style={styles.statusPanel}>
               <Text style={[styles.pageTitle, styles.groupTitleText]}>{group.name}</Text>
               {canEditGroup ? <Pressable onPress={startEditGroup} style={styles.editTripButton} accessibilityRole="button" accessibilityLabel="모임 수정">
                 <Text style={styles.editTripButtonText}>수정</Text>
               </Pressable> : null}
-            </View>
+            </GlassSurface>
             {authUser && remoteGroupSnapshotState === 'loading' ? <GlassSurface kind="panel" style={styles.statusPanel} accessibilityRole="progressbar"><ActivityIndicator color={theme.primary} /><Text style={[styles.cardDescription, styles.statusPanelText]}>멤버 상태를 확인하고 있어요.</Text></GlassSurface> : null}
             {authUser && remoteGroupSnapshotState === 'error' ? <GlassSurface kind="panel" style={styles.statusPanel}><Text style={[styles.cardDescription, styles.statusPanelText]}>멤버 상태를 확인하지 못했어요. 수락 대기 여부와 인원수를 표시할 수 없습니다.</Text><SecondaryButton title="다시 시도" compact onPress={() => { if (authUser?.id) void refreshRemoteGroupData(authUser.id); }} /></GlassSurface> : null}
             {(!authUser || remoteGroupSnapshotState === 'ready') ? <View accessibilityLabel="모임 구성원 상태">
@@ -5685,7 +5689,7 @@ function AppContent() {
               </> : <SecondaryButton title="일회용 초대 링크" onPress={() => setInvitationIssueDraft({ groupId: group.id, name: '' })} compact />
             ) : null}
             {isGroupOwner ? <SecondaryButton danger title={groupActionBusy ? '삭제 중…' : '모임 삭제'} onPress={() => Alert.alert('모임을 삭제할까요?', '모임과 여행 기록이 영구 삭제돼요.', [{ text: '취소', style: 'cancel' }, { text: '삭제', style: 'destructive', onPress: () => { void deleteGroup(); } }])} disabled={groupActionBusy} /> : isAccountMember ? <SecondaryButton danger title={groupActionBusy ? '처리 중…' : '모임 탈퇴'} onPress={() => Alert.alert('모임에서 나갈까요?', '모임에서 나가면 목록에서 사라져요.', [{ text: '취소', style: 'cancel' }, { text: '탈퇴', style: 'destructive', onPress: () => { void leaveGroup(); } }])} disabled={groupActionBusy} /> : null}
-            {(!authUser || remoteGroupSnapshotState === 'ready') ? <Text style={[styles.pageDescription, styles.onBareInk]}>{group.members.filter((member) => isMemberActiveForDisplay(member.id, remoteMemberStatuses[group.id]?.[member.id], Boolean(authUser))).map((member) => member.name).join(' · ')}</Text> : null}
+            {(!authUser || remoteGroupSnapshotState === 'ready') ? <GlassSurface kind="panel" style={styles.statusPanel}><Text style={[styles.cardDescription, styles.statusPanelText]}>{group.members.filter((member) => isMemberActiveForDisplay(member.id, remoteMemberStatuses[group.id]?.[member.id], Boolean(authUser))).map((member) => member.name).join(' · ')}</Text></GlassSurface> : null}
             <PrimaryButton title={group.trips.length === 0 ? "첫 여행 만들기" : "새 여행 만들기"} onPress={startCreateTrip} disabled={tripSaving || (Boolean(authUser) && remoteGroupSnapshotState !== 'ready')} />
             <SectionTitle title="여행" trailing={`${group.trips.length}개`} />
             {group.trips.length === 0 ? (
@@ -5716,9 +5720,8 @@ function AppContent() {
 
         {screen === 'edit-group' && group && (
           <>
-            <Text style={styles.eyebrow}>EDIT CIRCLE</Text>
-            <GlassText style={styles.pageTitle}>모임 수정</GlassText>
-            <Text style={styles.pageDescription}>모임 이름과 멤버 명단을 수정해요. 여행과 정산 기록은 그대로 유지돼요.</Text>
+            {/* 제목은 머리줄 제목 알약(headerContext '모임 수정'), 설명은 유리 판 안(261221_29) */}
+            <GlassSurface kind="panel" style={styles.statusPanel}><Text style={[styles.cardDescription, styles.statusPanelText]}>모임 이름과 멤버 명단을 수정해요. 여행과 정산 기록은 그대로 유지돼요.</Text></GlassSurface>
             <Field
               label="모임 이름"
               value={editGroupName}
@@ -5855,9 +5858,12 @@ function AppContent() {
 
         {(screen === 'create-trip' || screen === 'edit-trip') && group && (
           <>
-            <Text style={styles.eyebrow}>{screen === 'edit-trip' ? 'EDIT TRIP' : 'NEW TRIP'}</Text>
-            <GlassText style={styles.pageTitle}>{screen === 'edit-trip' ? '여행 정보를 수정해요' : '여행을 준비해요'}</GlassText>
-            <Text style={styles.pageDescription}>국내 여행의 기본 정보를 입력해 주세요.</Text>
+            {/* 화면 제목·안내는 사진 위 맨 글자 대신 유리 판 안(261221_29) */}
+            <GlassSurface kind="panel" style={styles.pageIntroPanel}>
+              <Text style={styles.eyebrow}>{screen === 'edit-trip' ? 'EDIT TRIP' : 'NEW TRIP'}</Text>
+              <GlassText style={styles.pageTitle}>{screen === 'edit-trip' ? '여행 정보를 수정해요' : '여행을 준비해요'}</GlassText>
+              <Text style={[styles.pageDescription, styles.pageIntroDescription]}>국내 여행의 기본 정보를 입력해 주세요.</Text>
+            </GlassSurface>
             <Field
               label="여행 이름"
               value={tripName}
@@ -6085,9 +6091,12 @@ function AppContent() {
             {screen === 'add-expense' && eveningCheck?.stage === 'shown' && eveningCheck.tripId === trip.id ? (
               <EveningExpenseCheckBand dayNumber={expenseReminderDay(trip.dateRange, new Date())?.dayNumber ?? null} onDone={() => { setEveningCheck(null); setScreen('trip'); }} />
             ) : null}
-            <Text style={styles.eyebrow}>{screen === 'edit-expense' ? 'EDIT EXPENSE' : 'NEW EXPENSE'}</Text>
-            <GlassText style={styles.pageTitle}>{screen === 'edit-expense' ? '지출을 수정해요' : '지출을 기록해요'}</GlassText>
-            <Text style={styles.pageDescription}>이번 지출을 실제로 나눌 사람을 선택해 주세요.</Text>
+            {/* 화면 제목·안내는 사진 위 맨 글자 대신 유리 판 안(261221_29) */}
+            <GlassSurface kind="panel" style={styles.pageIntroPanel}>
+              <Text style={styles.eyebrow}>{screen === 'edit-expense' ? 'EDIT EXPENSE' : 'NEW EXPENSE'}</Text>
+              <GlassText style={styles.pageTitle}>{screen === 'edit-expense' ? '지출을 수정해요' : '지출을 기록해요'}</GlassText>
+              <Text style={[styles.pageDescription, styles.pageIntroDescription]}>이번 지출을 실제로 나눌 사람을 선택해 주세요.</Text>
+            </GlassSurface>
             {screen === 'add-expense' ? (
               <View style={styles.paymentPasteEntry}>
                 <GlassButton tone="secondary" onPress={() => setPaymentPasteOpen(true)} style={styles.paymentPasteButton}>
@@ -6215,8 +6224,9 @@ function AppContent() {
 
         {screen === 'settlement' && group && trip && (
           <>
-            <GlassText style={styles.pageTitle}>정산 결과</GlassText>
+            {/* '정산 결과' 제목은 맨 글자 대신 기존 합계 판 안 첫 줄로(261221_29, 흐림 판 추가 없음) */}
             <GlassCard style={styles.settlementTotal}>
+              <GlassText style={styles.cardTitle} accessibilityRole="header">정산 결과</GlassText>
               <Text style={styles.settlementTotalMeta}>{trip.name} · 현재 지출 {trip.expenses.length}건 기준</Text>
               <Text style={styles.summaryLabel}>여행 총 지출</Text>
               <GlassText style={styles.settlementTotalAmount}>{money(tripTotal)}</GlassText>
@@ -7277,7 +7287,6 @@ const createAppStyles = (t: Theme) => StyleSheet.create({
   friendTabText: { color: t.ink, fontSize: 12, fontWeight: '600' },
   friendTabTextSelected: { color: t.ink, fontWeight: '800' },
   friendEmptyTitle: { color: t.ink, fontSize: 16, fontWeight: '700', marginBottom: 6 },
-  friendFeedback: { color: t.ink, fontSize: 12, lineHeight: 18, marginBottom: 10 },
   friendName: { color: t.ink, fontSize: 15, fontWeight: '700' },
   requestStatus: { color: t.glassMuted, fontWeight: '700', fontSize: 11 },
   rejectAction: { minHeight: 48, justifyContent: 'center', paddingHorizontal: 8 },
@@ -7380,7 +7389,6 @@ const createAppStyles = (t: Theme) => StyleSheet.create({
   journalTripAmountBlock: { alignItems: 'flex-end' },
   journalTripAmount: { color: t.ink, fontFamily: t.headingFamily, fontSize: 12, fontWeight: '800' },
   journalTripPeople: { color: t.glassMuted, fontWeight: '700', fontSize: 10, marginTop: 2 },
-  journalLocalNote: { color: t.ink, fontSize: 10, textAlign: 'center', marginTop: 18 },
   bottomNavigation: { position: 'absolute', left: BOTTOM_NAV_SIDE, bottom: BOTTOM_NAV_GAP, height: BOTTOM_NAV_HEIGHT, flexDirection: 'row', alignItems: 'center', paddingHorizontal: 6, paddingVertical: 5 },
   tabItem: { flex: 1, minWidth: 0, alignSelf: 'stretch', alignItems: 'center', justifyContent: 'center' },
   // 선택 = 안쪽 tabSelected 알약 + tabIconOn 글자 800 (v3 구성안 §4)
@@ -7399,6 +7407,9 @@ const createAppStyles = (t: Theme) => StyleSheet.create({
   eyebrow: { color: t.ink, fontSize: 10, fontWeight: '700', letterSpacing: 1.8, marginBottom: 10 },
   pageTitle: { color: t.ink, fontFamily: t.headingFamily, fontSize: 29, lineHeight: 38, fontWeight: '800', letterSpacing: -0.3 },
   pageDescription: { color: t.glassMuted, fontWeight: '700', fontSize: 14, lineHeight: 21, marginTop: 9, marginBottom: 22 },
+  // 사진 위 화면 제목·안내를 받치는 유리 판(261221_29)
+  pageIntroPanel: { paddingHorizontal: 18, paddingTop: 16, paddingBottom: 2, marginBottom: 16 },
+  pageIntroDescription: { marginBottom: 14 },
   // 버튼 바탕·모서리(알약)·눌림은 GlassButton(src/components/GlassButton.tsx). 여기는 크기·여백만
   primaryButton: { minHeight: 52, marginTop: 4, marginBottom: 20, paddingHorizontal: 18 },
   primaryButtonText: { color: t.onPrimary, fontSize: 17, fontWeight: '700' },
@@ -7423,7 +7434,6 @@ const createAppStyles = (t: Theme) => StyleSheet.create({
   statusPanel: { minHeight: 56, flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 16, paddingVertical: 12, marginBottom: 12 },
   statusPanelText: { flex: 1 },
   groupInvitationCard: { minHeight: 66, flexDirection: 'row', alignItems: 'center', gap: 12, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: t.line, paddingVertical: 12 },
-  groupInvitationEmpty: { color: t.ink, fontSize: 12, paddingVertical: 11 },
   groupActivityStatus: { minHeight: 54, flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 10 },
   groupActivityEmpty: { color: t.ink, fontSize: 13, paddingVertical: 13 },
   groupActivityRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 11, paddingVertical: 12, borderRadius: 16, paddingHorizontal: 12, marginVertical: 4 },
@@ -7554,7 +7564,6 @@ const createAppStyles = (t: Theme) => StyleSheet.create({
   groupOwnerBadgeText: { color: t.onPrimary, fontSize: 11, fontWeight: '800' },
   groupOwnerMemberName: { flex: 1, color: t.ink, fontSize: 14, fontWeight: '700' },
   groupOwnerMemberHint: { color: t.primaryPaleText, fontSize: 11, fontWeight: '700' },
-  groupTitleRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   groupTitleText: { flex: 1 },
   memberEntryInput: { flex: 1 },
   editMemberInput: { flex: 1, marginVertical: 4, minWidth: 0 },

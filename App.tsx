@@ -5050,7 +5050,7 @@ function AppContent() {
     : screen === 'notifications'
       ? '알림'
     : screen === 'create-group'
-      ? '새 모임'
+      ? '친구 모임 만들기'
       : screen === 'edit-group'
         ? '모임 수정'
       : screen === 'group' || screen === 'create-trip'
@@ -5337,9 +5337,10 @@ function AppContent() {
               <SecondaryButton title="취소" compact onPress={() => setInvitationPasteDraft(null)} />
             </>}
             {groupInvitationState === 'loading' ? <ActivityIndicator color={theme.primary} style={{ marginVertical: 14 }} /> : null}
-            {groupInvitationState === 'error' ? <View style={styles.groupInvitationCard}>
-              <Text style={[styles.cardDescription, styles.onBareInk]}>초대함을 불러오지 못했어요.</Text>
-            </View> : null}
+            {/* 로딩·오류 줄은 사진 위 맨 글자 대신 유리 판 안에(261218_28) */}
+            {groupInvitationState === 'error' ? <GlassSurface kind="panel" style={styles.statusPanel}>
+              <Text style={styles.cardDescription}>초대함을 불러오지 못했어요.</Text>
+            </GlassSurface> : null}
             {groupInvitationState === 'ready' && groupInvitations.length === 0 ? <Text style={styles.groupInvitationEmpty}>새로운 초대가 여기에 표시돼요.</Text> : null}
             {groupInvitationState === 'ready' && groupInvitations.length > 0 ? <GlassCard style={styles.listCard}>{groupInvitations.map((invitation) => (
               <View key={invitation.invitationId} style={[styles.groupInvitationCard, styles.rowTile]} accessibilityLabel={invitation.groupName + " 모임 초대, " + invitation.memberName + " 이름으로 초대됨, 대기 중"}>
@@ -5366,8 +5367,8 @@ function AppContent() {
             <Text style={[styles.pageDescription, styles.onBareInk]}>친구 모임을 나누어 여행과 지출을 관리해요.</Text>
             <PrimaryButton title="새 모임 만들기" onPress={startCreateGroup} />
             <SectionTitle title="모임 목록" trailing={`${groups.length}개`} />
-            {authUser && remoteGroupSnapshotState === 'loading' ? <View style={styles.groupInvitationCard} accessibilityRole="progressbar"><ActivityIndicator color={theme.primary} /><Text style={[styles.cardDescription, styles.onBareInk]}>모임 멤버 정보를 확인하고 있어요.</Text></View> : null}
-            {authUser && remoteGroupSnapshotState === 'error' ? <View style={styles.groupInvitationCard}><Text style={[styles.cardDescription, styles.onBareInk]}>모임 멤버 정보를 불러오지 못했어요. 인원수를 확인할 수 없습니다.</Text><SecondaryButton title="다시 시도" compact onPress={() => { if (authUser?.id) void refreshRemoteGroupData(authUser.id); }} /></View> : null}
+            {authUser && remoteGroupSnapshotState === 'loading' ? <GlassSurface kind="panel" style={styles.statusPanel} accessibilityRole="progressbar"><ActivityIndicator color={theme.primary} /><Text style={[styles.cardDescription, styles.statusPanelText]}>모임 멤버 정보를 확인하고 있어요.</Text></GlassSurface> : null}
+            {authUser && remoteGroupSnapshotState === 'error' ? <GlassSurface kind="panel" style={styles.statusPanel}><Text style={[styles.cardDescription, styles.statusPanelText]}>모임 멤버 정보를 불러오지 못했어요. 인원수를 확인할 수 없습니다.</Text><SecondaryButton title="다시 시도" compact onPress={() => { if (authUser?.id) void refreshRemoteGroupData(authUser.id); }} /></GlassSurface> : null}
             {groups.length === 0 ? (
               <EmptyCard icon="groups" title="아직 만든 모임이 없어요" description="친구 이름을 추가해 첫 모임을 만들어 보세요." />
             ) : <GlassCard style={styles.listCard}>{groups.map((item) => (
@@ -5527,10 +5528,9 @@ function AppContent() {
 
         {screen === 'create-group' && (
           <>
-            {/* 사진 배경 위 맨 글자가 안 읽혀(261218_27) 안내·입력·추가된 친구를 한 유리 판 안에 둔다 */}
+            {/* 사진 배경 위 맨 글자가 안 읽혀(261218_27) 안내·입력·추가된 친구를 한 유리 판 안에 둔다.
+                제목은 다른 화면처럼 머리줄의 떠 있는 제목 알약(headerContext)으로(261218_28) */}
             <GlassSurface kind="panel" style={styles.formPanel}>
-            <Text style={styles.eyebrow}>NEW CIRCLE</Text>
-            <GlassText style={styles.pageTitle}>친구 모임 만들기</GlassText>
             <Text style={styles.pageDescription}>내 닉네임은 자동으로 멤버에 들어가요. 이름을 직접 쓰거나 연결된 친구를 여러 명 선택해 주세요.</Text>
             <Field
               label="모임 이름"
@@ -5657,8 +5657,8 @@ function AppContent() {
                 <Text style={styles.editTripButtonText}>수정</Text>
               </Pressable> : null}
             </View>
-            {authUser && remoteGroupSnapshotState === 'loading' ? <View style={styles.groupInvitationCard} accessibilityRole="progressbar"><ActivityIndicator color={theme.primary} /><Text style={[styles.cardDescription, styles.onBareInk]}>멤버 상태를 확인하고 있어요.</Text></View> : null}
-            {authUser && remoteGroupSnapshotState === 'error' ? <View style={styles.groupInvitationCard}><Text style={[styles.cardDescription, styles.onBareInk]}>멤버 상태를 확인하지 못했어요. 수락 대기 여부와 인원수를 표시할 수 없습니다.</Text><SecondaryButton title="다시 시도" compact onPress={() => { if (authUser?.id) void refreshRemoteGroupData(authUser.id); }} /></View> : null}
+            {authUser && remoteGroupSnapshotState === 'loading' ? <GlassSurface kind="panel" style={styles.statusPanel} accessibilityRole="progressbar"><ActivityIndicator color={theme.primary} /><Text style={[styles.cardDescription, styles.statusPanelText]}>멤버 상태를 확인하고 있어요.</Text></GlassSurface> : null}
+            {authUser && remoteGroupSnapshotState === 'error' ? <GlassSurface kind="panel" style={styles.statusPanel}><Text style={[styles.cardDescription, styles.statusPanelText]}>멤버 상태를 확인하지 못했어요. 수락 대기 여부와 인원수를 표시할 수 없습니다.</Text><SecondaryButton title="다시 시도" compact onPress={() => { if (authUser?.id) void refreshRemoteGroupData(authUser.id); }} /></GlassSurface> : null}
             {(!authUser || remoteGroupSnapshotState === 'ready') ? <View accessibilityLabel="모임 구성원 상태">
               {group.members.some((member) => remoteMemberStatuses[group.id]?.[member.id] === 'pending') ? <>
                 <SectionTitle title="초대 수락 대기" trailing={`${group.members.filter((member) => remoteMemberStatuses[group.id]?.[member.id] === 'pending').length}명`} />
@@ -5924,7 +5924,6 @@ function AppContent() {
                 <View style={[styles.tripPhaseBadge, styles.tripPhasePlanned]}><Text variant={chipHalo} style={styles.tripDdayChipText} accessibilityRole="text">{formatTripDday(getTripDday(trip.dateRange, tripDateNow)!)}</Text></View>
               ) : null}
               <SettlementStatusBadge completed={Boolean(trip.settledAt)} />
-              {trip.settledAt ? <Text style={styles.settledDate}>완료 {new Date(trip.settledAt).toLocaleDateString('ko-KR')}</Text> : null}
             </View>
             {getTripPhase(trip) === 'planned' ? (
               authUser && isAccountMember && tripStartPrompt ? <PrimaryButton title={tripStartBusy ? '여행 시작 중' : '여행 시작 확인'} onPress={() => confirmStartTrip(tripStartPrompt.groupDbId, group.id, trip.id)} disabled={tripStartBusy || remoteGroupSnapshotState !== 'ready'} /> : null
@@ -5936,8 +5935,23 @@ function AppContent() {
               <PrimaryButton title="여행 종료" onPress={changeTripPhase} />
             )}
             {/* 지출 추가는 오른쪽 아래 떠 있는 + 버튼(정산 완료면 숨김) */}
-            {trip.settledAt ? <Text style={styles.expenseLockedNote}>정산 완료 · 지출 추가가 잠겨 있어요</Text> : null}
-            <SecondaryButton title="정산 결과 보기" onPress={() => { setSettlementReturnScreen('trip'); setScreen('settlement'); }} disabled={trip.expenses.length === 0} />
+            {/* 정산 완료 문구·완료 날짜는 사진 위 맨 글자 대신 유리 판 안에(261218_28) */}
+            {trip.settledAt ? (
+              <GlassSurface kind="panel" style={styles.settledNotePanel}>
+                <Text style={styles.expenseLockedNote}>정산 완료 · 지출 추가가 잠겨 있어요</Text>
+                <Text style={styles.settledDate}>완료 {new Date(trip.settledAt).toLocaleDateString('ko-KR')}</Text>
+              </GlassSurface>
+            ) : null}
+            {/* 지출 0개면 진짜 비활성: 눌러도 아무 일 없음(disabled + 핸들러 가드), 비활성 바탕·글자(261218_28) */}
+            <SecondaryButton
+              title="정산 결과 보기"
+              onPress={() => {
+                if (trip.expenses.length === 0) return;
+                setSettlementReturnScreen('trip');
+                setScreen('settlement');
+              }}
+              disabled={trip.expenses.length === 0}
+            />
             <TripPhotos
               key={`${authUser?.id}:${group.id}:${trip.id}`}
               accountId={authUser!.id}
@@ -7405,6 +7419,9 @@ const createAppStyles = (t: Theme) => StyleSheet.create({
   // 제목 바로 옆(오른쪽 끝 아님): 오른쪽 위 끝은 개발 빌드의 Expo 도구 버튼(톱니)이 떠 있는 자리라 겹쳐 보였다(261217)
   groupInvitationRefreshButton: { width: 44, height: 44, marginLeft: 4, alignItems: 'center', justifyContent: 'center', borderRadius: 22 },
   groupInvitationRefreshIcon: { color: t.ink, fontSize: 21, lineHeight: 26 },
+  /** 로딩·오류 줄 유리 판(261218_28) */
+  statusPanel: { minHeight: 56, flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 16, paddingVertical: 12, marginBottom: 12 },
+  statusPanelText: { flex: 1 },
   groupInvitationCard: { minHeight: 66, flexDirection: 'row', alignItems: 'center', gap: 12, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: t.line, paddingVertical: 12 },
   groupInvitationEmpty: { color: t.ink, fontSize: 12, paddingVertical: 11 },
   groupActivityStatus: { minHeight: 54, flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 10 },
@@ -7557,6 +7574,7 @@ const createAppStyles = (t: Theme) => StyleSheet.create({
   selectedChip: { backgroundColor: t.glassChipProgress, borderColor: t.glassTabOn },
   chipText: { color: t.ink, fontSize: 13, fontWeight: '700' },
   selectedChipText: { color: t.glassChipProgressText, fontWeight: '800' },
+  settledNotePanel: { alignItems: 'center', paddingHorizontal: 16, paddingVertical: 12, marginBottom: 12 },
   expenseLockedNote: { color: t.ink, fontSize: 13, textAlign: 'center', marginBottom: 8 },
   dangerZone: { marginTop: 24 },
   addExpenseFab: { position: 'absolute', right: BOTTOM_NAV_SIDE },

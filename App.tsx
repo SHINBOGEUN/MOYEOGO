@@ -3140,15 +3140,21 @@ function AppContent() {
     return <>
       {/* 제목은 머리줄 제목 알약(headerContext '친구 관리'), 설명은 유리 판 안(261221_29) */}
       <GlassSurface kind="panel" style={styles.statusPanel}><Text style={[styles.cardDescription, styles.statusPanelText]}>친구 ID로 연결하고, 받은 요청과 보낸 요청을 확인하세요.</Text></GlassSurface>
-      <Pressable style={styles.friendAddAction} onPress={() => {
-        setFriendSearchVisible((visible) => !visible);
-      }} accessibilityRole="button">
-        <Text style={styles.friendAddActionText}>{friendSearchVisible ? '친구 찾기 닫기' : '+ 친구 추가'}</Text>
-      </Pressable>
-      <Pressable style={styles.friendMyIdRow} onPress={shareMyFriendId} accessibilityRole="button" accessibilityLabel={`내 ID ${socialProfile?.friend_code ?? ''} 공유`}>
-        <Text style={styles.friendMyIdText}>내 ID  {socialProfile?.friend_code ?? '불러오는 중…'}</Text>
-        <Text style={styles.friendMyIdShare}>공유 ›</Text>
-      </Pressable>
+      {/* 친구 추가·내 ID는 사진 위 맨 글자 대신 유리 판 안(261221_31) */}
+      <GlassSurface kind="panel" style={styles.friendConnectPanel}>
+        <Pressable style={styles.friendAddAction} onPress={() => {
+          setFriendSearchVisible((visible) => !visible);
+        }} accessibilityRole="button">
+          <Text style={styles.friendAddActionText}>{friendSearchVisible ? '친구 찾기 닫기' : '+ 친구 추가'}</Text>
+        </Pressable>
+        <Pressable style={styles.friendMyIdRow} onPress={shareMyFriendId} accessibilityRole="button" accessibilityLabel={`내 ID ${socialProfile?.friend_code ?? ''} 공유`}>
+          <View style={styles.friendMyIdMain}>
+            <Text style={styles.friendMyIdText}>내 ID</Text>
+            <View style={styles.friendCodeValue}><Text style={styles.friendCodeText}>{socialProfile?.friend_code ?? '불러오는 중…'}</Text></View>
+          </View>
+          <Text style={styles.friendMyIdShare}>공유 ›</Text>
+        </Pressable>
+      </GlassSurface>
       {friendSearchVisible ? <GlassCard style={styles.accountCard}>
         <Field label="친구 ID로 찾기" value={friendCodeDraft} onChangeText={(value) => { setFriendCodeDraft(value); setFriendSearchResult(null); setFriendMessage(''); }} placeholder="예: MG-A1B2C3D4" autoCapitalize="characters" inputRef={friendCodeInput} returnKeyType="search" onSubmitEditing={() => { void findFriend(); }} />
         <PrimaryButton title={friendBusy ? '확인 중…' : '친구 찾기'} onPress={() => { void findFriend(); }} compact />
@@ -3162,13 +3168,13 @@ function AppContent() {
         ) : null}
       </GlassCard> : null}
       {friendMessage ? <GlassSurface kind="panel" style={styles.statusPanel}><Text style={[styles.cardDescription, styles.statusPanelText]} accessibilityLiveRegion="polite">{friendMessage}</Text></GlassSurface> : null}
-      <View style={styles.friendTabs}>
+      <GlassSurface kind="panel" style={styles.friendTabs}>
         {([
           ['friends', `내 친구 ${friends.length}`],
           ['received', `받은 요청 ${incoming.length}`],
           ['sent', `보낸 요청 ${outgoing.length}`],
         ] as const).map(([section, label]) => <Pressable key={section} onPress={() => setFriendSection(section)} style={[styles.friendTab, friendSection === section && styles.friendTabSelected]} accessibilityRole="tab" accessibilityState={{ selected: friendSection === section }}><Text style={[styles.friendTabText, friendSection === section && styles.friendTabTextSelected]}>{label}</Text></Pressable>)}
-      </View>
+      </GlassSurface>
       {friendSection === 'friends' ? <GlassCard style={styles.accountCard}>
         {friends.length === 0 ? <>
           <Text style={styles.friendEmptyTitle}>아직 연결된 친구가 없어요</Text>
@@ -7294,12 +7300,14 @@ const createAppStyles = (t: Theme) => StyleSheet.create({
   nicknameCheckPending: { color: t.glassMuted, fontWeight: '700', fontSize: 12, lineHeight: 18, marginTop: 2, marginBottom: 12 },
   nicknameCheckError: { color: t.dangerText, fontSize: 12, lineHeight: 18, marginTop: 7, marginBottom: 12 },
   friendResultCard: { minHeight: 58, flexDirection: 'row', alignItems: 'center', gap: 10, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: t.line, paddingVertical: 8 },
-  friendAddAction: { minHeight: 48, alignItems: 'center', justifyContent: 'center', borderRadius: 10, backgroundColor: t.primaryPale, marginBottom: 15 },
+  friendConnectPanel: { paddingHorizontal: 14, paddingTop: 14, paddingBottom: 4, marginBottom: 12 },
+  friendAddAction: { minHeight: 48, alignItems: 'center', justifyContent: 'center', borderRadius: 10, backgroundColor: t.primaryPale, marginBottom: 6 },
   friendAddActionText: { color: t.primaryPaleText, fontSize: 14, fontWeight: '700' },
-  friendMyIdRow: { minHeight: 48, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 10, marginBottom: 12, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: t.line },
-  friendMyIdText: { color: t.ink, fontSize: 12, fontWeight: '600' },
-  friendMyIdShare: { color: t.ink, fontSize: 12, fontWeight: '700' },
-  friendTabs: { flexDirection: 'row', gap: 5, marginBottom: 13 },
+  friendMyIdRow: { minHeight: 52, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 4 },
+  friendMyIdMain: { flexDirection: 'row', alignItems: 'center', gap: 10, flexShrink: 1 },
+  friendMyIdText: { color: t.ink, fontSize: 13, fontWeight: '700' },
+  friendMyIdShare: { color: t.ink, fontSize: 13, fontWeight: '700' },
+  friendTabs: { flexDirection: 'row', gap: 5, paddingHorizontal: 10, paddingVertical: 8, marginBottom: 13 },
   friendTab: { flex: 1, minHeight: 48, justifyContent: 'center', alignItems: 'center', borderBottomWidth: 2, borderBottomColor: t.line },
   friendTabSelected: { borderBottomColor: t.primary },
   friendTabText: { color: t.ink, fontSize: 12, fontWeight: '600' },

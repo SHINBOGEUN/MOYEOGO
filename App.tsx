@@ -2994,7 +2994,7 @@ function AppContent() {
         </View>
       </GlassCard>
 
-      <Text style={styles.accountSectionHeading}>프로필</Text>
+      <SectionHeadingPill style={styles.accountSectionHeadingPill}><Text style={styles.accountSectionHeading} accessibilityRole="header">프로필</Text></SectionHeadingPill>
       <GlassCard style={styles.accountSettingsCard}>
         <Text style={styles.fieldLabel}>닉네임</Text>
         <Field label="변경할 닉네임" value={nicknameDraft} onChangeText={updateNicknameDraft} placeholder="닉네임" />
@@ -3002,7 +3002,7 @@ function AppContent() {
         <PrimaryButton title={profileBusy ? '저장 중…' : '저장'} onPress={() => { void submitProfile(); }} compact accountCompact />
       </GlassCard>
 
-      <Text style={styles.accountSectionHeading}>친구 연결</Text>
+      <SectionHeadingPill style={styles.accountSectionHeadingPill}><Text style={styles.accountSectionHeading} accessibilityRole="header">친구 연결</Text></SectionHeadingPill>
       <GlassCard style={styles.accountSettingsCard}>
         <Text style={styles.accountRowTitle}>내 ID</Text>
         <Text style={styles.accountRowDescription}>친구가 이 ID로 나를 찾아 친구 요청을 보낼 수 있어요.</Text>
@@ -3017,7 +3017,7 @@ function AppContent() {
         </Pressable>
       </GlassCard>
 
-      <Text style={styles.accountSectionHeading}>앱 설정</Text>
+      <SectionHeadingPill style={styles.accountSectionHeadingPill}><Text style={styles.accountSectionHeading} accessibilityRole="header">앱 설정</Text></SectionHeadingPill>
       <GlassCard style={styles.accountSettingsCard}>
         <Pressable
           style={styles.accountToggleRow}
@@ -3033,7 +3033,7 @@ function AppContent() {
         {pushMessage ? <Text style={styles.accountFootnote} accessibilityLiveRegion="polite">{pushMessage}</Text> : null}
       </GlassCard>
 
-      <Text style={styles.accountSectionHeading}>화면 테마</Text>
+      <SectionHeadingPill style={styles.accountSectionHeadingPill}><Text style={styles.accountSectionHeading} accessibilityRole="header">화면 테마</Text></SectionHeadingPill>
       <ThemePickerCard />
       <GlassReduceToggleCard />
 
@@ -5309,10 +5309,12 @@ function AppContent() {
             ) : null}
 
             <View style={styles.journalSectionHeader}>
-              <GlassText style={styles.journalSectionTitle}>내 여행</GlassText>
-              <Pressable onPress={() => openTab('trips')} style={styles.journalSeeAllButton} accessibilityRole="button">
-                <Text style={styles.journalSeeAll}>모든 여행 보기 ›</Text>
-              </Pressable>
+              <SectionHeadingPill><GlassText style={styles.journalSectionTitle} accessibilityRole="header">내 여행</GlassText></SectionHeadingPill>
+              <GlassPill floating={false} style={styles.journalSeeAllPill}>
+                <Pressable onPress={() => openTab('trips')} style={styles.journalSeeAllButton} hitSlop={6} accessibilityRole="button">
+                  <Text style={styles.journalSeeAll}>모든 여행 보기 ›</Text>
+                </Pressable>
+              </GlassPill>
             </View>
             {tripRecords.length > 0 ? (
               <GlassCard style={styles.listCard}>
@@ -6842,15 +6844,30 @@ function GroupMemberChip({
   </View>;
 }
 
-function SectionTitle({ title, trailing, onRefresh }: { title: string; trailing?: string; onRefresh?: () => void }) {
+// 261221_30: 사진 위 소제목은 작은 유리 알약(GlassPill 비floating, 흐림 없음). 숫자는 알약 안, 새로고침은 옆 작은 유리 원.
+// 이미 유리 판 안이면 inPanel로 알약 없이 맨 글자.
+function SectionTitle({ title, trailing, onRefresh, inPanel = false }: { title: string; trailing?: string; onRefresh?: () => void; inPanel?: boolean }) {
   const styles = useAppStyles();
+  const label = <>
+    <GlassText style={styles.sectionTitle} accessibilityRole="header" numberOfLines={1}>{title}</GlassText>
+    {trailing ? <Text style={styles.sectionTrailing}>{trailing}</Text> : null}
+  </>;
   return (
-    <View style={styles.sectionTitleRow}>
-      <GlassText style={styles.sectionTitle}>{title}</GlassText>
-      {trailing ? <Text style={styles.sectionTrailing}>{trailing}</Text> : null}
-      {onRefresh ? <Pressable onPress={onRefresh} style={styles.groupInvitationRefreshButton} accessibilityRole="button" accessibilityLabel="받은 모임 초대 새로고침"><Text style={styles.groupInvitationRefreshIcon} accessible={false}>↻</Text></Pressable> : null}
+    <View style={[styles.sectionTitleRow, inPanel && styles.sectionTitleRowInPanel]}>
+      {inPanel ? label : <GlassPill floating={false} style={styles.sectionTitlePill}>{label}</GlassPill>}
+      {onRefresh ? (
+        <GlassPill shape="circle" floating={false} style={styles.sectionRefreshCircle}>
+          <Pressable onPress={onRefresh} style={styles.groupInvitationRefreshButton} hitSlop={4} accessibilityRole="button" accessibilityLabel={`${title} 새로고침`}><Text style={styles.groupInvitationRefreshIcon} accessible={false}>↻</Text></Pressable>
+        </GlassPill>
+      ) : null}
     </View>
   );
+}
+
+/** 261221_30: 판 밖 소제목(accountSectionHeading·journalSectionTitle 등)을 SectionTitle과 같은 작은 유리 알약에 얹는다. */
+function SectionHeadingPill({ children, style }: { children: ReactNode; style?: StyleProp<ViewStyle> }) {
+  const styles = useAppStyles();
+  return <GlassPill floating={false} style={[styles.sectionTitlePill, style]}>{children}</GlassPill>;
 }
 
 function EmptyCard({ title, description, icon = 'trips', children }: { title: string; description: string; icon?: PrimaryTab; children?: ReactNode }) {
@@ -7255,7 +7272,8 @@ const createAppStyles = (t: Theme) => StyleSheet.create({
   accountPhotoActionText: { color: t.link, fontSize: 11, fontWeight: '700' },
   accountPhotoRemoveText: { color: t.glassMuted, fontWeight: '700', fontSize: 11 },
   accountPhotoHint: { color: t.glassMuted, fontWeight: '700', fontSize: 10, marginTop: 2 },
-  accountSectionHeading: { color: t.ink, fontSize: 14, fontWeight: '700', marginBottom: 8, marginLeft: 2 },
+  accountSectionHeading: { color: t.ink, fontSize: 14, fontWeight: '800' },
+  accountSectionHeadingPill: { marginBottom: 8 },
   accountSettingsCard: { padding: 16, marginBottom: 18 },
   accountRowTitle: { color: t.ink, fontSize: 14, fontWeight: '700' },
   accountRowDescription: { color: t.glassMuted, fontWeight: '700', fontSize: 12, lineHeight: 18, marginTop: 4 },
@@ -7366,7 +7384,8 @@ const createAppStyles = (t: Theme) => StyleSheet.create({
   journalSectionHeader: { minHeight: 44, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 1, marginBottom: 2 },
   journalSectionTitle: { color: t.ink, fontFamily: t.headingFamily, fontWeight: t.headingWeight, fontSize: 17 },
   journalSeeAll: { color: t.ink, fontSize: 13, fontWeight: '700' },
-  journalSeeAllButton: { minHeight: 44, justifyContent: 'center', paddingLeft: 8 },
+  journalSeeAllButton: { minHeight: 34, justifyContent: 'center', paddingHorizontal: 14 },
+  journalSeeAllPill: { borderRadius: 17 },
   journalTripRow: { minHeight: 66, flexDirection: 'row', alignItems: 'center', borderRadius: 16, paddingHorizontal: 12, marginVertical: 4, paddingVertical: 6 },
   journalTimeline: { width: 92, minHeight: 54, justifyContent: 'center', paddingLeft: 18, marginRight: 9 },
   journalTimelineRail: { position: 'absolute', left: 5, top: 0, bottom: 0, width: 1, backgroundColor: t.accentRust },
@@ -7423,12 +7442,15 @@ const createAppStyles = (t: Theme) => StyleSheet.create({
   accountCompactButton: { flex: 0, marginTop: 0, marginBottom: 0 },
   disabledButton: { borderColor: t.disabledBg, backgroundColor: t.disabledBg, boxShadow: 'none' },
   disabledButtonText: { color: t.disabledText },
-  sectionTitleRow: { flexDirection: 'row', alignItems: 'center', marginTop: 4, marginBottom: 12, paddingBottom: 8, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: t.line },
-  sectionTitle: { color: t.ink, fontFamily: t.headingFamily, fontSize: 18, fontWeight: '800' },
-  sectionTrailing: { color: t.ink, fontSize: 12, marginLeft: 8 },
+  sectionTitleRow: { flexDirection: 'row', alignItems: 'center', marginTop: 4, marginBottom: 12 },
+  sectionTitleRowInPanel: { paddingBottom: 8, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: t.line },
+  sectionTitlePill: { flexDirection: 'row', alignSelf: 'flex-start', maxWidth: '100%', minHeight: 34, paddingHorizontal: 14, paddingVertical: 4, borderRadius: 17 },
+  sectionRefreshCircle: { width: 40, height: 40, borderRadius: 20, marginLeft: 8 },
+  sectionTitle: { flexShrink: 1, color: t.ink, fontFamily: t.headingFamily, fontSize: 16, fontWeight: '800' },
+  sectionTrailing: { color: t.ink, fontSize: 12, fontWeight: '700', marginLeft: 8 },
   groupCard: { minHeight: 56, flexDirection: 'row', alignItems: 'center', backgroundColor: 'transparent', borderRadius: 16, paddingHorizontal: 12, marginVertical: 4, paddingVertical: 13 },
   // 제목 바로 옆(오른쪽 끝 아님): 오른쪽 위 끝은 개발 빌드의 Expo 도구 버튼(톱니)이 떠 있는 자리라 겹쳐 보였다(261217)
-  groupInvitationRefreshButton: { width: 44, height: 44, marginLeft: 4, alignItems: 'center', justifyContent: 'center', borderRadius: 22 },
+  groupInvitationRefreshButton: { width: 40, height: 40, alignItems: 'center', justifyContent: 'center', borderRadius: 20 },
   groupInvitationRefreshIcon: { color: t.ink, fontSize: 21, lineHeight: 26 },
   /** 로딩·오류 줄 유리 판(261218_28) */
   statusPanel: { minHeight: 56, flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 16, paddingVertical: 12, marginBottom: 12 },

@@ -1,0 +1,248 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>모여Go 지도 3D 느낌 예시</title>
+<!-- design 261221. 외부 네트워크 없음. 사진은 저장소의 표지 그림(../글래스_시안/이미지v3/)을 쓰고, 없으면 그라데이션으로 대신함. 앱 코드와 무관한 설명용 시안. -->
+<style>
+  :root{--teal:#0A5D65;--teal2:#10575D;--ink:#0F2A3A;--muted:#3E5763;--sea:#A9D7F0;--land:#F1EEE7;--park:#CFE8C9;--road:#FFFFFF;--hw:#F8D77A}
+  *{box-sizing:border-box}
+  body{margin:0;min-height:100vh;background:#1d2228;font-family:'Pretendard','Malgun Gothic','Apple SD Gothic Neo',sans-serif;display:flex;flex-direction:column;align-items:center;padding:18px 10px 40px;color:#e9eef2}
+  h1{font-size:17px;margin:0 0 4px} .sub{font-size:13px;color:#b9c4cc;margin:0 0 12px;text-align:center;max-width:400px;line-height:1.5}
+  .phone{width:400px;max-width:100%;height:760px;border-radius:34px;overflow:hidden;position:relative;background:var(--land);box-shadow:0 20px 60px rgba(0,0,0,.5);border:6px solid #0d1013}
+
+  /* ── 지도 ── */
+  .stage{position:absolute;inset:0;perspective:900px;perspective-origin:50% 30%;overflow:hidden}
+  .map{position:absolute;left:-40px;top:-60px;width:480px;height:900px;transform-origin:50% 60%;transition:transform .7s cubic-bezier(.2,.8,.2,1)}
+  .stage.tilt .map{transform:rotateX(48deg) scale(1.12)}
+  .map svg{width:100%;height:100%;display:block}
+  .lbl{font:700 12px 'Malgun Gothic',sans-serif;fill:#5b6b73;paint-order:stroke;stroke:#fff;stroke-width:3px}
+  .lbl.sea{fill:#4f86a8;font-weight:600;font-style:italic;stroke:none}
+
+  /* ── 마커 층(지도를 기울여도 마커는 서 있음 = 빌보드) ── */
+  .pins{position:absolute;inset:0;pointer-events:none}
+  .pin{position:absolute;width:0;height:0;pointer-events:auto;cursor:pointer}
+  .pin .lift{position:absolute;left:0;bottom:0;transform:translate(-50%,0)}
+  .ground{position:absolute;left:0;top:0;width:46px;height:12px;border-radius:50%;transform:translate(-50%,-50%);background:radial-gradient(closest-side,rgba(10,40,50,.42),rgba(10,40,50,0));}
+  .card{position:relative;width:62px;height:62px;border-radius:12px;border:3px solid #fff;background-size:cover;background-position:center;box-shadow:0 8px 16px rgba(10,40,50,.35),0 2px 4px rgba(10,40,50,.25)}
+  .tail{position:absolute;left:50%;bottom:-7px;width:14px;height:14px;background:#fff;transform:translateX(-50%) rotate(45deg);border-radius:0 0 3px 0;box-shadow:3px 3px 4px rgba(10,40,50,.18)}
+  .blank{position:absolute;width:62px;height:62px;border-radius:12px;background:#fff;border:1px solid rgba(10,40,50,.08);box-shadow:0 4px 10px rgba(10,40,50,.25)}
+  .badge{position:absolute;top:-9px;right:-11px;min-width:24px;height:24px;padding:0 6px;border-radius:12px;background:var(--teal);color:#fff;font:800 12px sans-serif;display:flex;align-items:center;justify-content:center;border:2px solid #fff;box-shadow:0 2px 5px rgba(0,0,0,.25);z-index:3}
+  .pin.sel .lift{transform:translate(-50%,0) scale(1.1)}
+  .pin.sel .card{border-color:#E8FBF8;box-shadow:0 0 0 3px var(--teal),0 10px 20px rgba(10,40,50,.4)}
+
+  /* A: 사진마다 작은 카드 */
+  .vA .card{width:48px;height:48px;border-radius:10px;transform:rotate(-4deg)}
+  .vA .ground{width:34px;height:9px}
+  /* B: 대표 사진 + 뒤에 빈 카드 1~2장 */
+  .vB .card{transform:rotate(-5deg);z-index:2}
+  .vB .blank.b1{left:7px;top:-4px;transform:rotate(7deg);z-index:1}
+  .vB .blank.b2{left:12px;top:-7px;transform:rotate(14deg);z-index:0;opacity:.92}
+  /* C: 기울인 바닥판(같은 사진) + 떠오른 카드 */
+  .plate{position:absolute;left:0;top:0;width:78px;height:78px;border-radius:14px;background-size:cover;background-position:center;transform:translate(-50%,-50%) perspective(240px) rotateX(62deg);box-shadow:0 0 0 3px rgba(255,255,255,.9),0 6px 10px rgba(10,40,50,.3);opacity:.95}
+  .vC .card{width:56px;height:56px;transform:rotate(-3deg)}
+  .vC .stem{position:absolute;left:50%;bottom:-26px;width:2px;height:26px;background:linear-gradient(#fff,rgba(255,255,255,.2));transform:translateX(-50%)}
+
+  /* 들어오기: 위에서 떨어짐 → 살짝 튐 → 떠서 멈춤 (약 0.9초, 한 번만) */
+  @keyframes drop{0%{transform:translate(-50%,-140px) scale(.7);opacity:0}45%{transform:translate(-50%,6px) scale(1.04);opacity:1}62%{transform:translate(-50%,-2px) scale(.98)}78%{transform:translate(-50%,-14px) scale(1.01)}100%{transform:translate(-50%,-10px) scale(1)}}
+  @keyframes shadow{0%{transform:translate(-50%,-50%) scale(.3);opacity:0}45%{transform:translate(-50%,-50%) scale(1.1);opacity:1}100%{transform:translate(-50%,-50%) scale(.85);opacity:.85}}
+  @keyframes plateIn{0%{opacity:0;transform:translate(-50%,-50%) perspective(240px) rotateX(62deg) scale(.6)}100%{opacity:.95;transform:translate(-50%,-50%) perspective(240px) rotateX(62deg) scale(1)}}
+  .play .lift{animation:drop .9s cubic-bezier(.3,.7,.3,1) both}
+  .play .ground{animation:shadow .9s ease-out both}
+  .play .plate{animation:plateIn .5s ease-out both}
+  .rest .lift{transform:translate(-50%,-10px)} .rest .ground{transform:translate(-50%,-50%) scale(.85);opacity:.85}
+  .rest.sel .lift{transform:translate(-50%,-10px) scale(1.1)}
+
+  /* 말풍선 */
+  .callout{position:absolute;transform:translate(-50%,-100%);background:rgba(255,255,255,.86);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);border:1px solid rgba(255,255,255,.9);border-radius:16px;padding:10px 14px;min-width:170px;color:var(--ink);box-shadow:0 10px 24px rgba(10,40,50,.25);pointer-events:auto;opacity:0;transition:opacity .18s, transform .18s;z-index:20}
+  .callout.on{opacity:1;transform:translate(-50%,calc(-100% - 6px))}
+  .callout b{display:block;font-size:15px} .callout span{font-size:12px;color:var(--muted)} .callout a{display:block;margin-top:6px;font:800 13px sans-serif;color:var(--teal);text-decoration:none}
+
+  /* ── 위에 뜨는 유리 조작부 ── */
+  .top{position:absolute;top:14px;left:14px;right:14px;display:flex;justify-content:space-between;align-items:center;z-index:30}
+  .glass{background:rgba(255,255,255,.42);backdrop-filter:blur(14px) saturate(1.2);-webkit-backdrop-filter:blur(14px);border:1px solid rgba(255,255,255,.7);box-shadow:0 6px 16px rgba(10,40,60,.2)}
+  .title{height:40px;padding:0 16px;border-radius:999px;display:flex;align-items:center;font:800 16px sans-serif;color:var(--ink)}
+  .btn{height:40px;padding:0 14px;border-radius:999px;font:800 13px sans-serif;color:var(--ink);cursor:pointer;display:flex;align-items:center;gap:6px;border:1px solid rgba(255,255,255,.7)}
+  .bottom{position:absolute;left:12px;right:12px;bottom:14px;z-index:30;border-radius:24px;padding:12px}
+  .seg{display:flex;gap:6px;background:rgba(255,255,255,.3);padding:4px;border-radius:999px}
+  .seg button{flex:1;height:40px;border:0;border-radius:999px;background:transparent;font:800 13px sans-serif;color:var(--ink);cursor:pointer}
+  .seg button.on{background:linear-gradient(90deg,rgba(6,74,81,.55),rgba(6,74,81,.85) 26%,rgba(6,74,81,.85) 74%,rgba(6,74,81,.55));color:#fff;box-shadow:inset 0 1px 0 rgba(255,255,255,.35)}
+  .row{display:flex;gap:8px;margin-top:8px}
+  .row .btn{flex:1;justify-content:center;background:rgba(255,255,255,.35)}
+  .row .btn.on{background:rgba(10,93,101,.16);box-shadow:inset 0 0 0 1.5px var(--teal);color:var(--teal)}
+  .desc{font:600 12px/1.5 sans-serif;color:var(--ink);margin:8px 4px 0;min-height:36px}
+  .note{max-width:400px;font-size:12px;color:#aeb9c1;line-height:1.6;margin-top:14px}
+  @media (prefers-reduced-motion: reduce){.play .lift,.play .ground,.play .plate{animation:none}.map{transition:none}}
+</style>
+</head>
+<body>
+<h1>지도 3D 느낌 예시 (설명용)</h1>
+<p class="sub">아래 버튼으로 마커 방식 A·B·C를 바꾸고, 지도를 기울여 보세요. 마커를 누르면 여행 이름이 나옵니다.</p>
+
+<div class="phone">
+  <div class="stage" id="stage">
+    <div class="map" id="map">
+      <!-- 가짜 지도: 남해안(통영·거제·남해·여수) 느낌, 구글 지도 밝은 스타일 -->
+      <svg viewBox="0 0 480 900" preserveAspectRatio="none">
+        <rect width="480" height="900" fill="#A9D7F0"/>
+        <path d="M0 0H480V330C440 350 420 330 395 360 370 392 340 370 318 400 300 425 270 410 250 440 232 468 205 452 185 480 160 515 128 492 100 520 70 548 40 530 0 560Z" fill="#F1EEE7"/>
+        <path d="M300 470C330 455 365 470 372 500 380 535 350 560 325 552 300 545 290 500 300 470Z" fill="#F1EEE7"/>
+        <path d="M120 560C150 548 178 565 176 595 174 630 140 650 118 632 98 615 100 575 120 560Z" fill="#F1EEE7"/>
+        <path d="M230 600c18-8 36 2 34 20s-24 26-38 16-12-30 4-36z" fill="#F1EEE7"/>
+        <path d="M400 560c14-6 28 4 26 18s-20 20-30 12-8-26 4-30z" fill="#F1EEE7"/>
+        <path d="M40 700c22-10 46 4 42 26s-34 30-50 16-12-34 8-42z" fill="#F1EEE7"/>
+        <path d="M320 640c10-4 20 2 18 12s-14 14-22 8-6-16 4-20z" fill="#F1EEE7"/>
+        <!-- 공원·산 -->
+        <ellipse cx="120" cy="200" rx="70" ry="45" fill="#CFE8C9"/><ellipse cx="350" cy="160" rx="60" ry="38" fill="#CFE8C9"/>
+        <ellipse cx="335" cy="505" rx="22" ry="16" fill="#CFE8C9"/><ellipse cx="140" cy="596" rx="18" ry="14" fill="#CFE8C9"/>
+        <ellipse cx="250" cy="300" rx="40" ry="24" fill="#CFE8C9"/>
+        <!-- 길 -->
+        <g fill="none" stroke-linecap="round">
+          <path d="M-10 120C100 140 200 110 300 130S470 120 490 110" stroke="#E9C766" stroke-width="9"/>
+          <path d="M-10 120C100 140 200 110 300 130S470 120 490 110" stroke="#F8D77A" stroke-width="6"/>
+          <path d="M60 520C80 430 90 330 70 230S80 60 60 -10" stroke="#fff" stroke-width="5"/>
+          <path d="M210 450C220 380 260 320 250 240S270 80 260 -10" stroke="#fff" stroke-width="5"/>
+          <path d="M330 380C350 320 400 270 420 200S450 60 470 -10" stroke="#fff" stroke-width="5"/>
+          <path d="M0 330C80 320 150 350 250 330S400 300 480 290" stroke="#fff" stroke-width="4"/>
+          <path d="M310 475C330 440 330 410 320 395" stroke="#fff" stroke-width="4"/>
+          <path d="M318 400 C 312 430 305 450 305 470" stroke="#9AA6AD" stroke-width="2" stroke-dasharray="4 4"/>
+          <path d="M100 240h60M180 180l30 40M280 200l40-30M380 240l30 20M140 420l40-20" stroke="#fff" stroke-width="3"/>
+        </g>
+        <text class="lbl" x="34" y="470">남해</text>
+        <text class="lbl" x="196" y="420">통영</text>
+        <text class="lbl" x="322" y="530">거제</text>
+        <text class="lbl" x="18" y="300">여수</text>
+        <text class="lbl" x="230" y="160">진주</text>
+        <text class="lbl" x="360" y="230">창원</text>
+        <text class="lbl sea" x="190" y="740">남해 바다</text>
+        <text class="lbl sea" x="330" y="640">한려수도</text>
+      </svg>
+    </div>
+    <div class="pins" id="pins"></div>
+  </div>
+
+  <div class="top">
+    <div class="title glass">지도</div>
+    <div class="btn glass" id="replay">↻ 다시 재생</div>
+  </div>
+
+  <div class="bottom glass">
+    <div class="seg" id="seg">
+      <button data-v="A">A 사진마다</button>
+      <button data-v="B" class="on">B 겹친 카드</button>
+      <button data-v="C">C 디오라마</button>
+    </div>
+    <div class="row">
+      <div class="btn" id="tilt">지도 기울이기 (구글 지도 3D 시점)</div>
+    </div>
+    <div class="desc" id="desc"></div>
+  </div>
+</div>
+
+<p class="note">
+  · 마커는 3D 엔진 없이 그림자·기울기·짧은 움직임으로 입체감을 냅니다(2.5D). 처음 한 번 떨어졌다 떠오른 뒤에는 멈춥니다(지도 성능 유지).<br>
+  · "지도 기울이기"는 구글 지도의 기울임(tilt) 시점 흉내입니다. 앱에서는 두 손가락으로 위로 밀면 같은 시점이 됩니다. 마커는 기울어도 서 있습니다.<br>
+  · 사진은 앱의 기본 표지 그림을 썼습니다. 실제 앱에서는 여행 대표 사진이 들어갑니다.
+</p>
+
+<script>
+const IMG = '../글래스_시안/이미지v3/';
+const FALLBACK = ['linear-gradient(135deg,#7fd3d8,#2a7f8a)','linear-gradient(135deg,#f5c08a,#c8684a)','linear-gradient(135deg,#a8d5a2,#3d7f56)','linear-gradient(135deg,#9fb6e8,#41558f)','linear-gradient(135deg,#f0d8a8,#a8804a)'];
+const photo = n => `url('${IMG}cover-${n}.jpg'), ${FALLBACK[(n-1)%5]}`;
+// 여행 4개 (x,y = 지도 화면 좌표)
+const TRIPS = [
+  {name:'통영 우정여행', date:'2026.10.03 ~ 10.05', x:205, y:372, n:1, count:12},
+  {name:'거제 바다 드라이브', date:'2026.08.14 ~ 08.15', x:300, y:470, n:2, count:5},
+  {name:'남해 독일마을', date:'2026.05.01 ~ 05.02', x:92, y:425, n:4, count:3},
+  {name:'여수 밤바다', date:'2026.03.20', x:100, y:250, n:3, count:1},
+];
+const DESC = {
+  A:'A · 사진마다 작은 카드 하나. 사진이 많으면 지도가 붐비고 마커 수가 늘어납니다.',
+  B:'B (지금 결정안) · 여행마다 마커 하나: 대표 사진 카드 + 뒤에 빈 카드 1~2장 + 사진 수 배지.',
+  C:'C · 같은 사진을 바닥에 눕힌 판 위로 카드가 떠오름. 입체감은 가장 크지만 안드로이드에서 잘릴 위험.'
+};
+let variant='B', selected=-1;
+const pins=document.getElementById('pins'), stage=document.getElementById('stage');
+
+function markerHTML(t, i, v, extra){
+  const lift = v==='A'
+    ? `<div class="card" style="background-image:${photo(t.n)}"><div class="tail"></div></div>`
+    : v==='B'
+    ? `${t.count>1?'<div class="blank b1"></div>':''}${t.count>2?'<div class="blank b2"></div>':''}<div class="card" style="background-image:${photo(t.n)}"><div class="tail"></div></div>${t.count>1?`<div class="badge">${t.count}</div>`:''}`
+    : `<div class="card" style="background-image:${photo(t.n)}"><div class="stem"></div></div>${t.count>1?`<div class="badge">${t.count}</div>`:''}`;
+  const plate = v==='C' ? `<div class="plate" style="background-image:${photo(t.n)}"></div>` : '';
+  return `${plate}<div class="ground"></div><div class="lift">${lift}</div>`;
+}
+
+function render(){
+  pins.innerHTML='';
+  const tilt = stage.classList.contains('tilt');
+  const list=[];
+  TRIPS.forEach((t,i)=>{
+    list.push({t,i,x:t.x,y:t.y});
+    if(variant==='A' && t.count>1){ // 같은 여행의 다른 사진들
+      list.push({t,i,x:t.x+34,y:t.y+18}); if(t.count>2) list.push({t,i,x:t.x-30,y:t.y+26});
+    }
+  });
+  list.forEach((m,k)=>{
+    const p=document.createElement('div');
+    p.className=`pin v${variant} play`+(m.i===selected?' sel':'');
+    const pos = project(m.x,m.y,tilt);
+    p.style.left=pos.x+'px'; p.style.top=pos.y+'px'; p.style.zIndex=Math.round(pos.y);
+    p.innerHTML=markerHTML(m.t,m.i,variant);
+    const delay = k*120;
+    p.querySelectorAll('.lift,.ground,.plate').forEach(e=>e.style.animationDelay=delay+'ms');
+    // 애니메이션 끝 → 멈춤 상태(앱: tracksViewChanges 끔)
+    setTimeout(()=>{p.classList.remove('play');p.classList.add('rest')}, 950+delay);
+    p.addEventListener('click',ev=>{ev.stopPropagation();select(m.i,pos)});
+    pins.appendChild(p);
+  });
+  const c=document.createElement('div'); c.className='callout'; c.id='callout'; pins.appendChild(c);
+  document.getElementById('desc').textContent=DESC[variant];
+}
+
+// 지도를 기울였을 때 마커 위치를 같이 옮김(마커 자체는 서 있음)
+function project(x,y,tilt){
+  const mapX=x+40, mapY=y+60; // .map 오프셋
+  if(!tilt) return {x:x, y:y};
+  const ox=240, oy=900*.6, ang=48*Math.PI/180, s=1.12, P=900, cx=200, cy=760*.3;
+  let dx=(mapX-ox)*s, dy=(mapY-oy)*s;
+  const y3=dy*Math.cos(ang), z3=dy*Math.sin(ang);
+  const sx=ox-40, sy=oy-60;
+  const k=P/(P+z3);
+  return {x:cx+((sx+dx)-cx)*k, y:cy+((sy+y3)-cy)*k};
+}
+
+function select(i,pos){
+  selected = selected===i ? -1 : i;
+  document.querySelectorAll('.pin').forEach(p=>p.classList.remove('sel'));
+  const c=document.getElementById('callout');
+  if(selected<0){c.classList.remove('on');return}
+  render(); // 선택 표시 다시 그림(움직임 없이)
+  document.querySelectorAll('.pin').forEach(p=>{p.classList.remove('play');p.classList.add('rest')});
+  const t=TRIPS[i], c2=document.getElementById('callout');
+  c2.innerHTML=`<b>${t.name}</b><span>${t.date} · 사진 ${t.count}장</span><a href="#" onclick="return false">여행 열기 ›</a>`;
+  const h = variant==='A'?70:variant==='B'?92:100;
+  c2.style.left=pos.x+'px'; c2.style.top=(pos.y-h)+'px';
+  requestAnimationFrame(()=>c2.classList.add('on'));
+}
+
+document.getElementById('seg').addEventListener('click',e=>{
+  const b=e.target.closest('button'); if(!b) return;
+  document.querySelectorAll('#seg button').forEach(x=>x.classList.toggle('on',x===b));
+  variant=b.dataset.v; selected=-1; render();
+});
+document.getElementById('replay').addEventListener('click',()=>{selected=-1;render()});
+document.getElementById('tilt').addEventListener('click',e=>{
+  stage.classList.toggle('tilt'); e.currentTarget.classList.toggle('on'); selected=-1;
+  setTimeout(render, 80);
+});
+stage.addEventListener('click',()=>{ if(selected>=0){selected=-1;document.getElementById('callout').classList.remove('on');document.querySelectorAll('.pin').forEach(p=>p.classList.remove('sel'))} });
+// 주소 끝에 #C 나 #tilt 를 붙이면 바로 그 상태로 열림(캡처용)
+if(/[ABC]/.test(location.hash)){variant=location.hash.match(/[ABC]/)[0];document.querySelectorAll('#seg button').forEach(x=>x.classList.toggle('on',x.dataset.v===variant))}
+if(location.hash.includes('tilt')){stage.classList.add('tilt');document.getElementById('tilt').classList.add('on')}
+render();
+</script>
+</body>
+</html>

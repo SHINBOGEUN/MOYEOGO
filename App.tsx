@@ -9,6 +9,7 @@ import {
   Image,
   Keyboard,
   Linking,
+  Modal,
   Platform,
   Pressable,
   SafeAreaView,
@@ -90,6 +91,7 @@ import {
   type PasswordResetStep,
 } from './src/domain/passwordReset';
 import { buildGroupMemberNames, buildRemoteFriendInvites, mergeSelectedFriendNames } from './src/domain/groupCreation';
+import { buildDevMapPocPhotos } from './src/domain/devMapPocSamples';
 import { buildDevDummyFriends, DEV_DUMMY_FRIENDS_STORAGE_KEY, isDevDummyFriendId, mergeDevDummyFriends, parseDevDummyFriends, withoutDevDummyAccounts, withoutDevDummyInvites } from './src/domain/devDummyFriends';
 import { CreationRequest } from './src/domain/creationRequest';
 import { applyGroupEdits, buildGroupEditFriendAdditions, buildGroupEditFriendInvites, getMemberRemovalError, shouldIgnoreGroupEditBack } from './src/domain/groupEditing';
@@ -318,6 +320,8 @@ function AppContent() {
   const [storageState, setStorageState] = useState<'loading' | 'ready' | 'error'>('loading');
   const [storageError, setStorageError] = useState<string | null>(null);
   const [mapPocOpen, setMapPocOpen] = useState(false);
+  // 개발용 지도 3D 비교(261221_32): 친구 화면 더미 버튼 옆에서 MapMemoryPoc를 모달로 연다. 지도 탭·ENABLE_MAP_POC와 별개
+  const [devMapPocOpen, setDevMapPocOpen] = useState(false);
   const [storageLoadAttempt, setStorageLoadAttempt] = useState(0);
   const [storageUserId, setStorageUserId] = useState<string | null>(null);
   const [legacyMigration, setLegacyMigration] = useState<{ groups: Group[]; job: LocalMigrationJob | null } | 'error' | null>(null);
@@ -3189,6 +3193,29 @@ function AppContent() {
           compact
           onPress={() => setDevDummyFriendsFilled(devDummyFriends.length === 0)}
         /> : null}
+        {__DEV__ ? <SecondaryButton title="지도 3D 비교 (개발용)" compact onPress={() => setDevMapPocOpen(true)} /> : null}
+        {__DEV__ && devMapPocOpen ? <Modal visible animationType="slide" onRequestClose={() => setDevMapPocOpen(false)}>
+          <SafeAreaView style={{ flex: 1, backgroundColor: appTheme.bg }}>
+            <ScrollView contentContainerStyle={{ padding: 16 }}>
+              <MapMemoryPoc
+                photos={buildDevMapPocPhotos(
+                  tripMapRepresentatives.map(({ group: photoGroup, trip: photoTrip, photo, geotaggedCount }) => ({
+                    key: `${photoGroup.id}-${photoTrip.id}-${photo.id}`,
+                    uri: photo.uri,
+                    latitude: photo.latitude,
+                    longitude: photo.longitude,
+                    title: photoTrip.name,
+                    description: `${photoGroup.name} · ${photoTrip.destination}`,
+                    count: geotaggedCount,
+                  })),
+                  tripRecords.flatMap(({ trip: photoTrip }) => (photoTrip.photos ?? []).map((photo) => photo.uri)).slice(0, 4),
+                  Image.resolveAssetSource(brandMark)?.uri,
+                )}
+                onClose={() => setDevMapPocOpen(false)}
+              />
+            </ScrollView>
+          </SafeAreaView>
+        </Modal> : null}
       </GlassCard> : null}
       {friendSection === 'received' ? <GlassCard style={styles.accountCard}>
         {incoming.length === 0 ? <Text style={styles.helperText}>새로 받은 친구 요청이 없어요.</Text> : null}

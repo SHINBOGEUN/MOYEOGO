@@ -5096,8 +5096,13 @@ function AppContent() {
         ? '모임 수정'
       : screen === 'trip-bet'
         ? tripBetTitle
-      : screen === 'group' || screen === 'create-trip'
+      // 261222_42: 머리줄 알약은 바로 아래 판 제목과 같은 말 금지 — 모임 상세 "모임", 여행 상세는 모임 이름
+      : screen === 'group'
+        ? '모임'
+      : screen === 'create-trip'
         ? group?.name
+      : screen === 'trip'
+        ? group?.name ?? trip?.name
         : trip?.name;
 
   if (authStatus === 'checking') {
@@ -5703,20 +5708,21 @@ function AppContent() {
             </GlassSurface>
             {authUser && remoteGroupSnapshotState === 'loading' ? <GlassSurface kind="panel" style={styles.statusPanel} accessibilityRole="progressbar"><ActivityIndicator color={theme.primary} /><Text style={[styles.cardDescription, styles.statusPanelText]}>멤버 상태를 확인하고 있어요.</Text></GlassSurface> : null}
             {authUser && remoteGroupSnapshotState === 'error' ? <GlassSurface kind="panel" style={styles.statusPanel}><Text style={[styles.cardDescription, styles.statusPanelText]}>멤버 상태를 확인하지 못했어요. 수락 대기 여부와 인원수를 표시할 수 없습니다.</Text><SecondaryButton title="다시 시도" compact onPress={() => { if (authUser?.id) void refreshRemoteGroupData(authUser.id); }} /></GlassSurface> : null}
-            {(!authUser || remoteGroupSnapshotState === 'ready') ? <View accessibilityLabel="모임 구성원 상태">
-              {group.members.some((member) => remoteMemberStatuses[group.id]?.[member.id] === 'pending') ? <>
-                <SectionTitle title="초대 수락 대기" trailing={`${group.members.filter((member) => remoteMemberStatuses[group.id]?.[member.id] === 'pending').length}명`} />
+            {/* 261222_42: 멤버 칩은 사진 위가 아니라 판 하나 안에(참여 중·수락 대기·탈퇴/제외 묶음, 사이 14) */}
+            {(!authUser || remoteGroupSnapshotState === 'ready') ? <GlassSurface kind="panel" style={styles.memberPanel} accessibilityLabel="모임 구성원 상태">
+              {group.members.some((member) => remoteMemberStatuses[group.id]?.[member.id] === 'pending') ? <View>
+                <SectionTitle inPanel title="초대 수락 대기" trailing={`${group.members.filter((member) => remoteMemberStatuses[group.id]?.[member.id] === 'pending').length}명`} />
                 <View style={styles.memberChipFlow}>{group.members.filter((member) => remoteMemberStatuses[group.id]?.[member.id] === 'pending').map((member) => <GroupMemberChip key={member.id} member={member} status="pending" owner={member.id === ownerMemberId} registered={Boolean(remoteMemberAccounts[group.id]?.[member.id])} />)}</View>
-              </> : null}
-              {group.members.some((member) => isMemberActiveForDisplay(member.id, remoteMemberStatuses[group.id]?.[member.id], Boolean(authUser))) ? <>
-                <SectionTitle title="참여 중" trailing={`${group.members.filter((member) => isMemberActiveForDisplay(member.id, remoteMemberStatuses[group.id]?.[member.id], Boolean(authUser))).length}명`} />
+              </View> : null}
+              {group.members.some((member) => isMemberActiveForDisplay(member.id, remoteMemberStatuses[group.id]?.[member.id], Boolean(authUser))) ? <View>
+                <SectionTitle inPanel title="참여 중" trailing={`${group.members.filter((member) => isMemberActiveForDisplay(member.id, remoteMemberStatuses[group.id]?.[member.id], Boolean(authUser))).length}명`} />
                 <View style={styles.memberChipFlow}>{group.members.filter((member) => isMemberActiveForDisplay(member.id, remoteMemberStatuses[group.id]?.[member.id], Boolean(authUser))).map((member) => <GroupMemberChip key={member.id} member={member} status="active" owner={member.id === ownerMemberId} registered={Boolean(remoteMemberAccounts[group.id]?.[member.id])} />)}</View>
-              </> : null}
-              {group.members.some((member) => remoteMemberStatuses[group.id]?.[member.id] === 'removed') ? <>
-                <SectionTitle title="탈퇴 또는 제외" trailing={`${group.members.filter((member) => remoteMemberStatuses[group.id]?.[member.id] === 'removed').length}명`} />
+              </View> : null}
+              {group.members.some((member) => remoteMemberStatuses[group.id]?.[member.id] === 'removed') ? <View>
+                <SectionTitle inPanel title="탈퇴 또는 제외" trailing={`${group.members.filter((member) => remoteMemberStatuses[group.id]?.[member.id] === 'removed').length}명`} />
                 <View style={styles.memberChipFlow}>{group.members.filter((member) => remoteMemberStatuses[group.id]?.[member.id] === 'removed').map((member) => <GroupMemberChip key={member.id} member={member} status="removed" owner={member.id === ownerMemberId} registered={Boolean(remoteMemberAccounts[group.id]?.[member.id])} />)}</View>
-              </> : null}
-            </View> : null}
+              </View> : null}
+            </GlassSurface> : null}
             {isGroupOwner && selectedGroupDbId ? (
               invitationIssueDraft?.groupId === group.id ? <>
                 <Field label="초대할 멤버 이름" value={invitationIssueDraft.name}
@@ -5725,11 +5731,11 @@ function AppContent() {
                 <Text style={styles.memberHint}>링크는 7일 동안 한 번 사용할 수 있어요. 링크 초대가 수락되기 전에 같은 이름으로 다시 발급하면 이전 링크는 사용할 수 없어요.</Text>
                 <PrimaryButton title={invitationIssuing ? '링크 준비 중…' : '링크 발급 및 공유'} onPress={() => { void shareInvitationLink(); }}
                   disabled={invitationIssuing || !invitationIssueDraft.name.trim()} />
-                <SecondaryButton title="닫기" onPress={() => setInvitationIssueDraft(null)} disabled={invitationIssuing} compact />
-              </> : <SecondaryButton title="일회용 초대 링크" onPress={() => setInvitationIssueDraft({ groupId: group.id, name: '' })} compact />
+                <SecondaryButton title="닫기" onPress={() => setInvitationIssueDraft(null)} disabled={invitationIssuing} compact floating style={styles.groupActionGap} />
+              </> : <SecondaryButton title="일회용 초대 링크" onPress={() => setInvitationIssueDraft({ groupId: group.id, name: '' })} compact floating style={styles.groupActionGap} />
             ) : null}
-            {isGroupOwner ? <SecondaryButton danger title={groupActionBusy ? '삭제 중…' : '모임 삭제'} onPress={() => Alert.alert('모임을 삭제할까요?', '모임과 여행 기록이 영구 삭제돼요.', [{ text: '취소', style: 'cancel' }, { text: '삭제', style: 'destructive', onPress: () => { void deleteGroup(); } }])} disabled={groupActionBusy} /> : isAccountMember ? <SecondaryButton danger title={groupActionBusy ? '처리 중…' : '모임 탈퇴'} onPress={() => Alert.alert('모임에서 나갈까요?', '모임에서 나가면 목록에서 사라져요.', [{ text: '취소', style: 'cancel' }, { text: '탈퇴', style: 'destructive', onPress: () => { void leaveGroup(); } }])} disabled={groupActionBusy} /> : null}
-            {(!authUser || remoteGroupSnapshotState === 'ready') ? <GlassSurface kind="panel" style={styles.statusPanel}><Text style={[styles.cardDescription, styles.statusPanelText]}>{group.members.filter((member) => isMemberActiveForDisplay(member.id, remoteMemberStatuses[group.id]?.[member.id], Boolean(authUser))).map((member) => member.name).join(' · ')}</Text></GlassSurface> : null}
+            {isGroupOwner ? <SecondaryButton danger floating title={groupActionBusy ? '삭제 중…' : '모임 삭제'} onPress={() => Alert.alert('모임을 삭제할까요?', '모임과 여행 기록이 영구 삭제돼요.', [{ text: '취소', style: 'cancel' }, { text: '삭제', style: 'destructive', onPress: () => { void deleteGroup(); } }])} disabled={groupActionBusy} /> : isAccountMember ? <SecondaryButton danger floating title={groupActionBusy ? '처리 중…' : '모임 탈퇴'} onPress={() => Alert.alert('모임에서 나갈까요?', '모임에서 나가면 목록에서 사라져요.', [{ text: '취소', style: 'cancel' }, { text: '탈퇴', style: 'destructive', onPress: () => { void leaveGroup(); } }])} disabled={groupActionBusy} /> : null}
+            {/* 261222_42: 멤버 이름 줄 판(이름 · 이름 …)은 멤버 판 칩과 같은 내용이라 삭제 */}
             <PrimaryButton title={group.trips.length === 0 ? "첫 여행 만들기" : "새 여행 만들기"} onPress={startCreateTrip} disabled={tripSaving || (Boolean(authUser) && remoteGroupSnapshotState !== 'ready')} />
             <SectionTitle title="여행" trailing={`${group.trips.length}개`} />
             {group.trips.length === 0 ? (
@@ -5960,7 +5966,7 @@ function AppContent() {
           <>
             {/* 위쪽은 배경(이 여행 표지)이 비치는 빈 공간 + 유리 요약 판 (v4c 시안 trip). 뒤로·수정은 유리 머리줄 */}
             <View style={styles.photoGapSmall} />
-            <GlassSurface kind="panel" style={styles.heroCard}>
+            <GlassSurface kind="panel" style={[styles.heroCard, styles.tripHeroCard]}>
               <GlassText style={styles.heroTitle} numberOfLines={2} accessibilityRole="header">{trip.name}</GlassText>
               <Text style={styles.heroSubtitle} numberOfLines={2}>
                 {trip.destination}{trip.detailAddress ? ` · ${trip.detailAddress}` : ''} · {trip.dateRange} · 총무 {treasurer?.name ?? '미정'}
@@ -5977,20 +5983,21 @@ function AppContent() {
                 </View>
                 <View style={styles.photoPill}><Text variant={chipHalo} style={styles.photoPillText}>사진 {(trip.photos ?? []).length}</Text></View>
               </View>
+              {/* 261222_42: 상태 칩(여행 예정·D-day·정산)은 사진 위가 아니라 요약 판 안, 통계 줄 아래 12 */}
+              <View style={styles.tripStatusRow}>
+                <TripPhaseBadge phase={getTripPhase(trip)} inPanel />
+                {getTripPhase(trip) === 'planned' && getTripDday(trip.dateRange, tripDateNow) !== null ? (
+                  <View style={[styles.tripPhaseBadge, styles.tripPhaseBadgeInPanel, styles.tripPhasePlanned]}><Text variant={chipHalo} style={[styles.tripDdayChipText, styles.tripPhaseBadgeTextInPanel]} accessibilityRole="text">{formatTripDday(getTripDday(trip.dateRange, tripDateNow)!)}</Text></View>
+                ) : null}
+                <SettlementStatusBadge completed={Boolean(trip.settledAt)} />
+              </View>
             </GlassSurface>
-            <View style={styles.tripStatusRow}>
-              <TripPhaseBadge phase={getTripPhase(trip)} />
-              {getTripPhase(trip) === 'planned' && getTripDday(trip.dateRange, tripDateNow) !== null ? (
-                <View style={[styles.tripPhaseBadge, styles.tripPhasePlanned]}><Text variant={chipHalo} style={styles.tripDdayChipText} accessibilityRole="text">{formatTripDday(getTripDday(trip.dateRange, tripDateNow)!)}</Text></View>
-              ) : null}
-              <SettlementStatusBadge completed={Boolean(trip.settledAt)} />
-            </View>
             {getTripPhase(trip) === 'planned' ? (
               authUser && isAccountMember && tripStartPrompt ? <PrimaryButton title={tripStartBusy ? '여행 시작 중' : '여행 시작 확인'} onPress={() => confirmStartTrip(tripStartPrompt.groupDbId, group.id, trip.id)} disabled={tripStartBusy || remoteGroupSnapshotState !== 'ready'} /> : null
             ) : getTripPhase(trip) === 'ended' ? (
               trip.settledAt
-                ? <SecondaryButton title="여행 종료" onPress={() => {}} disabled />
-                : <SecondaryButton title="여행 다시 진행" onPress={changeTripPhase} />
+                ? <SecondaryButton title="여행 종료" onPress={() => {}} disabled floating />
+                : <SecondaryButton title="여행 다시 진행" onPress={changeTripPhase} floating />
             ) : (
               <PrimaryButton title="여행 종료" onPress={changeTripPhase} />
             )}
@@ -6011,9 +6018,10 @@ function AppContent() {
                 setScreen('settlement');
               }}
               disabled={trip.expenses.length === 0}
+              floating
             />
             {/* 여행 내기(261222_33): 지출·정산과 무관, 어느 단계에서나 누를 수 있음 */}
-            <SecondaryButton title="내기 하기" onPress={() => { setTripBetTitle('내기 하기'); setScreen('trip-bet'); }} />
+            <SecondaryButton title="내기 하기" onPress={() => { setTripBetTitle('내기 하기'); setScreen('trip-bet'); }} floating />
             <TripPhotos
               key={`${authUser?.id}:${group.id}:${trip.id}`}
               accountId={authUser!.id}
@@ -6029,7 +6037,7 @@ function AppContent() {
             />
             {authUser && isAccountMember && remoteGroupSnapshotState === 'ready' && selectedGroupDbId && supabase ? (
               <>
-                <SectionTitle title="활동 내역" />
+                <SectionTitle title="활동 내역" blurOff />
                 {groupActivityUi?.key !== groupActivityKey || groupActivityUi.status === 'loading' ? (
                   <GlassCard style={styles.tripInfoCard}><View style={styles.groupActivityStatus} accessibilityRole="progressbar"><ActivityIndicator color={theme.primary} /><Text style={[styles.cardDescription, styles.onBareInk]}>활동 내역을 불러오고 있어요.</Text></View></GlassCard>
                 ) : groupActivityUi.status === 'error' ? (
@@ -6073,7 +6081,7 @@ function AppContent() {
             ) : null}
             {trip.expenseDrafts?.length ? (
               <>
-                <SectionTitle title="공유 지출 초안" trailing={`${trip.expenseDrafts.length}건`} />
+                <SectionTitle blurOff title="공유 지출 초안" trailing={`${trip.expenseDrafts.length}건`} />
                 <GlassCard style={styles.listCard}>
                 {trip.expenseDrafts.map((draft) => (
                   <View key={draft.expense.id} style={[styles.groupInvitationCard, styles.tripDraftRow]}>
@@ -6095,7 +6103,9 @@ function AppContent() {
               </>
             ) : null}
             {/* 지출 추가(261222_41: 떠 있는 + 원 제거): 지출이 있으면 제목 줄 오른쪽, 없으면 빈 상태 안. 정산 완료면 둘 다 없고 위 잠김 문구 */}
+            {/* 261222_42: 여행 상세는 판·떠 있는 버튼이 많아 흐림 12 규칙에 따라 소제목 알약 흐림을 끔(받침은 유지) */}
             <SectionTitle
+              blurOff
               title="지출 내역"
               trailing={`${trip.expenses.length}건`}
               action={trip.expenses.length > 0 && !trip.settledAt ? (
@@ -6145,6 +6155,7 @@ function AppContent() {
                   onPress={requestDeleteTrip}
                   disabled={tripDeleteBusy}
                   danger
+                  floating
                 />
               </View>
             ) : null}
@@ -6817,6 +6828,8 @@ function SecondaryButton({
   compact = false,
   accountCompact = false,
   danger = false,
+  floating = false,
+  style,
 }: {
   title: string;
   onPress: () => void;
@@ -6825,21 +6838,26 @@ function SecondaryButton({
   accountCompact?: boolean;
   /** 위험 동작(삭제·탈퇴): 보조 모양 + dangerText 글자 + "!" 표시. 채움은 확인창에서만 */
   danger?: boolean;
+  /** 261222_42: 사진 위에 바로 놓인 버튼 → 흐림 30 + photoSecondaryGlass 받침, 위험 글자 dangerOnGlass. 판 안 버튼은 false(기본) */
+  floating?: boolean;
+  style?: StyleProp<ViewStyle>;
 }) {
   const styles = useAppStyles();
   const { theme } = useTheme();
+  const dangerColor = floating ? theme.dangerOnGlass : theme.dangerText;
   return (
     <GlassButton
       tone="secondary"
       onPress={onPress}
       disabled={disabled}
-      style={[styles.secondaryButton, compact && styles.compactButton, accountCompact && styles.accountCompactButton]}
+      floating={floating}
+      style={[styles.secondaryButton, compact && styles.compactButton, accountCompact && styles.accountCompactButton, style]}
     >
       <View style={styles.buttonContent}>
-        {danger && !disabled ? <View style={styles.dangerIcon} accessible={false}><RNText style={styles.dangerIconText}>!</RNText></View> : null}
+        {danger && !disabled ? <View style={[styles.dangerIcon, floating && styles.dangerIconOnGlass]} accessible={false}><RNText style={[styles.dangerIconText, floating && styles.dangerOnGlassText]}>!</RNText></View> : null}
         <GlassText
-          style={[styles.secondaryButtonText, danger && styles.dangerButtonText, disabled && styles.disabledButtonText]}
-          color={disabled ? theme.disabledText : danger ? theme.dangerText : undefined}
+          style={[styles.secondaryButtonText, danger && styles.dangerButtonText, danger && floating && styles.dangerOnGlassText, disabled && styles.disabledButtonText]}
+          color={disabled ? theme.disabledText : danger ? dangerColor : undefined}
         >
           {title}
         </GlassText>
@@ -6885,17 +6903,18 @@ function GroupMemberChip({
   const memberType = status === 'pending' ? '회원 초대' : status === 'removed' ? '이전 구성원' : registered ? '회원' : '비회원';
   const memberState = status === 'pending' ? '수락 대기' : status === 'removed' ? '탈퇴/제외' : '활성';
   const description = member.name + ', ' + (owner ? '모임장, ' : '') + memberType + ', ' + memberState;
+  // 261222_42: 상태 글자(활성·수락 대기·탈퇴/제외)는 묶음 제목과 같은 말이라 화면에서 빼고 accessibilityLabel에만 둔다
   return <View style={[styles.memberChip, status === 'pending' && styles.memberChipPending, status === 'removed' && styles.memberChipRemoved]} accessibilityRole="text" accessibilityLabel={description}>
     <Text style={styles.memberChipName} numberOfLines={1}>{member.name}</Text>
     {owner ? <Text style={styles.memberChipBadge}>모임장</Text> : null}
     <Text style={styles.memberChipMeta}>{memberType}</Text>
-    <Text style={[styles.memberChipMeta, status === 'pending' && styles.memberChipPendingText, status === 'removed' && styles.memberChipRemovedText]}>{memberState}</Text>
   </View>;
 }
 
-// 261221_30: 사진 위 소제목은 작은 유리 알약(GlassPill 비floating, 흐림 없음). 숫자는 알약 안, 새로고침은 옆 작은 유리 원.
+// 261221_30: 사진 위 소제목은 작은 유리 알약. 숫자는 알약 안, 새로고침은 옆 작은 유리 원.
+// 261222_42: 알약·원은 floating(흐림 30 + photoSecondaryGlass 받침). 화면당 흐림 12 넘으면 blurOff로 소제목 흐림부터 끈다(받침 유지).
 // 이미 유리 판 안이면 inPanel로 알약 없이 맨 글자.
-function SectionTitle({ title, trailing, onRefresh, inPanel = false, action }: { title: string; trailing?: string; onRefresh?: () => void; inPanel?: boolean; action?: ReactNode }) {
+function SectionTitle({ title, trailing, onRefresh, inPanel = false, action, blurOff = false }: { title: string; trailing?: string; onRefresh?: () => void; inPanel?: boolean; action?: ReactNode; blurOff?: boolean }) {
   const styles = useAppStyles();
   const label = <>
     <GlassText style={styles.sectionTitle} accessibilityRole="header" numberOfLines={1}>{title}</GlassText>
@@ -6903,9 +6922,9 @@ function SectionTitle({ title, trailing, onRefresh, inPanel = false, action }: {
   </>;
   return (
     <View style={[styles.sectionTitleRow, inPanel && styles.sectionTitleRowInPanel]}>
-      {inPanel ? label : <GlassPill floating={false} style={styles.sectionTitlePill}>{label}</GlassPill>}
+      {inPanel ? label : <GlassPill blurOff={blurOff} style={styles.sectionTitlePill}>{label}</GlassPill>}
       {onRefresh ? (
-        <GlassPill shape="circle" floating={false} style={styles.sectionRefreshCircle}>
+        <GlassPill shape="circle" blurOff={blurOff} style={styles.sectionRefreshCircle}>
           <Pressable onPress={onRefresh} style={styles.groupInvitationRefreshButton} hitSlop={4} accessibilityRole="button" accessibilityLabel={`${title} 새로고침`}><Text style={styles.groupInvitationRefreshIcon} accessible={false}>↻</Text></Pressable>
         </GlassPill>
       ) : null}
@@ -6917,7 +6936,8 @@ function SectionTitle({ title, trailing, onRefresh, inPanel = false, action }: {
 /** 261221_30: 판 밖 소제목(accountSectionHeading·journalSectionTitle 등)을 SectionTitle과 같은 작은 유리 알약에 얹는다. */
 function SectionHeadingPill({ children, style }: { children: ReactNode; style?: StyleProp<ViewStyle> }) {
   const styles = useAppStyles();
-  return <GlassPill floating={false} style={[styles.sectionTitlePill, style]}>{children}</GlassPill>;
+  // 261222_42: 사진 위 받침(photoSecondaryGlass) 적용. 쓰는 곳(내 정보 4개·홈)은 판이 많아 흐림 12 규칙에 따라 소제목 흐림은 끔
+  return <GlassPill blurOff style={[styles.sectionTitlePill, style]}>{children}</GlassPill>;
 }
 
 function EmptyCard({ title, description, icon = 'trips', children }: { title: string; description: string; icon?: PrimaryTab; children?: ReactNode }) {
@@ -7084,12 +7104,12 @@ function SettlementStatusBadge({ completed }: { completed: boolean }) {
   );
 }
 
-function TripPhaseBadge({ phase }: { phase: 'planned' | 'inProgress' | 'ended' }) {
+function TripPhaseBadge({ phase, inPanel = false }: { phase: 'planned' | 'inProgress' | 'ended'; inPanel?: boolean }) {
   const styles = useAppStyles();
   const label = phase === 'planned' ? '여행 예정' : phase === 'inProgress' ? '여행 중' : '여행 종료';
   const phaseStyle = phase === 'planned' ? styles.tripPhasePlanned : phase === 'inProgress' ? styles.tripPhaseActive : styles.tripPhaseEnded;
   const chipHalo = useChipHalo();
-  return <View style={[styles.tripPhaseBadge, phaseStyle]}><Text variant={chipHalo} style={styles.tripPhaseBadgeText}>{label}</Text></View>;
+  return <View style={[styles.tripPhaseBadge, inPanel && styles.tripPhaseBadgeInPanel, phaseStyle]}><Text variant={chipHalo} style={[styles.tripPhaseBadgeText, inPanel && styles.tripPhaseBadgeTextInPanel]}>{label}</Text></View>;
 }
 
 // 설정 > 화면 테마. 미리보기는 현재 테마와 무관하게 각 테마 자기 토큰으로 그린다.
@@ -7180,6 +7200,13 @@ export default function App() {
 }
 
 // 유리 위 칩 (v4c §9): 반투명 tonal + 위 1px 빛 + 아래 1px + 0.5px 둘레 + 작은 그림자. 흐림 없음
+// 261222_42: 판 안 칩 = chipInPanel 채움 + 1px chipInPanelLine, 그림자 없음 (사진 위가 아니라 판 위라 받침·흐림 불필요)
+const chipInPanel = (t: Theme): ViewStyle => ({
+  backgroundColor: t.chipInPanel,
+  borderWidth: 1,
+  borderColor: t.chipInPanelLine,
+});
+
 const glassChip = (t: Theme, fill: string): ViewStyle => ({
   backgroundColor: fill,
   borderWidth: 0.5,
@@ -7284,6 +7311,8 @@ const createAppStyles = (t: Theme) => StyleSheet.create({
   formPanel: { paddingHorizontal: 16, paddingTop: 18, paddingBottom: 2, marginBottom: 16 },
   homeTripCardPress: { marginBottom: 16 },
   heroCardFlush: { marginBottom: 0 },
+  // 261222_42: 여행 요약 판 → 다음 버튼 간격 12 (버튼 marginTop 4 포함)
+  tripHeroCard: { marginBottom: 8 },
   heroEmptyCard: { paddingTop: 18, paddingBottom: 4 },
   heroStatsRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
   heroStat: { flex: 1, minWidth: 0 },
@@ -7490,6 +7519,9 @@ const createAppStyles = (t: Theme) => StyleSheet.create({
   dangerButtonText: { color: t.dangerText },
   dangerIcon: { width: 18, height: 18, borderRadius: 9, borderWidth: 1.5, borderColor: t.dangerText, alignItems: 'center', justifyContent: 'center' },
   dangerIconText: { color: t.dangerText, fontSize: 11, lineHeight: 13, fontWeight: '800' },
+  // 261222_42: 사진 위(floating) 위험 버튼 글자·! 아이콘
+  dangerIconOnGlass: { borderColor: t.dangerOnGlass },
+  dangerOnGlassText: { color: t.dangerOnGlass },
   compactButton: { flex: 1, marginBottom: 0 },
   accountCompactButton: { flex: 0, marginTop: 0, marginBottom: 0 },
   disabledButton: { borderColor: t.disabledBg, backgroundColor: t.disabledBg, boxShadow: 'none' },
@@ -7523,15 +7555,16 @@ const createAppStyles = (t: Theme) => StyleSheet.create({
   groupActivityMoreText: { color: t.link, fontSize: 13, fontWeight: '700' },
   groupInvitationAccept: { minWidth: 72, minHeight: 44, borderWidth: 1, borderColor: t.primary, borderRadius: 6, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 12 },
   groupInvitationAcceptText: { color: t.link, fontSize: 13, fontWeight: '700' },
-  memberChipFlow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 18 },
-  memberChip: { maxWidth: '100%', minHeight: 38, flexDirection: 'row', alignItems: 'center', gap: 6, borderRadius: 20, ...glassChip(t, t.secondaryGlass), paddingHorizontal: 10, paddingVertical: 6 },
+  // 261222_42: 멤버 판(묶음 사이 14) + 판 안 칩(chipInPanel, 높이 36, 둥글기 18, 좌우 10, 간격 8, 그림자 없음)
+  memberPanel: { paddingHorizontal: 16, paddingVertical: 14, marginBottom: 12, gap: 14 },
+  groupActionGap: { marginBottom: 6 },
+  memberChipFlow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  memberChip: { maxWidth: '100%', minHeight: 36, flexDirection: 'row', alignItems: 'center', gap: 6, borderRadius: 18, ...chipInPanel(t), paddingHorizontal: 10, paddingVertical: 6 },
   memberChipPending: { borderColor: t.primary, backgroundColor: t.primaryPale },
   memberChipRemoved: { borderColor: t.line, backgroundColor: t.neutralPale },
-  memberChipName: { maxWidth: 150, color: t.ink, fontSize: 12, fontWeight: '700', flexShrink: 1 },
-  memberChipBadge: { color: t.primaryPaleText, fontSize: 10, fontWeight: '800' },
-  memberChipMeta: { color: t.glassMuted, fontSize: 10, fontWeight: '700' },
-  memberChipPendingText: { color: t.primaryPaleText, fontWeight: '800' },
-  memberChipRemovedText: { color: t.glassMuted, fontWeight: '800' },
+  memberChipName: { maxWidth: 150, color: t.ink, fontSize: 13, fontWeight: '700', flexShrink: 1 },
+  memberChipBadge: { color: t.chipOwnerText, fontSize: 11, fontWeight: '800' },
+  memberChipMeta: { color: t.glassMuted, fontSize: 11, fontWeight: '700' },
   dashboardStatsRow: { flexDirection: 'row', gap: 8, marginBottom: 18 },
   dashboardStat: { flex: 1, minWidth: 0, minHeight: 80, paddingHorizontal: 14, paddingVertical: 13, justifyContent: 'center' },
   dashboardStatLabel: { color: t.glassMuted, fontSize: 11, fontWeight: '700' },
@@ -7670,7 +7703,10 @@ const createAppStyles = (t: Theme) => StyleSheet.create({
   summaryLabel: { color: t.glassMuted, fontWeight: '700', fontSize: 13 },
   tripStatusRow: { flexDirection: 'row', alignItems: 'center', marginTop: 12, gap: 6, flexWrap: 'wrap' },
   tripPhaseBadge: { minHeight: 24, justifyContent: 'center', paddingHorizontal: 9, borderRadius: 12 },
-  tripPhasePlanned: glassChip(t, t.secondaryGlass),
+  tripPhasePlanned: chipInPanel(t),
+  // 261222_42: 여행 상세 요약 판 안 상태 칩 — 높이 26, 글자 12/700
+  tripPhaseBadgeInPanel: { minHeight: 26, borderRadius: 13, paddingHorizontal: 10 },
+  tripPhaseBadgeTextInPanel: { fontSize: 12, fontWeight: '700' },
   tripPhaseActive: glassChip(t, t.glassChipProgress),
   tripPhaseEnded: glassChip(t, t.secondaryGlass),
   tripPhaseBadgeText: { color: t.ink, fontSize: 10, fontWeight: '700' },

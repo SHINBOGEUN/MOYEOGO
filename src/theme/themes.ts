@@ -154,6 +154,17 @@ export type Theme = {
   secondaryGlass: string;
   /** v4d: 보조·원 버튼 가운데 (원형) */
   secondaryGlassCore: string;
+  /** 261222_42: 사진 위 보조·위험 버튼·소제목·머리줄 알약 가장자리 (판 안 보조 버튼은 secondaryGlass 그대로) */
+  photoSecondaryGlass: string;
+  /** 261222_42: 사진 위 보조 버튼 글자 밑 (26~74%, 원은 이 한 색) */
+  photoSecondaryGlassCore: string;
+  /** 261222_42: 사진 위(floating) 위험 버튼 글자·! 아이콘 */
+  dangerOnGlass: string;
+  /** 261222_42: 판 안 칩 채움 / 1px 테두리 (멤버 칩, 여행 예정·D-day 칩) */
+  chipInPanel: string;
+  chipInPanelLine: string;
+  /** 261222_42: 칩 안 "모임장" 글자 */
+  chipOwnerText: string;
   /** 유리 주·정산 버튼 글자 (v4d: A는 #1A1405, C·B 흰색) */
   onPrimaryGlass: string;
   /** 유리 보조 버튼 글자 */
@@ -425,6 +436,12 @@ export const themes: Record<ThemeId, Theme> = {
     successGlassCore: 'rgba(27,90,61,0.88)',
     secondaryGlass: 'rgba(255,255,255,0.12)',
     secondaryGlassCore: 'rgba(255,255,255,0.42)',
+    photoSecondaryGlass: 'rgba(255,255,255,0.22)',
+    photoSecondaryGlassCore: 'rgba(255,255,255,0.68)',
+    dangerOnGlass: '#8E1E18',
+    chipInPanel: 'rgba(255,255,255,0.30)',
+    chipInPanelLine: 'rgba(15,42,58,0.16)',
+    chipOwnerText: '#084A50',
     onPrimaryGlass: '#FFFFFF',
     onSecondaryGlass: '#0F2A3A',
     buttonSpecular: 'rgba(255,255,255,0.28)',
@@ -532,6 +549,12 @@ export const themes: Record<ThemeId, Theme> = {
     successGlassCore: 'rgba(76,195,143,0.80)',
     secondaryGlass: 'rgba(16,18,32,0.10)',
     secondaryGlassCore: 'rgba(16,18,32,0.52)',
+    photoSecondaryGlass: 'rgba(16,18,32,0.24)',
+    photoSecondaryGlassCore: 'rgba(16,18,32,0.64)',
+    dangerOnGlass: '#FFC2CB',
+    chipInPanel: 'rgba(255,255,255,0.08)',
+    chipInPanelLine: 'rgba(255,255,255,0.18)',
+    chipOwnerText: '#FFF0C8',
     onPrimaryGlass: '#1A1405',
     onSecondaryGlass: '#FFFFFF',
     buttonSpecular: 'rgba(255,255,255,0.14)',
@@ -640,6 +663,12 @@ export const themes: Record<ThemeId, Theme> = {
     successGlassCore: 'rgba(27,90,61,0.88)',
     secondaryGlass: 'rgba(255,252,245,0.12)',
     secondaryGlassCore: 'rgba(255,252,245,0.40)',
+    photoSecondaryGlass: 'rgba(255,252,245,0.22)',
+    photoSecondaryGlassCore: 'rgba(255,252,245,0.68)',
+    dangerOnGlass: '#8E1E18',
+    chipInPanel: 'rgba(255,252,245,0.30)',
+    chipInPanelLine: 'rgba(32,34,31,0.16)',
+    chipOwnerText: '#7A2A1E',
     onPrimaryGlass: '#FFFFFF',
     onSecondaryGlass: '#20221F',
     buttonSpecular: 'rgba(255,255,255,0.28)',

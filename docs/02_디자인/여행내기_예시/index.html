@@ -142,13 +142,11 @@ input.txt{width:100%;height:48px;border-radius:14px;border:1px solid rgba(255,25
 .rtk.focus .rt-finish b{opacity:0}
 .rn .gap{font:800 10px var(--f);color:#5A3E14;background:rgba(255,255,255,.85);border-radius:6px;padding:0 4px;margin-top:-4px}.rn .gap:empty{display:none}
 .rn.behind .sp{transform:scale(.62);transform-origin:50% 100%;opacity:.8}
-.rn.fight::after{content:"";position:absolute;inset:-4px -2px 4px;border-radius:12px;box-shadow:0 0 0 2px rgba(184,68,42,.7)}
 .rtz{position:absolute;inset:0;will-change:transform}
 .rtv{position:absolute;inset:0;pointer-events:none;opacity:0;z-index:2}
 .rt-hud{position:absolute;right:8px;top:8px;font:800 12px var(--f);color:var(--ink);background:rgba(255,255,255,.8);padding:3px 10px;border-radius:999px;z-index:3}
 .rt-names{transition:opacity .25s;position:absolute;left:0;right:0;bottom:0;height:24px;display:flex;background:rgba(255,255,255,.55);z-index:3}
 .rt-names span{flex:1;margin:3px 2px;border-radius:6px;font:800 11px var(--f);display:flex;align-items:center;justify-content:center;white-space:nowrap;overflow:hidden}
-.rtk.slow{box-shadow:inset 0 0 0 3px rgba(184,68,42,.6),inset 0 0 40px rgba(184,68,42,.25)}
 .count{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font:800 56px var(--f);color:var(--teal);text-shadow:0 2px 0 #fff;pointer-events:none}
 /* 발표 */
 .spot{position:absolute;inset:0;background:rgba(5,20,28,.35);opacity:0;transition:opacity .4s;pointer-events:none;z-index:30}
@@ -380,31 +378,49 @@ async function roulette(){
 function monotone(xs,ys){const n=xs.length,d=[],m=[];for(let i=0;i<n-1;i++)d.push((ys[i+1]-ys[i])/(xs[i+1]-xs[i]));
   m[0]=d[0];m[n-1]=d[n-2];for(let i=1;i<n-1;i++)m[i]=d[i-1]*d[i]<=0?0:(d[i-1]+d[i])/2;
   for(let i=0;i<n-1;i++){if(d[i]===0){m[i]=m[i+1]=0;continue}const a=m[i]/d[i],b=m[i+1]/d[i],h=a*a+b*b;if(h>9){const t=3/Math.sqrt(h);m[i]=t*a*d[i];m[i+1]=t*b*d[i]}}
-  return x=>{let i=Math.min(n-2,Math.max(0,xs.findIndex((v,j)=>x>=v&&x<=xs[j+1])));if(x>=xs[n-1])i=n-2;const h=xs[i+1]-xs[i],t=(x-xs[i])/h,t2=t*t,t3=t2*t;
+  return x=>{if(x>=xs[n-1])return ys[n-1]+m[n-1]*(x-xs[n-1]); // 끝 뒤는 직선(뒤로 가지 않음)
+    let i=Math.min(n-2,Math.max(0,xs.findIndex((v,j)=>x>=v&&x<=xs[j+1])));const h=xs[i+1]-xs[i],t=(x-xs[i])/h,t2=t*t,t3=t2*t;
     return (2*t3-3*t2+1)*ys[i]+(t3-2*t2+t)*h*m[i]+(-2*t3+3*t2)*ys[i+1]+(t3-t2)*h*m[i+1]}}
-function racePlan(){
+// 261222 v3: 꼴찌 후보를 막판 슬로 전까지 숨김 + 경계 두 명의 간발 승부. 결과(final)는 먼저 정하고 바꾸지 않는다.
+// 끝맺음: 막판 역전 45% / 뒤집혔다 다시 22% / 겨우 버팀 23% / 셋 엉킴 10%(엉킴 안의 두 명은 역전·재역전 반반).
+// 위치 = 경주 시간 t의 단조 함수(모든 키프레임 y가 늘어남 + 단조 3차 보간). 속도는 기준 페이스 ±30% 안.
+const RACE_V=1/11.4,RACE_TF=11.6; // 기준 페이스(100m/11.4초), 경계 두 명 중 앞(탈출)의 통과 시각
+const PAIR_PROFILE={ // [결승 기준 상대 시각(초), 탈출A − 첫 사요B 거리(m)] — 마지막 값은 통과 차이 dE
+  '막판 역전':[[-1.2,-0.8],[-0.7,-0.7],[-0.42,-0.42],[-0.2,0],[0,'dE']],
+  '뒤집혔다 다시':[[-1.2,0.7],[-0.7,0.55],[-0.5,0],[-0.34,-0.3],[-0.18,0],[0,'dE']],
+  '겨우 버팀':[[-1.2,1.0],[-0.7,0.85],[-0.35,0.55],[-0.12,0.32],[0,'dE']]};
+function pickEnding(n,k){const r=Math.random(),canTangle=n-k-2>=0||k>=2;
+  if(r<.10&&canTangle)return '셋 엉킴';return r<.55?'막판 역전':r<.77?'뒤집혔다 다시':'겨우 버팀'}
+function racePlan(forceE){
   const n=R.people.length,k=R.k,others=shuffle(R.people.filter(p=>!R.winners.includes(p)));
-  const final=[...others,...shuffle(R.winners)];      // 마지막 k명 = 사는 사람
-  const bottom=final.slice(Math.max(0,n-k-1));          // 꼴찌 싸움 = 사는 사람 k + 빠져나갈 1명
-  const WT=[0,1.6,3.2,4.8,6.4,8.0,9.4,10.6,11.6];       // 경주 시간(초). 9.4부터 슬로모션
-  const ranks=[];let prevLead=null,changes=0;
-  for(let j=1;j<WT.length-1;j++){let ord;
-    if(j<=4){do{ord=shuffle(R.people)}while(j>1&&ord[0]===prevLead&&Math.random()<.85)}
-    else{ // 뒤쪽 = 꼴찌 싸움 무리(순서는 계속 뒤섞임), 앞쪽 = 나머지
-      const top=shuffle(final.filter(p=>!bottom.includes(p)));let bot=shuffle(bottom);
-      if(j===WT.length-2&&bottom.length>k&&Math.random()<.7){const esc1=bottom[0];bot=[...bot.filter(p=>p!==esc1),esc1]} // 막판 역전: 빠져나갈 사람이 직전엔 꼴찌
-      ord=[...top,...bot]; if(j===WT.length-2&&top.length>1&&Math.random()<.5&&ord[0]===final[0])[ord[0],ord[1]]=[ord[1],ord[0]]}
-    if(prevLead&&ord[0]!==prevLead)changes++;prevLead=ord[0];ranks.push(ord)}
-  ranks.push(final);
-  const spreadAt=j=>j<=4?.10:j<=6?.07:.05,KW=WT.slice(0,-1);   // 10.6초까지는 공통 순위 지점
-  const top=n-bottom.length,FIN=final.map((p,r)=>r<top?10.8+r*0.16:10.8+top*0.16+0.10+(r-top)*0.12); // 결승선 통과 시각(경주 시간) = 순위 그대로
-  const fns={};let END=0;
+  const final=[...others,...shuffle(R.winners)];      // 마지막 k명 = 사는 사람 (이후 바꾸지 않음)
+  const iA=n-k-1,iB=n-k,A=final[iA],B=final[iB],v=RACE_V,Tf=RACE_TF,rnd=(a,b)=>a+Math.random()*(b-a);
+  const E=forceE||pickEnding(n,k);
+  const pairE=E==='셋 엉킴'?(Math.random()<.5?'막판 역전':'뒤집혔다 다시'):E;
+  const dE=pairE==='겨우 버팀'?rnd(.30,.38):pairE==='뒤집혔다 다시'?rnd(.36,.5):rnd(.36,.6); // 통과 차이(m) ≤ 몸 반 개(0.75m)
+  const sj=rnd(.85,1.15),prof=PAIR_PROFILE[pairE].map(([t,d])=>[t,d==='dE'?dE:d*sj]);
+  const TpB=Tf+dE/100/v;                               // B 통과 = A 통과 + 차이÷페이스
+  let C=null,iC=-1,FC=0;                               // 셋 엉킴의 세 번째: 앞 탈출자(안전) 우선, 없으면 둘째 사요
+  const cEnd=rnd(.25,.4);if(E==='셋 엉킴'){if(n-k-2>=0){iC=n-k-2;FC=Tf-cEnd/100/v}else{iC=n-k+1;FC=TpB+cEnd/100/v}C=final[iC]} // 세 번째는 0.2~0.4m 차이
+  const FIN=final.map((p,r)=>r===iA?Tf:r===iB?TpB:r===iC?FC:r<iA?Tf-.16-(iA-1-r)*.06:Math.max(TpB,FC)+.16+(r-iB-1)*.10);
+  const L=t=>1-v*(Tf-t)-dE/200;                         // 두 명의 가운데
+  const WT=[1.6,3.2,4.8,6.4,8.0],ranks=WT.map(()=>shuffle(R.people)); // 8초까지 순위는 완전 무작위(꼴찌 무리 없음)
+  const fns={};let END=0;const ctr=FIN.reduce((a,b)=>a+b,0)/n;
   final.forEach((p,r)=>{const xs=[0],ys=[0];
-    for(let j=1;j<KW.length;j++){const ord=ranks[j-1],c=KW[j]/11.6*.97,sp=spreadAt(j),q=ord.indexOf(p);
-      let gap=q*sp/Math.max(1,n-1);if(j>=5&&bottom.includes(p))gap=top*sp/Math.max(1,n-1)+(q-top)*0.006+0.01;xs.push(KW[j]);ys.push(c-gap)}
-    xs.push(FIN[r],FIN[r]+0.5);ys.push(1,1.05);END=Math.max(END,FIN[r]+0.5);fns[p.i]=monotone(xs,ys)});
-  return {WT,fns,final,bottom,ranks,changes,END,FIN};
+    WT.forEach((t,j)=>{const sp=j<=2?.07:j===3?.06:.045,q=ranks[j].indexOf(p);xs.push(t);ys.push(v*t-q*sp/Math.max(1,n-1))});
+    const own=1-v*(FIN[r]-9.4),mid=1-v*(ctr-9.4);const base94=mid+.25*(L(9.4)-mid)+rnd(-.003,.003),cOff=iC<iA?(prof[0][1]/200-.008):(-prof[0][1]/200+.007);
+    xs.push(9.4);ys.push((p===A||p===B)?base94+(p===A?prof[0][1]:-prof[0][1])/200:p===C?base94+cOff:mid+rnd(-.015,.015)); // 9.4초: 두 명 말고는 무리 안 무작위 자리(±1.5m) — 이때 맨 뒤는 결과와 무관 // 9.4초: 뭉친 무리(마지막 차이의 60% ± 0.8m, 순서 섞임)
+    if(p===A||p===B){prof.forEach(([rt,d])=>{xs.push(Tf+rt);ys.push(L(Tf+rt)+(p===A?d:-d)/200)});if(p===B){xs.push(TpB);ys.push(1)}}
+    else if(p===C){const safe=iC<iA,off=safe?[[-1.2,-0.8],[-0.7,-0.45],[-0.35,0],[-0.15,.22]]:[[-1.2,.7],[-0.7,.45],[-0.35,.1],[-0.15,-.12]]; // 기준 = A(안전 쪽) 또는 B(사요 쪽) 위치
+      const dAt=rt=>{for(let q=0;q<prof.length-1;q++)if(rt<=prof[q+1][0]){const [t0,d0]=prof[q],[t1,d1]=prof[q+1];return d0+(d1-d0)*(rt-t0)/(t1-t0)}return dE};
+      off.forEach(([rt,o])=>{const ref=L(Tf+rt)+(safe?1:-1)*dAt(rt)/200;xs.push(Tf+rt);ys.push(ref+o/100)});xs.push(FC);ys.push(1)}
+    else{xs.push(FIN[r]);ys.push(1)}
+    if(xs[xs.length-1]!==FIN[r]){xs.push(FIN[r]);ys.push(1)} // A: 프로필 끝(0초)=통과
+    xs.push(FIN[r]+.5);ys.push(1+v*.5);END=Math.max(END,FIN[r]+.5);fns[p.i]=monotone(xs,ys)});
+  return {WT,fns,final,A,B,C,E,pairE,dE,FIN,Te:Tf,Tp:Math.max(TpB,iC>iB?FC:0),END};
 }
+const raceRate=pl=>{const s=(a,b,x)=>{const q=Math.max(0,Math.min(1,(x-a)/(b-a)));return q*q*(3-2*q)};
+  return x=>1-.5*s(10.0,10.5,x)-.30*s(pl.Te-.80,pl.Te-.50,x)+.80*s(pl.Tp+.04,pl.Tp+.40,x)};
 /* ───────── 달리기 v2 (261222 사용자: 가로 트랙은 짧고 이상, 동그라미 말 별로) ─────────
    세로 트랙(아래→위 100m) + 카메라가 선두 무리 → 꼴찌 싸움을 따라감. 흐르는 것은 반복 띠(줄무늬)와 거리 표시 층 하나의 이동뿐.
    캐릭터 8종 = 모닥불 친구들(캠핑 동물). 사람 색 = 목도리 + 이름표. 배정은 판마다 무작위(결과와 무관). */
@@ -454,10 +470,10 @@ async function race(){
   wm+=`<div class="rt-start" style="top:${-0*sc}px"></div><div class="rt-finish" style="top:${-TR*sc-6}px"><b>결승</b></div>`;world.innerHTML=wm;
   const box=document.getElementById('runners');
   box.innerHTML=R.people.map((p,j)=>`<div class="rn${j===0?' edgeL':j===n-1?' edgeR':''}" id="r${p.i}" style="left:${j*lw+(lw-cw)/2}px;width:${cw}px"><span class="rk" id="k${p.i}"></span><span class="nt" id="n${p.i}" style="background:${p.color[0]};color:${p.color[1]}">${esc(short(p.name,4))}</span><div class="sp" id="s${p.i}">${critSVG(p.kind,p.color[0],'normal',0,cw)}</div><span class="gap" id="g${p.i}"></span></div>`).join('');
-  const plan=racePlan(),mOf=(p,t)=>Math.min(TR*1.015,plan.fns[p.i](Math.min(t,plan.END))*TR);
+  const plan=racePlan(S.forceEnd),mOf=(p,t)=>Math.min(TR*1.015,plan.fns[p.i](Math.min(t,plan.END))*TR);
   const camAt=t=>{const ms=R.people.map(p=>mOf(p,t)).sort((a,b)=>b-a),lead=(ms[0]+(ms[1]??ms[0]))/2,
-      mb=plan.bottom.reduce((a,p)=>a+mOf(p,t),0)/plan.bottom.length,q=Math.max(0,Math.min(1,(t-6)/2)),w=q*q*(3-2*q);
-      return Math.max(-1.2,Math.min(TR-0.66*Vm,(1-w)*(lead-0.70*Vm)+w*(mb-0.30*Vm)))};
+      mb=(mOf(plan.A,t)+mOf(plan.B,t))/2,mid=ms.reduce((a,b)=>a+b,0)/ms.length,q=Math.max(0,Math.min(1,(t-(plan.Te-1.1))/.4)),w=q*q*(3-2*q); // 0.2배 직전까지는 무리 전체(평균), 그 뒤 두 명
+      return Math.max(-1.2,Math.min(TR-0.66*Vm,(1-w)*Math.min(lead-0.62*Vm,mid-0.45*Vm)+w*(mb-0.30*Vm)))};
   const Y={};const place=(t,faceOf,poseOf,bt=t)=>{const cam=camAt(t);world.style.transform=`translateY(${H+cam*sc}px)`;
     band.style.transform=`translateY(${((cam*sc)%(2*sc))-2*sc}px)`; // 2m 간격 줄무늬 띠: 한 주기 안에서만 이동
     const ms=R.people.map(p=>mOf(p,t)),lead=Math.max(...ms);hud.textContent=lead>=TR?'결승!':`남은 거리 ${Math.ceil(TR-lead)}m`;
@@ -472,11 +488,10 @@ async function race(){
   const cnt=document.getElementById('count');
   for(const s of ['3','2','1','출발!']){cnt.textContent=s;buzz(10);await sleep(s==='출발!'?350:500)}cnt.textContent='';if(!alive(g0))return;
   // 배속(경주 시간 x의 함수): 1 → 10.0~10.5초 0.5배 → 꼴찌를 가르는 두 명(탈출할 1명·첫 사요) 결승 0.80~0.50초 전에 0.2배 → 둘 다 통과 0.04~0.40초 뒤 1배
-  const SLOW=10.2,smt=(a,b,x)=>{const q=Math.max(0,Math.min(1,(x-a)/(b-a)));return q*q*(3-2*q)},Te=plan.FIN[n-R.k-1],Tp=plan.FIN[n-R.k];
-  const rate=x=>1-.5*smt(10.0,10.5,x)-.30*smt(Te-.80,Te-.50,x)+.80*smt(Tp+.04,Tp+.40,x);
+  const SLOW=10.2,Tp=plan.Tp,rate=raceRate(plan);
   const MAP=[0];{let x=0;while(x<plan.END+.5){x+=rate(x)/240;MAP.push(x)}} // 실제 1/240초마다 경주 시간
   const real2race=t=>MAP[Math.min(MAP.length-1,Math.floor(t*240))];
-  const pairA=plan.final[n-R.k-1],pairB=plan.final[n-R.k],rtz=document.getElementById('rtz'),rtv=document.getElementById('rtv');
+  const pairA=plan.A,pairB=plan.B,rtz=document.getElementById('rtz'),rtv=document.getElementById('rtv');
   // 확대 제한: 두 명(캐릭터+머리 위 이름표+싸움 고리)의 상자가 확대 뒤에도 무대 안(여백 6, 아래 이름줄 위)에 온전히 들어오게.
   // s ≤ (W−12)/상자 폭, s ≤ (H−24−12)/상자 높이, 최대 1.16. 1.04 미만이면 확대 없이 어둡게만. 위치(tx,ty)는 두 명 중심을 고정하려다 상자가 나가면 안쪽으로 밀어 넣음.
   const pairBox=()=>{const bx=[pairA,pairB].map(p=>{const j=R.people.indexOf(p),tw=document.getElementById('n'+p.i).offsetWidth,w=Math.max(cw+8,tw),cx=j*lw+lw/2;return [cx-w/2,cx+w/2,Y[p.i]-ch/2-22,Y[p.i]+ch/2+6]});
@@ -495,15 +510,16 @@ async function race(){
       const ord=R.people.map(p=>({p,m:mOf(p,rt2)})).sort((a,b)=>b.m-a.m),rank={};ord.forEach((o,r)=>{rank[o.p.i]=r;if(prevRank[o.p.i]!=null&&r<prevRank[o.p.i])gainAt[o.p.i]=rt2;prevRank[o.p.i]=r});
       ord.forEach(({p,m})=>{if(m>=TR&&!done[p.i]){done[p.i]=++fin;const k=document.getElementById('k'+p.i);k.textContent=fin+'등';buzz(fin>n-R.k?60:8);if(fin>n-R.k){k.classList.add('buy');addTray(p.name)}if(p===pairA||p===pairB){const t=document.getElementById('n'+p.i);t.textContent=short(p.name,4)+' '+fin+'등';if(fin>n-R.k){t.style.background='#B8442A';t.style.color='#fff'}k.textContent=''}}});
       const L=ord[0].p;if(rt2<SLOW&&L!==lead){if(lead){talk(`${CRIT[L.kind].n} ${short(L.name,5)} 역전! 선두로`);buzz(15)}lead=L}
-      place(rt2,(p)=>{if(done[p.i])return done[p.i]===1?'first':done[p.i]>n-R.k?'last':'normal';if(rt2>6.4&&plan.bottom.includes(p))return rt2-(gainAt[p.i]??-9)<.8?'push':'tired';
+      place(rt2,(p)=>{if(done[p.i])return done[p.i]===1?'first':done[p.i]>n-R.k?'last':'normal';if(rt2-(gainAt[p.i]??-9)<.8)return 'push';if(rt2>6.4&&rank[p.i]>=n-2&&n>2)return 'tired'; // 지친 표정 = 지금 뒤 두 명(결과와 무관)
           if(rank[p.i]===0)return 'first';return rt2-(gainAt[p.i]??-9)<.8?'push':'normal'},(p)=>done[p.i]?0:Math.floor(rt2<SLOW?rt2*8:realT*5)%2,realT);
       const fo=Math.max(0,Math.min(1,(.5-rate(rt2))/.3));focus(fo); // 확대·주변 어둡게(두 명이 늘 온전히 보이게 제한)
       if(fo>.5&&!talked.p){talked.p=1;talk(`${short(pairA.name,4)} vs ${short(pairB.name,4)} — 누가 먼저?`,true)}
       if(fo<.05&&talked.p&&!talked.q&&rt2>Tp){talked.q=1}
-      if(rt2>6.4&&!talked.b){talked.b=1;talk(`꼴찌 싸움: ${plan.bottom.map(p=>short(p.name,4)).join(' · ')}`,true);plan.bottom.forEach(p=>document.getElementById('r'+p.i).classList.add('fight'))}
-      if(rt2>=SLOW&&!talked.s){talked.s=1;talk('결승선 앞! 슬로모션',true);rt.classList.add('slow')}
+      if(rt2>8.0&&!talked.b){talked.b=1;talk('막판! 아직 아무도 몰라요')}
+      if(rt2>=SLOW&&!talked.s){talked.s=1;talk('결승선 앞! 슬로모션',true)}
+      if(fo>.5&&!done[pairA.i]&&!done[pairB.i]){const ahead=mOf(pairA,rt2)>=mOf(pairB,rt2)?pairA:pairB;if(talked.ah&&talked.ah!==ahead){talk(`${short(ahead.name,4)} 앞으로!`,true);buzz(12)}talked.ah=ahead} // 실시간 역전 해설
       if(fin<n)rafs.push(tick(step));else res()};rafs.push(tick(step))});
-  if(!alive(g0))return;rt.classList.remove('slow');talk(`꼴찌 확정!`,true);await sleep(900);announce();
+  if(!alive(g0))return;talk(`${({'막판 역전':'막판 역전!','뒤집혔다 다시':'다시 뒤집었다!','겨우 버팀':'겨우 버텼다!','셋 엉킴':'셋이 한꺼번에!'})[plan.E]} 차이 ${plan.dE.toFixed(1)}m`,true);await sleep(1300);announce();
 }
 
 /* ───────── 사다리: 한 명씩, 도착 칸은 닿을 때 공개 ───────── */
@@ -600,17 +616,34 @@ function render(){stopAll();barSlot.innerHTML='';
 document.addEventListener('visibilitychange',()=>{if(document.hidden&&S.screen==='play'){S.screen='setup';render()}});
 // 확인용: 주소 끝 #game=race&n=8&k=2&wide=1&rm=1&go=1
 (()=>{const q=new URLSearchParams(location.hash.slice(1));if(q.get('n'))S.members=+q.get('n');if(q.get('k'))S.k=+q.get('k');if(q.get('game'))S.game=q.get('game');
+ if(q.get('end'))S.forceEnd=q.get('end');if(q.get('seed')){let x=+q.get('seed')>>>0;Math.random=()=>{x=(x+0x6D2B79F5)>>>0;let t=x;t=Math.imul(t^t>>>15,t|1);t^=t+Math.imul(t^t>>>7,t|61);return((t^t>>>14)>>>0)/4294967296}} // 캡처용 고정 난수
  if(q.get('wide')){S.wide=true;phone.classList.add('wide')}if(q.get('rm')){S.rm=true;phone.classList.add('rm')}})();
 // 확인용 자가 시험: #test=1 → 룰렛 끝 칸·단조성, 달리기 최종 순위·선두 교체 수를 검사
 if(new URLSearchParams(location.hash.slice(1)).get('test')){let bad=0,nonmono=0,cnt={},lc=[],rbad=0;
  let back=0,speedUp=0;for(let k=0;k<3000;k++){const n=2+Math.floor(Math.random()*19),idx=Math.floor(Math.random()*n),cur=Math.random()*360,pl=spinPlan(cur,idx,n,k%2===0);cnt[pl.E]=(cnt[pl.E]||0)+1;
   const fin=((cur-pl.f(pl.dur))%360+360)%360;if(Math.floor(fin/(360/n))!==idx)bad++;
   let prev=-1e9,pv=1e9,ps=pl.f(0);for(let t=0;t<=pl.dur+1e-9;t+=1/120){const x=pl.f(t);if(x<prev-1e-9)back++;prev=x;if(t-1/120>=pl.accelEnd){const sp=(x-ps)*120;if(sp>pv+1e-6)speedUp++;pv=sp}ps=x}}
- for(let k=0;k<300;k++){const n=2+Math.floor(Math.random()*7);R={people:ALL.slice(0,n).map((name,i)=>({name,i,color:PAL[i%6]})),k:1+Math.floor(Math.random()*(n-1))};R.winners=shuffle(R.people).slice(0,R.k);
-  const pl=racePlan(),END=pl.END;const fin=R.people.map(p=>({p,t:(()=>{for(let t=0;t<=END+.01;t+=.005)if(pl.fns[p.i](t)>=1)return t;return 99})()})).sort((a,b)=>a.t-b.t);
-  const buyers=new Set(fin.slice(n-R.k).map(x=>x.p.i));if(!R.winners.every(w=>buyers.has(w.i)))rbad++;
-  let lead=null,ch=0;for(let t=0.3;t<9.4;t+=.02){const L=R.people.reduce((a,b)=>pl.fns[b.i](t)>pl.fns[a.i](t)?b:a);if(lead&&L!==lead)ch++;lead=L}lc.push(ch)}
- document.body.insertAdjacentHTML('afterbegin',`<pre id="T">ROULETTE 멈춘칸틀림=${bad}/3000 각도줄어듦=${back} 속도다시늘어남=${speedUp} endings=${JSON.stringify(cnt)}\nRACE wrongBuyers=${rbad}/300 leadChanges min=${Math.min(...lc)} avg=${(lc.reduce((a,b)=>a+b)/lc.length).toFixed(1)}</pre>`)}
+ const RT={N:2000,wrong:0,back:0,leadWin:0,ends:{},gapMin:9,gapMax:0,flipsLate:0,tangle3:0,spMax:0,spMin:9,dur:[],lc:[],h94:0,h98:0,hb:0};
+ for(let k=0;k<RT.N;k++){const n=2+Math.floor(Math.random()*7);R={people:ALL.slice(0,n).map((name,i)=>({name,i,color:PAL[i%6]})),k:1+Math.floor(Math.random()*(n-1))};R.winners=shuffle(R.people).slice(0,R.k);
+  const pl=racePlan(),END=pl.END,dt=.002,cross={},f=pl.fns;RT.ends[pl.E]=(RT.ends[pl.E]||0)+1;
+  R.people.forEach(p=>{let prev=-1,pt=f[p.i](0);for(let t=0;t<=END;t+=dt){const y=f[p.i](t);if(y<prev-1e-9)RT.back++;
+    if(t>9.4&&y<1){const sp=(y-prev)/dt/RACE_V;RT.spMax=Math.max(RT.spMax,sp);RT.spMin=Math.min(RT.spMin,sp)}
+    if(cross[p.i]==null&&y>=1)cross[p.i]=t;prev=y}});
+  const lastAt=T=>R.people.reduce((a,b)=>f[b.i](T)<f[a.i](T)?b:a);if(R.winners.includes(lastAt(9.4)))RT.h94++;if(R.winners.includes(lastAt(9.8)))RT.h98++;RT.hb+=R.k/n;
+  const ord=[...R.people].sort((a,b)=>cross[a.i]-cross[b.i]);if(ord.some((p,r)=>p!==pl.final[r]))RT.wrong++;
+  const rate=raceRate(pl);let xr=0;for(let x=9;x<pl.Te;x+=dt)if(rate(x)<=.35){xr=x;break} // 두 명이 드러나는 순간(확대 절반)
+  if(f[pl.A.i](xr)>=f[pl.B.i](xr))RT.leadWin++;
+  let sw=0,last=null;for(let x=xr;x<=cross[pl.A.i];x+=dt){const s2=Math.sign(f[pl.A.i](x)-f[pl.B.i](x));if(s2&&last&&s2!==last)sw++;if(s2)last=s2}if(sw>0)RT.flipsLate++;
+  const gm=(cross[pl.B.i]-cross[pl.A.i])*RACE_V*100;RT.gapMin=Math.min(RT.gapMin,gm);RT.gapMax=Math.max(RT.gapMax,gm);
+  if(pl.C){const ts=[cross[pl.A.i],cross[pl.B.i],cross[pl.C.i]];if(Math.max(...ts)-Math.min(...ts)<=.15)RT.tangle3++}
+  let real=0;for(let x=0;x<Math.max(...Object.values(cross));x+=dt)real+=dt/rate(x);RT.dur.push(real);
+  let lead=null,ch=0;for(let t=0.3;t<9.4;t+=.02){const L=R.people.reduce((a,b)=>f[b.i](t)>f[a.i](t)?b:a);if(lead&&L!==lead)ch++;lead=L}RT.lc.push(ch)}
+ const pc=x=>(100*x/RT.N).toFixed(1)+'%',avg=a=>(a.reduce((x,y)=>x+y,0)/a.length).toFixed(1);
+ document.body.insertAdjacentHTML('afterbegin',`<pre id="T">ROULETTE 멈춘칸틀림=${bad}/3000 각도줄어듦=${back} 속도다시늘어남=${speedUp} endings=${JSON.stringify(cnt)}
+RACE 결과틀림=${RT.wrong}/${RT.N} 뒤로간적=${RT.back} 드러날때앞선쪽승률=${pc(RT.leadWin)} 드러난뒤순위뒤집힘있음=${pc(RT.flipsLate)}
+RACE 끝맺음=${Object.entries(RT.ends).map(([k,v])=>k+':'+pc(v)).join(' ')} 셋0.15초안=${RT.tangle3}/${RT.ends['셋 엉킴']||0}
+RACE 통과차이 ${RT.gapMin.toFixed(2)}~${RT.gapMax.toFixed(2)}m 막판(9.4초~)속도배율 ${RT.spMin.toFixed(2)}~${RT.spMax.toFixed(2)} 실제시간 평균${avg(RT.dur)}초 최대${Math.max(...RT.dur).toFixed(1)}초 선두교체 평균${avg(RT.lc)}
+RACE 맨뒤=사는사람 9.4초 ${pc(RT.h94)} 9.8초 ${pc(RT.h98)} (무작위 ${pc(RT.hb)})</pre>`)}
 render();if(new URLSearchParams(location.hash.slice(1)).get('go'))begin();
 </script>
 </body>

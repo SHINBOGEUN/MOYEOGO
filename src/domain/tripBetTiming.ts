@@ -66,17 +66,47 @@ export const TRIP_BET_TIMING = {
     activeTagMs: 200,
   },
   draw: {
-    /** 카드 뒤집기와 카드 사이 간격 */
-    flipMs: 400,
-    flipStaggerMs: 60,
+    /** 구성안 v2 §4-4. 한 장: 들어 올림 → 흔들림 → 뒤집기 → 쉼 */
+    liftMs: 250,
+    shakeMs: 500,
+    /** 남은 제비 3장 이하일 때 흔들림 */
+    tenseShakeMs: 1000,
+    shakePeriodMs: 250,
+    flipMs: 350,
+    passRestMs: 500,
+    buyRestMs: 900,
+    /** 마지막 두 장 대결: 흔들림 → 빠른 흔들림 → 첫 장 천천히 뒤집기 → 쉼 → 둘째 장 */
+    duelShakeMs: 1200,
+    duelFastShakeMs: 1000,
+    fastShakePeriodMs: 140,
+    duelFirstFlipMs: 800,
+    duelGapMs: 1000,
+    /** 남은 제비가 모두 사요일 때 흔든 뒤 한꺼번에 */
+    allBuyShakeMs: 1400,
+    /** 다 연 뒤 결과로 넘어가기까지 */
+    endDelayMs: 800,
   },
   race: {
-    /** 1등 도착 시각 + 등수마다 더하는 간격 */
-    firstFinishMs: 4200,
-    finishGapMs: 260,
-    /** 속도가 바뀌는 지점(전체 거리 비율) */
-    speedChangeAt: [0.4, 0.75] as const,
-    resultDelayMs: 1100,
+    /** 구성안 v2 §4-2. 카운트다운 3·2·1(각 500) + 출발!(350) */
+    countdownStepMs: 500,
+    countdownGoMs: 350,
+    /** 순위 지점(경주 시간, 초). 1~4번째 = 혼전, 그 뒤 = 꼴찌 싸움, 마지막 값 = 진행률 기준 끝 */
+    checkpointSec: [0, 1.6, 3.2, 4.8, 6.4, 8.0, 9.4, 10.6, 11.6] as const,
+    mixedCheckpoints: 4,
+    /** 꼴찌 싸움 해설·트랙 표시 시작(경주 시간, 초) */
+    battleFromSec: 6.4,
+    /** 슬로모션: 이 경주 시간부터 실제 시간이 1/slowRate 배로 늘어남 */
+    slowFromSec: 10.2,
+    slowRate: 0.5,
+    /** 결승 통과(경주 시간): 첫 도착 + 앞 무리 간격 / 빠져나갈 1명 간격 / 뒤 무리 간격 */
+    finishStartSec: 10.8,
+    frontFinishGapSec: 0.16,
+    escapeGapSec: 0.1,
+    backFinishGapSec: 0.12,
+    /** 결승 뒤 조금 더 달려 멈춤 */
+    afterFinishSec: 0.5,
+    /** 마지막 도착 → `꼴찌 확정!` → 결과 */
+    resultDelayMs: 900,
   },
   common: {
     /** "바로 결과 보기 ›": 시작 2초 뒤 0.4초 서서히, 투명도 .7 */

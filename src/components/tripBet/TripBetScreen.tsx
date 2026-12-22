@@ -32,6 +32,8 @@ import { TripBetStage, type BetTalk } from './TripBetStage';
 import { TripBetResult } from './TripBetResult';
 import { TripBetGameArt } from './TripBetGameArt';
 import { createBetHaptics, runBetAnimation, useBetScheduler } from './betRuntime';
+import { DrawGame } from './DrawGame';
+import { RaceGame } from './RaceGame';
 
 type ButtonProps = { title: string; onPress: () => void; disabled?: boolean };
 type ChipProps = { label: string; selected: boolean; onPress: () => void; checkable?: boolean };
@@ -252,7 +254,11 @@ export function TripBetScreen({ members, registerBack, onTitleChange, onStartBar
       ? <RouletteGame key={key} {...common} plan={plan} />
       : plan.game === 'ladder'
         ? <LadderGame key={key} {...common} plan={plan} />
-        : <TripBetPlaceholderGame key={key} game={round.game} {...common} plan={plan} />;
+        : plan.game === 'race'
+          ? <RaceGame key={key} {...common} plan={plan} />
+          : plan.game === 'draw'
+            ? <DrawGame key={key} {...common} plan={plan} />
+            : <TripBetPlaceholderGame key={key} game={round.game} {...common} plan={plan} />;
     const nameOf = (id: string) => round.participants.find((member) => member.id === id)?.name ?? '';
     return (
       <TripBetStage

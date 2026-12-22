@@ -190,3 +190,21 @@ export function remainderLine(amount: number, participantIds: string[], members:
   const names = extra.join(', ');
   return `남는 ${extra.length}원은 ${withSubject(names)} 1원씩 더 내요`;
 }
+
+/** 여행 탭 머리 설명 (규격 8-4): "네 번의 여행, 3,092,100원". 10번부터 숫자 "12번의 여행" */
+export function tripCountLine(count: number, total: number): string {
+  const times = count >= 1 && count < 10 ? `${countWord(count)} 번` : `${count}번`;
+  return `${times}의 여행, ${won(total)}`;
+}
+
+/** 여행 상태 한 낱말 (규격 8-4 여행 줄): 옛 표기(정산완료·진행중·정산대기)를 띄어 쓴 말로 */
+export function tripStatusWord(status: string): string {
+  return status.replace('정산완료', '정산 완료').replace('진행중', '여행 중').replace('정산대기', '정산 대기');
+}
+
+/** 이전 진행 (규격 8-14): "사진 24장 중 11장" + 막대 비율(0~1) */
+export function migrationProgress(done: number, total: number): { line: string; ratio: number } {
+  const safeTotal = Math.max(0, total);
+  const safeDone = Math.min(Math.max(0, done), safeTotal);
+  return { line: `사진 ${safeTotal}장 중 ${safeDone}장`, ratio: safeTotal ? safeDone / safeTotal : 0 };
+}

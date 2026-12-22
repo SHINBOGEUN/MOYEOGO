@@ -5,7 +5,7 @@ import { useAppFontsReady } from '../theme/AppFonts';
 import { plexFontStyle } from '../theme/fonts';
 import Svg, { Path } from 'react-native-svg';
 import { makeStyleHook, useTheme } from '../theme/ThemeContext';
-import { NO_PHOTO_SKY, PHOTO_TOP_SHADE, type Theme, type ThemeGradient } from '../theme/themes';
+import { NO_PHOTO_SKY, PHOTO_TOP_SHADE, type Theme, type ThemeGradient, type ThemeId } from '../theme/themes';
 import { B_RADIUS, FORM, LAYOUT, PHOTO, SPACE, typeStyle, type TypeName } from '../theme/typography';
 import { GLASS_SHEET_RADIUS, ModalGlassScope } from './GlassSurface';
 import { GlassText } from './GlassText';
@@ -20,9 +20,9 @@ const gradientProps = (gradient: ThemeGradient) => ({
 });
 
 /** 사진이 없는 자리의 하늘 (규격 1-3, 시각 계산 없는 고정 색) */
-export function SkyBand({ style }: { style?: StyleProp<ViewStyle> }) {
+export function SkyBand({ style, skyOf }: { style?: StyleProp<ViewStyle>; /** 다른 테마의 하늘(설정 테마 견본, 261222_54a) */ skyOf?: ThemeId }) {
   const { themeId } = useTheme();
-  return <LinearGradient pointerEvents="none" {...gradientProps(NO_PHOTO_SKY[themeId])} style={style} />;
+  return <LinearGradient pointerEvents="none" {...gradientProps(NO_PHOTO_SKY[skyOf ?? themeId])} style={style} />;
 }
 
 /** 사진(가운데 자르기) 또는 하늘. uri가 빈 문자열이면 내려받기 대기 = skeleton */

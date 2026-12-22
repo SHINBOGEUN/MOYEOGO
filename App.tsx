@@ -8534,7 +8534,7 @@ const createAppStyles = (t: Theme) => StyleSheet.create({
   bEmailAt: { ...typeStyle('body', t.isDark), color: t.muted, marginHorizontal: 4 },
   bEmailDomain: { minHeight: ROW.iconButton, flexDirection: 'row', alignItems: 'center', gap: 4, paddingLeft: 4, borderRadius: ROW.iconButton / 2 },
   bEmailChevron: { ...typeStyle('body', t.isDark), color: t.ink, width: ROW.checkIcon, textAlign: 'center' },
-  bSocialStack: { gap: SPACE.smallGap + 4 },
+  bSocialStack: { gap: SPACE.smallGap + 4, width: '100%', maxWidth: LAYOUT.longMax, alignSelf: 'center' },
   bSocialButton: { width: '100%', minHeight: STATE.socialHeight, borderRadius: STATE.socialRadius, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', paddingHorizontal: SPACE.side },
   bKakaoButton: { backgroundColor: SOCIAL_BRAND.kakao.bg },
   bGoogleButton: { backgroundColor: SOCIAL_BRAND.google.bg, borderWidth: 1, borderColor: SOCIAL_BRAND.google.edge },

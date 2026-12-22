@@ -1,8 +1,9 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import { Animated, Easing, StyleSheet, View, useWindowDimensions, type LayoutChangeEvent } from 'react-native';
 import Svg, { Defs, RadialGradient, Rect, Stop } from 'react-native-svg';
 import { GlassText as Text } from '../GlassText';
 import { makeStyleHook, useTheme } from '../../theme/ThemeContext';
+import { svgStop } from '../../theme/color';
 import type { Theme } from '../../theme/themes';
 import {
   RACE_BEHIND_OPACITY,
@@ -35,6 +36,8 @@ const DUEL_TAG_W = 80;
 const DUEL_TAG_CHARS = 4;
 /** 주변 어둡게 최대 진하기(§4-2 rgba(10,20,30,.55)) */
 const VIGNETTE_ALPHA = 0.55;
+/** 비네트 그림 실제 크기(px). 화면 크기(트랙 폭+높이의 2배)로는 scale로 키운다 → SVG 비트맵이 작다 */
+const VIGNETTE_PX = 256;
 type Stage = 'ready' | 'countdown' | 'running' | 'finished';
 
 /**
@@ -76,7 +79,6 @@ export function RaceGame({ participants, winnerIds, plan, reduceMotion, skip, on
   const [stage, setStage] = useState<Stage>('ready');
   const [count, setCount] = useState<string | null>(null);
   const [ranks, setRanks] = useState<Record<string, number>>({});
-  const [battle, setBattle] = useState(false);
   const [slow, setSlow] = useState(false);
   const [faces, setFaces] = useState<Record<string, RaceFace>>({});
   const [gaps, setGaps] = useState<Record<string, number>>({});
@@ -106,7 +108,6 @@ export function RaceGame({ participants, winnerIds, plan, reduceMotion, skip, on
   const showEndState = () => {
     clock.setValue(warp.realEnd);
     setCount(null);
-    setBattle(true);
     setSlow(false);
     setDuelTags(false);
     setGaps({});
@@ -198,7 +199,6 @@ export function RaceGame({ participants, winnerIds, plan, reduceMotion, skip, on
             haptics.tick(15);
           }
         } else if (event.type === 'battle') {
-          setBattle(true);
           say(`꼴찌 싸움: ${script.bottomIds.map((id) => name(id, 4)).join(' · ')}`, true);
         } else if (event.type === 'slow') {
           setSlow(true);
@@ -264,124 +264,108 @@ export function RaceGame({ participants, winnerIds, plan, reduceMotion, skip, on
     if (width > 0 && width !== trackWidth) setTrackWidth(width);
   };
 
-  const bottom = new Set(script.bottomIds);
   const period = 2 * sc;
-  const stripeCount = Math.ceil(H / period) + 3;
-  // 비네트 그림: 반지름 inner 투명 → inner + fade 진하게. 크기는 확대된 상자에 맞춰 scale
-  const vigInner = T.vignetteInnerPx;
-  const vigSize = 2 * (trackWidth + H);
-  const vigR = vigSize / 2;
   const nameMax = wide ? 5 : 3;
-  const finishCells = Math.ceil(trackWidth / 6);
+  // 비네트 그림: 반지름 inner 투명 → inner + fade 진하게. 크기는 확대된 상자에 맞춰 scale
+  const vigR = trackWidth + H;
+  const vigBase = vigR * 2 / VIGNETTE_PX;
+
+  // 프레임마다 바뀌지 않는 트랙(줄무늬·레인 선·거리 표시·결승선)은 한 번만 만든다(표정·남은 거리 state가 바뀔 때 다시 그리지 않게)
+  const trackLayer = useMemo(() => {
+    if (!anim || trackWidth <= 0) return null;
+    const stripeCount = Math.ceil(H / period) + 3;
+    const finishCells = Math.ceil(trackWidth / 6);
+    return (
+      <>
+        {/* 2m 줄무늬 반복 띠: 한 주기 안에서만 이동 */}
+        <Animated.View style={[styles.band, { height: H + 2 * period, transform: [{ translateY: anim.bandY }] }]}>
+          {Array.from({ length: stripeCount }, (_, i) => <View key={i} style={[styles.stripe, { top: (i + 1) * period - 2 }]} />)}
+        </Animated.View>
+        {/* 레인 선(고정) */}
+        {laneIds.slice(1).map((id, i) => <View key={id} style={[styles.laneLine, { left: (i + 1) * laneW - 1 }]} />)}
+        {/* 거리 층: 10m 표시 · 출발선 · 결승선을 카메라만큼 이동 */}
+        <Animated.View style={[styles.world, { transform: [{ translateY: anim.worldY }] }]}>
+          {Array.from({ length: 9 }, (_, i) => (i + 1) * 10).map((m) => (
+            <View key={m} style={[styles.mark, { top: -m * sc }]}>
+              <View style={styles.markLabel}><Text style={styles.markText}>{`${m}m`}</Text></View>
+            </View>
+          ))}
+          <View style={[styles.startLine, { top: 0 }]} />
+          <View style={[styles.finish, { top: -RACE_TRACK_METERS * sc - 6 }]}>
+            <Svg width={trackWidth} height={12}>
+              {Array.from({ length: finishCells * 2 }, (_, i) => {
+                const col = i % finishCells;
+                const row = Math.floor(i / finishCells);
+                return (col + row) % 2 === 0 ? <Rect key={i} x={col * 6} y={row * 6} width={6} height={6} fill={theme.betInk} /> : null;
+              })}
+            </Svg>
+            {/* 초점 중엔 `결승` 글자 숨김 */}
+            <Animated.View style={[styles.finishPill, { opacity: anim.finishLabel }]}><Text style={styles.finishText}>결승</Text></Animated.View>
+          </View>
+        </Animated.View>
+      </>
+    );
+  }, [anim, trackWidth, H, period, laneIds, laneW, sc, styles, theme]);
+
+  const vignetteScale = useMemo(() => (anim ? Animated.multiply(anim.vignetteScale, vigBase) : null), [anim, vigBase]);
 
   return (
     <View style={[styles.track, { height: H }, slow && styles.trackSlow]} onLayout={onTrackLayout}>
       {anim && view ? (
         <Animated.View style={[StyleSheet.absoluteFill, { transform: [{ translateX: anim.zoomX }, { translateY: anim.zoomY }, { scale: anim.zoom }] }]} pointerEvents="none">
-          {/* 2m 줄무늬 반복 띠: 한 주기 안에서만 이동 */}
-          <Animated.View style={[styles.band, { height: H + 2 * period, transform: [{ translateY: anim.bandY }] }]}>
-            {Array.from({ length: stripeCount }, (_, i) => <View key={i} style={[styles.stripe, { top: (i + 1) * period - 2 }]} />)}
-          </Animated.View>
-          {/* 레인 선(고정) */}
-          {laneIds.slice(1).map((id, i) => <View key={id} style={[styles.laneLine, { left: (i + 1) * laneW - 1 }]} />)}
-          {/* 거리 층: 10m 표시 · 출발선 · 결승선을 카메라만큼 이동 */}
-          <Animated.View style={[styles.world, { transform: [{ translateY: anim.worldY }] }]}>
-            {Array.from({ length: 9 }, (_, i) => (i + 1) * 10).map((m) => (
-              <View key={m} style={[styles.mark, { top: -m * sc }]}>
-                <View style={styles.markLabel}><Text style={styles.markText}>{`${m}m`}</Text></View>
-              </View>
-            ))}
-            <View style={[styles.startLine, { top: 0 }]} />
-            <View style={[styles.finish, { top: -RACE_TRACK_METERS * sc - 6 }]}>
-              <Svg width={trackWidth} height={12}>
-                {Array.from({ length: finishCells * 2 }, (_, i) => {
-                  const col = i % finishCells;
-                  const row = Math.floor(i / finishCells);
-                  return (col + row) % 2 === 0 ? <Rect key={i} x={col * 6} y={row * 6} width={6} height={6} fill={theme.betInk} /> : null;
-                })}
-              </Svg>
-              {/* 초점 중엔 `결승` 글자 숨김 */}
-              <Animated.View style={[styles.finishPill, { opacity: anim.finishLabel }]}><Text style={styles.finishText}>결승</Text></Animated.View>
-            </View>
-          </Animated.View>
-          {/* 캐릭터 */}
+          {trackLayer}
+          {/* 캐릭터: 사람마다 memo(바뀐 사람만 다시 그림) */}
           {participants.map((member, index) => {
-            const r = anim.runners[member.id];
             const rank = ranks[member.id];
-            const isBuyer = rank !== undefined && buyerIds.includes(member.id);
-            const color = theme.betSlices[slots[index]];
-            const kind = kindOf.get(member.id) ?? 'raccoon';
-            const face = faces[member.id] ?? 'normal';
-            const gap = gaps[member.id] ?? 0;
-            const showTag = duelTags && duelIds.has(member.id);
             return (
-              <Animated.View
+              <RaceRunner
                 key={member.id}
-                style={[styles.runner, { left: index * laneW + (laneW - charW) / 2, width: charW, height: charH, transform: [{ translateY: r.y }] }]}
-                accessibilityLabel={`${ANIMAL_LABEL[kind]} ${member.name}`}
-              >
-                {battle && bottom.has(member.id) && stage !== 'finished' ? <View style={styles.fightRing} /> : null}
-                <Animated.View style={{ opacity: r.opacity, transform: [{ translateY: r.shift }, { scale: r.scale }] }}>
-                  <Animated.View style={{ opacity: r.pose0 }}>
-                    <AnimalCharacter kind={kind} size={charW} color={color} face={face} pose={0} />
-                  </Animated.View>
-                  <Animated.View style={[StyleSheet.absoluteFill, { opacity: r.pose1 }]}>
-                    <AnimalCharacter kind={kind} size={charW} color={color} face={face} pose={1} />
-                  </Animated.View>
-                </Animated.View>
-                {showTag ? (
-                  // 막판 두 명: 머리 위 이름표(사람 색, 양 끝 레인은 무대 안쪽에 맞춤). 결승 넘으면 `민준 6등`, 사는 사람은 산호 바탕
-                  <View
-                    style={[
-                      styles.duelTag,
-                      { width: DUEL_TAG_W, left: duelTagLeft(index, n, trackWidth, DUEL_TAG_W) - (laneW - charW) / 2 },
-                    ]}
-                  >
-                    <View style={[styles.duelTagPill, { backgroundColor: isBuyer ? theme.betBuyEdge : color }]}>
-                      <Text style={[styles.duelTagText, { color: isBuyer ? theme.betWhite : theme.betSliceText[slots[index]] }]} numberOfLines={1}>
-                        {rank !== undefined ? `${shortBetName(member.name, DUEL_TAG_CHARS)} ${rank}등` : shortBetName(member.name, DUEL_TAG_CHARS)}
-                      </Text>
-                    </View>
-                  </View>
-                ) : rank !== undefined ? (
-                  <View style={[styles.rankBadge, isBuyer && styles.rankBadgeBuyer]}>
-                    <Text style={[styles.rankText, isBuyer && styles.rankTextBuyer]}>{`${rank}등`}</Text>
-                  </View>
-                ) : null}
-                {gap > 0 ? (
-                  <View style={[styles.gapTag, { top: charH - 4 }]}><Text style={styles.gapText}>{`−${gap}m`}</Text></View>
-                ) : null}
-              </Animated.View>
+                name={member.name}
+                index={index}
+                n={n}
+                laneW={laneW}
+                charW={charW}
+                charH={charH}
+                trackWidth={trackWidth}
+                motion={anim.runners[member.id]}
+                kind={kindOf.get(member.id) ?? 'raccoon'}
+                slot={slots[index]}
+                face={faces[member.id] ?? 'normal'}
+                gap={gaps[member.id] ?? 0}
+                rank={rank}
+                isBuyer={rank !== undefined && buyerIds.includes(member.id)}
+                showTag={duelTags && duelIds.has(member.id)}
+              />
             );
           })}
         </Animated.View>
       ) : null}
-      {/* 결정적 0.2배: 두 명 둘레만 밝고 주변은 어둡게 */}
-      {anim && trackWidth > 0 ? (
+      {/* 결정적 0.2배: 두 명 둘레만 밝고 주변은 어둡게. 작은 그림(VIGNETTE_PX)을 크기 변환으로 키운다(큰 SVG 비트맵 금지) */}
+      {anim && vignetteScale && trackWidth > 0 ? (
         <Animated.View
           pointerEvents="none"
           style={[
             styles.vignette,
             {
-              left: -vigR,
-              top: -vigR,
-              width: vigSize,
-              height: vigSize,
+              left: -VIGNETTE_PX / 2,
+              top: -VIGNETTE_PX / 2,
+              width: VIGNETTE_PX,
+              height: VIGNETTE_PX,
               opacity: anim.vignette,
-              transform: [{ translateX: anim.vignetteX }, { translateY: anim.vignetteY }, { scale: anim.vignetteScale }],
+              transform: [{ translateX: anim.vignetteX }, { translateY: anim.vignetteY }, { scale: vignetteScale }],
             },
           ]}
         >
-          <Svg width={vigSize} height={vigSize}>
+          <Svg width={VIGNETTE_PX} height={VIGNETTE_PX}>
             <Defs>
-              <RadialGradient id="raceVignette" cx={vigR} cy={vigR} r={vigR} gradientUnits="userSpaceOnUse">
-                <Stop offset={0} stopColor={theme.betVignette} stopOpacity={0} />
-                <Stop offset={vigInner / vigR} stopColor={theme.betVignette} stopOpacity={0} />
-                <Stop offset={Math.min(1, (vigInner + T.vignetteFadePx) / vigR)} stopColor={theme.betVignette} stopOpacity={VIGNETTE_ALPHA} />
-                <Stop offset={1} stopColor={theme.betVignette} stopOpacity={VIGNETTE_ALPHA} />
+              <RadialGradient id="raceVignette" cx={VIGNETTE_PX / 2} cy={VIGNETTE_PX / 2} r={VIGNETTE_PX / 2} gradientUnits="userSpaceOnUse">
+                <Stop offset={0} {...svgStop(theme.betVignette, 0)} />
+                <Stop offset={T.vignetteInnerPx / vigR} {...svgStop(theme.betVignette, 0)} />
+                <Stop offset={Math.min(1, (T.vignetteInnerPx + T.vignetteFadePx) / vigR)} {...svgStop(theme.betVignette, VIGNETTE_ALPHA)} />
+                <Stop offset={1} {...svgStop(theme.betVignette, VIGNETTE_ALPHA)} />
               </RadialGradient>
             </Defs>
-            <Rect x={0} y={0} width={vigSize} height={vigSize} fill="url(#raceVignette)" />
+            <Rect x={0} y={0} width={VIGNETTE_PX} height={VIGNETTE_PX} fill="url(#raceVignette)" />
           </Svg>
         </Animated.View>
       ) : null}
@@ -407,6 +391,75 @@ export function RaceGame({ participants, winnerIds, plan, reduceMotion, skip, on
   );
 }
 
+type RunnerMotion = {
+  y: Animated.AnimatedInterpolation<number>;
+  scale: Animated.AnimatedInterpolation<number>;
+  shift: Animated.AnimatedInterpolation<number>;
+  opacity: Animated.AnimatedInterpolation<number>;
+  pose1: Animated.AnimatedInterpolation<number>;
+  pose0: Animated.AnimatedSubtraction;
+};
+
+/** 캐릭터 한 명. 움직임은 모두 네이티브 interpolate, 여기 props(표정·꼬리표·등수)가 바뀔 때만 다시 그린다 */
+const RaceRunner = memo(function RaceRunner({ name, index, n, laneW, charW, charH, trackWidth, motion: r, kind, slot, face, gap, rank, isBuyer, showTag }: {
+  name: string;
+  index: number;
+  n: number;
+  laneW: number;
+  charW: number;
+  charH: number;
+  trackWidth: number;
+  motion: RunnerMotion;
+  kind: AnimalKind;
+  slot: number;
+  face: RaceFace;
+  gap: number;
+  rank: number | undefined;
+  isBuyer: boolean;
+  showTag: boolean;
+}) {
+  const styles = useStyles();
+  const { theme } = useTheme();
+  const color = theme.betSlices[slot];
+  return (
+    <Animated.View
+      style={[styles.runner, { left: index * laneW + (laneW - charW) / 2, width: charW, height: charH, transform: [{ translateY: r.y }] }]}
+      accessibilityLabel={`${ANIMAL_LABEL[kind]} ${name}`}
+    >
+      <Animated.View style={{ opacity: r.opacity, transform: [{ translateY: r.shift }, { scale: r.scale }] }}>
+        <Animated.View style={{ opacity: r.pose0 }}>
+          <AnimalCharacter kind={kind} size={charW} color={color} face={face} pose={0} />
+        </Animated.View>
+        <Animated.View style={[StyleSheet.absoluteFill, { opacity: r.pose1 }]}>
+          <AnimalCharacter kind={kind} size={charW} color={color} face={face} pose={1} />
+        </Animated.View>
+      </Animated.View>
+      {showTag ? (
+        // 막판 두 명: 머리 위 이름표(사람 색, 양 끝 레인은 무대 안쪽에 맞춤). 결승 넘으면 `민준 6등`, 사는 사람은 산호 바탕
+        <View
+          style={[
+            styles.duelTag,
+            { width: DUEL_TAG_W, left: duelTagLeft(index, n, trackWidth, DUEL_TAG_W) - (laneW - charW) / 2 },
+          ]}
+        >
+          <View style={[styles.duelTagPill, { backgroundColor: isBuyer ? theme.betBuyEdge : color }]}>
+            <Text style={[styles.duelTagText, { color: isBuyer ? theme.betWhite : theme.betSliceText[slot] }]} numberOfLines={1}>
+              {rank !== undefined ? `${shortBetName(name, DUEL_TAG_CHARS)} ${rank}등` : shortBetName(name, DUEL_TAG_CHARS)}
+            </Text>
+          </View>
+        </View>
+      ) : rank !== undefined ? (
+        <View style={[styles.rankBadge, isBuyer && styles.rankBadgeBuyer]}>
+          <Text style={[styles.rankText, isBuyer && styles.rankTextBuyer]}>{`${rank}등`}</Text>
+        </View>
+      ) : null}
+      {gap > 0 ? (
+        <View style={[styles.gapTag, { top: charH - 4 }]}><Text style={styles.gapText}>{`−${gap}m`}</Text></View>
+      ) : null}
+    </Animated.View>
+  );
+});
+
 // 트랙·캐릭터 둘레 색은 테마 공통 bet* 토큰(구성안 §3·§4-2)
 const useStyles = makeStyleHook((t: Theme) => StyleSheet.create({
   track: {
@@ -431,7 +484,6 @@ const useStyles = makeStyleHook((t: Theme) => StyleSheet.create({
   finishPill: { position: 'absolute', left: 6, top: 16, borderRadius: 999, paddingHorizontal: 12, paddingVertical: 3, backgroundColor: t.betBuyEdge },
   finishText: { fontSize: 13, fontWeight: '800', color: t.betWhite },
   runner: { position: 'absolute', top: 0, alignItems: 'center' },
-  fightRing: { position: 'absolute', top: -4, left: -3, right: -3, bottom: -4, borderRadius: 12, borderWidth: 2, borderColor: t.betBuyEdge },
   rankBadge: { position: 'absolute', top: -16, borderRadius: 6, paddingHorizontal: 5, backgroundColor: t.betWhite },
   rankBadgeBuyer: { backgroundColor: t.betBuyEdge },
   rankText: { fontSize: 11, fontWeight: '800', color: t.betInk },

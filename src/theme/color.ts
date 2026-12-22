@@ -25,3 +25,13 @@ export function luminance(color: string): number {
   };
   return 0.2126 * channel(r) + 0.7152 * channel(g) + 0.0722 * channel(b);
 }
+
+/**
+ * SVG 그라데이션 Stop용: 색의 알파를 stopOpacity로 옮긴다(불투명 rgb + stopOpacity).
+ * react-native-svg 15.16(extractGradient)은 stopColor의 알파를 버리고 stopOpacity(기본 1)만 써서
+ * rgba를 그대로 넣으면 Android·iOS에서 불투명(검은 판)이 된다. Stop에는 stopColor를 직접 쓰지 말고 항상 이것을 펼친다.
+ */
+export function svgStop(color: string, opacity = 1): { stopColor: string; stopOpacity: number } {
+  const [r, g, b, a] = parseColor(color);
+  return { stopColor: `rgb(${r},${g},${b})`, stopOpacity: a * opacity };
+}

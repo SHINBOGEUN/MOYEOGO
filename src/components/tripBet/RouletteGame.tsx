@@ -2,6 +2,7 @@ import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Animated, Easing, StyleSheet, useWindowDimensions, View } from 'react-native';
 import Svg, { Circle, Defs, Ellipse, G, LinearGradient, Path, RadialGradient, Rect, Stop, Text as SvgText } from 'react-native-svg';
 import { makeStyleHook, useTheme } from '../../theme/ThemeContext';
+import { svgStop } from '../../theme/color';
 import type { Theme } from '../../theme/themes';
 import { GlassText as Text } from '../GlassText';
 import { TRIP_BET_TIMING, rouletteRoundTimings } from '../../domain/tripBetTiming';
@@ -290,9 +291,9 @@ const WheelArt = memo(function WheelArt({ people, size, only }: { people: { id: 
     <Svg width={size} height={size}>
       <Defs>
         <RadialGradient id="rwPin" cx="35%" cy="30%" r="80%">
-          <Stop offset="0" stopColor={W.pinLight} />
-          <Stop offset="0.55" stopColor={W.pinMid} />
-          <Stop offset="1" stopColor={W.sandDeep} />
+          <Stop offset="0" {...svgStop(W.pinLight)} />
+          <Stop offset="0.55" {...svgStop(W.pinMid)} />
+          <Stop offset="1" {...svgStop(W.sandDeep)} />
         </RadialGradient>
       </Defs>
       {people.map((person, i) => {
@@ -352,13 +353,13 @@ const BaseArt = memo(function BaseArt({ size }: { size: number }) {
     <Svg width={size} height={size + BASE}>
       <Defs>
         <LinearGradient id="rwPed" x1="0" y1="0" x2="1" y2="0">
-          <Stop offset="0" stopColor={W.pedestalLight} />
-          <Stop offset="0.5" stopColor={W.rimMid} />
-          <Stop offset="1" stopColor={W.pedestalDark} />
+          <Stop offset="0" {...svgStop(W.pedestalLight)} />
+          <Stop offset="0.5" {...svgStop(W.rimMid)} />
+          <Stop offset="1" {...svgStop(W.pedestalDark)} />
         </LinearGradient>
         <RadialGradient id="rwFloor" cx="50%" cy="50%" r="50%">
-          <Stop offset="0" stopColor={W.floor} />
-          <Stop offset="1" stopColor={W.floorClear} />
+          <Stop offset="0" {...svgStop(W.floor)} />
+          <Stop offset="1" {...svgStop(W.floorClear)} />
         </RadialGradient>
       </Defs>
       <Ellipse cx={c} cy={size + 30} rx={c * 0.7} ry={10} fill="url(#rwFloor)" />
@@ -379,13 +380,13 @@ const FrameArt = memo(function FrameArt({ size }: { size: number }) {
     <Svg width={size} height={size}>
       <Defs>
         <LinearGradient id="rwRim" x1="0" y1="0" x2="0" y2="1">
-          <Stop offset="0" stopColor={W.rimLight} />
-          <Stop offset="0.5" stopColor={W.rimMid} />
-          <Stop offset="1" stopColor={W.rimDark} />
+          <Stop offset="0" {...svgStop(W.rimLight)} />
+          <Stop offset="0.5" {...svgStop(W.rimMid)} />
+          <Stop offset="1" {...svgStop(W.rimDark)} />
         </LinearGradient>
         <RadialGradient id="rwVig" cx="50%" cy="50%" r="50%">
-          <Stop offset={ROULETTE_LABEL_END + 0.02} stopColor={W.vignetteClear} />
-          <Stop offset="1" stopColor={W.vignette} />
+          <Stop offset={ROULETTE_LABEL_END + 0.02} {...svgStop(W.vignetteClear)} />
+          <Stop offset="1" {...svgStop(W.vignette)} />
         </RadialGradient>
       </Defs>
       <Circle cx={c} cy={c} r={r} fill="url(#rwVig)" />
@@ -430,12 +431,12 @@ function HubArt() {
     <Svg width={HUB} height={HUB} viewBox="0 0 72 72" style={StyleSheet.absoluteFill}>
       <Defs>
         <RadialGradient id="rwHubO" cx="40%" cy="35%" r="50%">
-          <Stop offset="0" stopColor={W.hubLight} />
-          <Stop offset="1" stopColor={W.hubSand} />
+          <Stop offset="0" {...svgStop(W.hubLight)} />
+          <Stop offset="1" {...svgStop(W.hubSand)} />
         </RadialGradient>
         <RadialGradient id="rwHubI" cx="40%" cy="35%" r="50%">
-          <Stop offset="0" stopColor={W.hubInnerLight} />
-          <Stop offset="1" stopColor={W.hubInnerDark} />
+          <Stop offset="0" {...svgStop(W.hubInnerLight)} />
+          <Stop offset="1" {...svgStop(W.hubInnerDark)} />
         </RadialGradient>
       </Defs>
       <Circle cx={36} cy={38} r={34} fill={W.shade} />
@@ -458,14 +459,14 @@ function NeedleArt() {
     <Svg width={PTR_W} height={PTR_H} viewBox={`0 0 ${PTR_W} ${PTR_H}`}>
       <Defs>
         <LinearGradient id="rwNeedle" x1="0" y1="0" x2="1" y2="0">
-          <Stop offset="0" stopColor={W.needleLight} />
-          <Stop offset="0.5" stopColor={W.needleMid} />
-          <Stop offset="0.5" stopColor={W.needleShade} />
-          <Stop offset="1" stopColor={W.needleDark} />
+          <Stop offset="0" {...svgStop(W.needleLight)} />
+          <Stop offset="0.5" {...svgStop(W.needleMid)} />
+          <Stop offset="0.5" {...svgStop(W.needleShade)} />
+          <Stop offset="1" {...svgStop(W.needleDark)} />
         </LinearGradient>
         <RadialGradient id="rwScrew" cx="40%" cy="35%" r="50%">
-          <Stop offset="0" stopColor={W.hubLight} />
-          <Stop offset="1" stopColor={W.hubSand} />
+          <Stop offset="0" {...svgStop(W.hubLight)} />
+          <Stop offset="1" {...svgStop(W.hubSand)} />
         </RadialGradient>
       </Defs>
       <Path d={drop} fill={W.shade} transform="translate(1.5 2)" />

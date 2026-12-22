@@ -188,11 +188,17 @@ export function DrawGame({ participants, plan, reduceMotion, skip, onDone, onTal
 
   const turnName = !allPicked ? participants[turn]?.name ?? '' : '';
   return (
-    <View>
+    // 무대(stage)는 alignItems center라 폭이 없는 루트는 글자 폭으로 줄어 grid 100%가 0이 된다(카드 안 보임) → 무대 폭을 채운다
+    <View style={styles.root}>
       {stage === 'pick' ? (
-        <Text style={[styles.turn, { color: theme.ink }]} accessibilityLiveRegion="polite">
-          {allPicked ? '모두 골랐어요' : <><Text style={[styles.turn, { color: theme.link }]}>{turnName}</Text>{' 차례 · 하나 골라요'}</>}
-        </Text>
+        <>
+          <Text style={[styles.turn, { color: theme.ink }]} accessibilityLiveRegion="polite">
+            {allPicked ? '모두 골랐어요' : <><Text style={[styles.turn, { color: theme.link }]}>{turnName}</Text>{' 차례 · 하나 골라요'}</>}
+          </Text>
+          <Text style={styles.turnHint}>
+            {allPicked ? '아래 공개 시작을 눌러요' : `${turn + 1}/${ids.length}번째 · 남은 제비를 눌러 골라요`}
+          </Text>
+        </>
       ) : null}
       <View style={styles.grid} onLayout={onGridLayout}>
         {cardWidth > 0 && Array.from({ length: slipCount }, (_, slip) => {
@@ -270,7 +276,9 @@ export function DrawGame({ participants, plan, reduceMotion, skip, onDone, onTal
 
 // 제비 카드 색은 테마 공통 bet* 토큰(구성안 §3·§4-4)
 const useStyles = makeStyleHook((t: Theme) => StyleSheet.create({
-  turn: { fontSize: 20, fontWeight: '800', textAlign: 'center', marginTop: 4, marginBottom: 10 },
+  root: { alignSelf: 'stretch' },
+  turn: { fontSize: 20, fontWeight: '800', textAlign: 'center', marginTop: 4 },
+  turnHint: { color: t.glassMuted, fontSize: 13, fontWeight: '700', textAlign: 'center', marginTop: 2, marginBottom: 10 },
   grid: { width: '100%', flexDirection: 'row', flexWrap: 'wrap', gap: GAP },
   card: { flex: 1 },
   faceTurn: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, backfaceVisibility: 'hidden' },
@@ -296,7 +304,8 @@ const useStyles = makeStyleHook((t: Theme) => StyleSheet.create({
   backBuy: { borderColor: t.betBuyEdge, borderWidth: 1.5 },
   backBuyTint: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, backgroundColor: t.betBuyBg },
   number: { color: t.betSliceText[3], fontSize: 18, fontWeight: '800' },
-  who: { maxWidth: '90%', borderRadius: 999, paddingHorizontal: 8, paddingVertical: 2 },
+  // 주인 이름표: 카드 앞면과 같은 색인 사람도 보이게 테두리(작업지시 41)
+  who: { maxWidth: '90%', borderRadius: 999, paddingHorizontal: 8, paddingVertical: 2, borderWidth: 1, borderColor: t.betSliceText[3] },
   whoText: { fontSize: 12, fontWeight: '800' },
   backLabel: { fontSize: 18, fontWeight: '800' },
   buyText: { color: t.betBuyText },

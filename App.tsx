@@ -24,6 +24,7 @@ import {
   useWindowDimensions,
   type ScrollViewInstance,
   type ImageStyle,
+  type ImageSourcePropType,
   type StyleProp,
   type TextInputInstance,
   type TextStyle,
@@ -46,10 +47,10 @@ import { KeyboardActionAccessory } from './src/components/KeyboardActionAccessor
 import { PaymentPasteSheet } from './src/components/PaymentPasteSheet';
 import { RegionPicker } from './src/components/RegionPicker';
 import { TripPhotos, type TripPhotosControl } from './src/components/TripPhotos';
-import { BottomFade, ExpenseDetailSheet, InlineBand, NumberPad, PhotoOrSky, Pill, SkyBand, TopShade, applyPadKey, useInputFont } from './src/components/BParts';
-import { BAvatar, BCheckRow, BEmpty, BListRow, BSectionHead, BSheet, BSwitchRow } from './src/components/BForm';
+import { BErrorState, BLoadingGate, BSkeleton, BottomFade, ExpenseDetailSheet, InlineBand, NumberPad, PhotoOrSky, Pill, SkyBand, TopShade, applyPadKey, useInputFont, useKeyboardShown } from './src/components/BParts';
+import { BAvatar, BCheckRow, BEmpty, BIconButton, BListRow, BSectionHead, BSheet, BSwitchRow } from './src/components/BForm';
 import { expenseSplitLine, homeHeadline, memberPaidUsed, perPersonLine, remainderLine, settledOnLine, settlementNoteLine, transferProgressLine, tripBarSlots, tripPeopleLine, withSubject, tripCountLine, tripStatusWord, migrationProgress, statusBarStyleFor, type PhotoUnderStatusBar } from './src/domain/bScreens';
-import { AMOUNT_MIN_SIZE, B_RADIUS, FORM, LAYOUT, PHOTO, ROW, SPACE, typeStyle } from './src/theme/typography';
+import { AMOUNT_MIN_SIZE, B_RADIUS, FORM, LAYOUT, PHOTO, ROW, SPACE, STATE, typeStyle } from './src/theme/typography';
 import { PhotoMapMarker } from './src/components/PhotoMapMarker';
 import { MapMemoryPoc } from './src/components/MapMemoryPoc';
 import { getMapPhotoRegion, getTripMapRepresentatives, hasMapCoordinates } from './src/domain/photoLocation';
@@ -71,7 +72,7 @@ import { createExpense, nextExpenseFormAfterSave } from './src/domain/expenseCre
 import { createSingleFlight } from './src/domain/singleFlight';
 import { getExpenseCreatorName } from './src/domain/expenseAttribution';
 import { makeStyleHook, ThemeOverride, ThemeProvider, useTheme } from './src/theme/ThemeContext';
-import { photoCardThemes, photoChromeTheme, THEME_MODE_LABEL, THEME_MODE_ORDER, themes, type Theme, type ThemeMode } from './src/theme/themes';
+import { photoCardThemes, photoChromeTheme, SOCIAL_BRAND, THEME_MODE_LABEL, THEME_MODE_ORDER, themes, type Theme, type ThemeId, type ThemeMode } from './src/theme/themes';
 import { AppFontsProvider } from './src/theme/AppFonts';
 import { getTripPhase } from './src/domain/tripLifecycle';
 import { DEFAULT_EXPENSE_REMINDER_SETTINGS, EXPENSE_REMINDER_KIND, expenseReminderDay, planExpenseReminders, shouldOfferReminderPrompt, type ExpenseReminderSettings } from './src/domain/expenseReminder';
@@ -448,6 +449,8 @@ function AppContent() {
   const wideInset = useWideColumnInset();
   // 261222_53 B안 5화면: 창 크기(접음·펼침 배치, 사진 높이), 사진이 머리줄 밑을 지났는지, 여행 상세 펼침에서 고른 사진, 정산 표 펼침, 지출 상세 시트, 활동 내역 더 보기
   const windowSize = useWindowDimensions();
+  // 261222_54c 규격 8-15: 키보드가 올라오면 로그인 사진을 줄인다
+  const keyboardShown = useKeyboardShown();
   // 1단계 캡처 피드백: 아래 안전 영역(제스처 막대·3버튼 막대) 높이. 탭 막대·아래 버튼 줄이 그만큼 위로
   const safeInsets = useSafeAreaInsets();
   const navGap = Math.max(BOTTOM_NAV_GAP, safeInsets.bottom);
@@ -496,6 +499,8 @@ function AppContent() {
   const [authEmailDomain, setAuthEmailDomain] = useState('gmail.com');
   const [authEmailCustomDomain, setAuthEmailCustomDomain] = useState('');
   const [showEmailDomainOptions, setShowEmailDomainOptions] = useState(false);
+  // 261222_54c 규격 4-2: 가입 이메일 칸(아이디 + 도메인) 입력 중 아래 선 2px accent
+  const [emailComposerFocused, setEmailComposerFocused] = useState(false);
   const [authPassword, setAuthPassword] = useState('');
   const [authPasswordConfirmation, setAuthPasswordConfirmation] = useState('');
   const [authPasswordVisible, setAuthPasswordVisible] = useState(false);
@@ -3019,18 +3024,23 @@ function AppContent() {
     </SafeAreaView>
   );
 
+  // 261222_54c B안 규격 8-15 닉네임 정하기: title → meta → 입력칸 → 긴 버튼 → 작은 글자 버튼 "로그아웃". 머리줄은 로고·종(바탕 없음)
   const renderNicknameSetup = () => (
     <SafeAreaView style={styles.safeArea}>
-      <View style={styles.authGateHeader}><BrandLogo editorial />{renderBellButton(true)}</View>
-      <ScrollView contentContainerStyle={styles.authGateContent} keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets>
-        <GlassText style={styles.screenTitle}>어떤 이름으로 불러드릴까요?</GlassText>
-        <Text style={styles.screenDescription}>모임과 친구 목록에 표시할 닉네임을 정해 주세요. 닉네임은 다른 계정과 겹칠 수 없어요.</Text>
-        <Field label="사용할 닉네임" value={nicknameDraft} onChangeText={updateNicknameDraft} placeholder="예: 여행하는모여" autoCapitalize="none" />
-        {nicknameMessage ? <Text style={nicknameCheckState === 'available' ? styles.formSuccess : nicknameCheckState === 'checking' ? [styles.nicknameCheckPending, styles.onBareInk] : styles.nicknameCheckError}>{nicknameMessage}</Text> : null}
-        <PrimaryButton title={profileBusy ? '저장 중…' : '닉네임 저장하고 시작하기'} onPress={() => { void submitProfile(); }} />
-        <Pressable style={styles.authModeSwitch} onPress={() => { void signOut(); }} disabled={authBusy} accessibilityRole="button">
-          <Text style={styles.authModeSwitchAction}>{authBusy ? '로그아웃 중…' : '로그아웃'}</Text>
-        </Pressable>
+      <View style={[styles.headerBar, styles.headerBarPrimary, styles.bAuthHeader]}>
+        <BrandLogo editorial />
+        <View style={styles.headerActions}>{renderBellButton(false)}</View>
+      </View>
+      <ScrollView contentContainerStyle={[styles.bAuthContent, styles.bAuthContentPlain]} keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets>
+        <View style={styles.bCol}>
+          {renderAuthLead('어떤 이름으로 불러드릴까요?', '모임과 친구 목록에 표시할 닉네임을 정해 주세요. 닉네임은 다른 계정과 겹칠 수 없어요.')}
+          <View style={styles.bAuthForm}>
+            <Field flat label="사용할 닉네임" value={nicknameDraft} onChangeText={updateNicknameDraft} placeholder="예: 여행하는모여" autoCapitalize="none" />
+            {nicknameMessage ? <Text style={[styles.bRowSmall, styles.bAuthMatch, nicknameCheckState === 'available' ? styles.bSuccessText : nicknameCheckState === 'checking' ? null : styles.bDangerText]}>{nicknameMessage}</Text> : null}
+            <PrimaryAction label={profileBusy ? '저장 중…' : '닉네임 저장하고 시작하기'} onPress={() => { void submitProfile(); }} busy={profileBusy} />
+            <SmallAction label={authBusy ? '로그아웃 중…' : '로그아웃'} floating={false} onPress={() => { void signOut(); }} disabled={authBusy} style={styles.bAuthSmall} />
+          </View>
+        </View>
       </ScrollView>
     </SafeAreaView>
   );
@@ -3103,7 +3113,7 @@ function AppContent() {
         {meta ? <Text style={styles.bMetaCenter}>{meta}</Text> : null}
       </View>
     );
-    if (!legacyMigration) return <>{lead()}<View style={[styles.bCol, styles.bBandTop]}><View style={styles.bSkeletonRow} accessibilityLabel="기록 확인 중" /></View></>;
+    if (!legacyMigration) return <>{lead()}<View style={[styles.bCol, styles.bBandTop]}><BSkeleton accessibilityLabel="기록 확인 중" /></View></>;
     if (legacyMigration === 'error') return <>{lead()}{renderLegacyPreview()}</>;
     const { groups: originals, job } = legacyMigration;
     if (job && job.userId !== authUser?.id) {
@@ -3265,7 +3275,7 @@ function AppContent() {
       {allEmpty ? <BEmpty title="아직 알림이 없어요" meta="친구 요청이나 모임 소식이 오면 여기에 표시돼요." /> : <>
       <View style={styles.bSection}>
         <View style={styles.bCol}><BSectionHead title="모임 알림" count={groupNotifications.length ? `${groupNotifications.length}개` : undefined} onRefresh={() => { void refreshGroupNotifications(); }} /></View>
-        {groupNotificationState === 'loading' ? <View style={styles.bCol}><View style={styles.bSkeletonRow} accessibilityLabel="모임 알림 불러오는 중" /></View> : null}
+        {groupNotificationState === 'loading' ? <View style={styles.bCol}><BSkeleton accessibilityLabel="모임 알림 불러오는 중" /></View> : null}
         {groupNotificationState === 'error' ? <View style={styles.bCol}><InlineBand tone="danger" text="모임 알림을 불러오지 못했어요." action={<SmallAction label="다시 시도" accent floating={false} onPress={() => { void refreshGroupNotifications(); }} />} /></View> : null}
         {groupNotificationState === 'ready' && groupNotifications.length === 0 ? <Text style={[styles.bMetaCenter, styles.bCol]}>새 모임 알림이 없어요.</Text> : null}
         {groupNotificationState === 'ready' && groupNotifications.map((notification) => {
@@ -3310,7 +3320,7 @@ function AppContent() {
       </View>
       <View style={styles.bSection}>
         <View style={styles.bCol}><BSectionHead title="친구 알림" count={friendNotifications.length ? `${friendNotifications.length}개` : undefined} /></View>
-        {notificationState === 'loading' ? <View style={styles.bCol}><View style={styles.bSkeletonRow} accessibilityLabel="친구 알림 불러오는 중" /></View> : null}
+        {notificationState === 'loading' ? <View style={styles.bCol}><BSkeleton accessibilityLabel="친구 알림 불러오는 중" /></View> : null}
         {notificationState === 'error' ? <View style={styles.bCol}><InlineBand tone="danger" text={notificationMessage || '알림을 불러오지 못했어요.'} action={<SmallAction label="다시 시도" accent floating={false} onPress={() => { void refreshFriendNotifications(); }} />} /></View> : null}
         {notificationState === 'ready' && friendNotifications.length === 0 ? <Text style={[styles.bMetaCenter, styles.bCol]}>친구 요청이 오거나 수락되면 여기에 표시돼요.</Text> : null}
         {notificationState === 'ready' && friendNotifications.map((notification) => {
@@ -3442,9 +3452,37 @@ function AppContent() {
     </>;
   };
 
+  // 261222_54c B안 규격 8-15: 비밀번호 조건 목록 small (충족 = successText 체크, 아니면 muted 점)
+  const renderPasswordRequirements = (password: string, doneSuffix: boolean) => (
+    <View style={styles.bReqList}>
+      {getSignupPasswordRequirements(password).map((requirement) => (
+        <View
+          key={requirement.id}
+          style={styles.bReqRow}
+          accessible
+          accessibilityLabel={requirement.met ? `${requirement.label} 완료` : requirement.label}
+        >
+          <Text style={[styles.bReqMark, requirement.met && styles.bSuccessText]}>{requirement.met ? '✓' : '·'}</Text>
+          <Text style={[styles.bRowSmall, requirement.met && styles.bSuccessText]}>
+            {requirement.met && doneSuffix ? `${requirement.label} 완료` : requirement.label}
+          </Text>
+        </View>
+      ))}
+    </View>
+  );
+
+  // 261222_54c 규격 8-15: 제목 title → 설명 meta (가운데)
+  const renderAuthLead = (title: string, description?: ReactNode) => (
+    <View style={styles.bAuthLead}>
+      <Text style={styles.bTitle} accessibilityRole="header">{title}</Text>
+      {description ? <Text style={styles.bMetaCenter}>{description}</Text> : null}
+    </View>
+  );
+
   const renderPasswordReset = (step: PasswordResetStep) => {
+    // 규격 8-15: 탭바·머리줄 없음, 뒤로는 왼쪽 위
     const header = (
-      <View style={styles.resetHeader}>
+      <View style={styles.bAuthBackRow}>
         <ScreenBackButton
           onPress={step === 'new-password' ? confirmLeavePasswordRecovery : step === 'code' ? backToResetRequest : leavePasswordReset}
           disabled={resetBusy !== null}
@@ -3456,10 +3494,10 @@ function AppContent() {
       return (
         <>
           {header}
-          <GlassText style={styles.screenTitle} accessibilityRole="header">비밀번호 찾기</GlassText>
-          <Text style={styles.screenDescription}>가입한 이메일을 적어 주세요. 새 비밀번호를 정할 수 있는 6자리 인증번호를 보내 드려요.</Text>
-          <GlassSurface kind="panel" style={styles.authCard}>
+          {renderAuthLead('비밀번호 찾기', '가입한 이메일을 적어 주세요. 새 비밀번호를 정할 수 있는 6자리 인증번호를 보내 드려요.')}
+          <View style={styles.bAuthForm}>
             <Field
+              flat
               label="이메일"
               value={resetEmail}
               onChangeText={(value) => {
@@ -3478,18 +3516,15 @@ function AppContent() {
               onFocus={() => scrollFocusedInputIntoView(resetEmailInput.current)}
               error={emailFormatError ? resetError : undefined}
             />
-            {resetError && !emailFormatError ? (
-              <Text style={[styles.fieldErrorText, styles.resetCardMessage]} accessibilityRole="alert">! {resetError}</Text>
-            ) : null}
-            <PrimaryButton
-              title={resetBusy === 'send' ? '보내는 중…' : '인증번호 받기'}
+            {resetError && !emailFormatError ? <View style={styles.bAuthBand}><InlineBand tone="danger" text={resetError} /></View> : null}
+            <PrimaryAction
+              label={resetBusy === 'send' ? '보내는 중…' : '인증번호 받기'}
               onPress={() => { void requestPasswordReset(); }}
+              busy={resetBusy === 'send'}
               disabled={resetBusy !== null}
             />
-          </GlassSurface>
-          <Pressable onPress={leavePasswordReset} disabled={resetBusy !== null} style={styles.authModeSwitch} accessibilityRole="button">
-            <Text style={styles.authModeSwitchAction}>로그인으로 돌아가기</Text>
-          </Pressable>
+            <SmallAction label="로그인으로 돌아가기" floating={false} onPress={leavePasswordReset} disabled={resetBusy !== null} style={styles.bAuthSmall} />
+          </View>
         </>
       );
     }
@@ -3499,21 +3534,11 @@ function AppContent() {
       return (
         <>
           {header}
-          <GlassText style={styles.screenTitle} accessibilityRole="header">인증번호 입력</GlassText>
-          <Text style={styles.screenDescription}>입력한 주소로 가입된 계정이 있으면 6자리 인증번호를 보냈어요. 메일함과 스팸함을 확인해 주세요.</Text>
-          {resetNotice ? <Text style={styles.resetNotice} accessibilityLiveRegion="polite">{resetNotice}</Text> : null}
-          <GlassSurface kind="panel" style={styles.authCard}>
-            <View style={styles.resetMetaRow}>
-              <View style={[styles.neutralChip, styles.resetEmailChip]}>
-                <Text style={styles.neutralChipText} numberOfLines={1} ellipsizeMode="tail">{resetRequestedEmail}</Text>
-              </View>
-              {codeExpired ? (
-                <Text style={styles.resetTimerExpired} accessibilityRole="alert">시간이 끝났어요</Text>
-              ) : (
-                <Text style={styles.resetTimer}>남은 시간 <Text style={styles.resetTimerValue}>{formatResetCountdown(resetCodeSecondsRemaining)}</Text></Text>
-              )}
-            </View>
+          {renderAuthLead('인증번호 입력', <>입력한 주소로 가입된 계정이 있으면 6자리 인증번호를 보냈어요. 메일함과 스팸함을 확인해 주세요.{'\n'}<Text style={styles.bMetaStrong}>{resetRequestedEmail}</Text></>)}
+          {resetNotice ? <Text style={[styles.bSmallCenter, styles.bSuccessText]} accessibilityLiveRegion="polite">{resetNotice}</Text> : null}
+          <View style={styles.bAuthForm}>
             <Field
+              flat
               label="인증번호"
               value={resetCode}
               onChangeText={(value) => {
@@ -3527,55 +3552,52 @@ function AppContent() {
               autoComplete="one-time-code"
               textContentType="oneTimeCode"
               maxLength={6}
-              inputStyle={styles.resetCodeInput}
+              inputStyle={styles.bOtpInput}
               editable={resetBusy !== 'verify'}
               inputRef={resetCodeInput}
               onSubmitEditing={() => { void verifyPasswordResetCode(resetCode); }}
               onFocus={() => scrollFocusedInputIntoView(resetCodeInput.current)}
               error={resetError === PASSWORD_RESET_MESSAGES.invalidCode ? resetError : undefined}
             />
-            {resetError && resetError !== PASSWORD_RESET_MESSAGES.invalidCode ? (
-              <Text style={[styles.fieldErrorText, styles.resetCardMessage]} accessibilityRole="alert">! {resetError}</Text>
-            ) : null}
-            <PrimaryButton
-              title={resetBusy === 'verify' ? '확인 중…' : '확인'}
+            {codeExpired ? (
+              <Text style={[styles.bMetaCenter, styles.bDangerText, styles.bAuthTimer]} accessibilityRole="alert">시간이 끝났어요</Text>
+            ) : (
+              <Text style={[styles.bMetaCenter, styles.bAuthTimer]}>남은 시간 {formatResetCountdown(resetCodeSecondsRemaining)}</Text>
+            )}
+            {resetError && resetError !== PASSWORD_RESET_MESSAGES.invalidCode ? <View style={styles.bAuthBand}><InlineBand tone="danger" text={resetError} /></View> : null}
+            <PrimaryAction
+              label={resetBusy === 'verify' ? '확인 중…' : '확인'}
               onPress={() => { void verifyPasswordResetCode(resetCode); }}
+              busy={resetBusy === 'verify'}
               disabled={resetBusy !== null || codeExpired || resetCode.length !== 6}
             />
-          </GlassSurface>
-          <Pressable
-            onPress={() => { void resendPasswordResetCode(); }}
-            disabled={resetBusy !== null || resendLocked}
-            style={styles.authModeSwitch}
-            accessibilityRole="button"
-            accessibilityState={{ disabled: resetBusy !== null || resendLocked }}
-          >
-            <Text style={[styles.authModeSwitchAction, (resetBusy !== null || resendLocked) && styles.resetLinkDisabled]}>
-              {resetBusy === 'send' ? '보내는 중…' : resendLocked
+            <SmallAction
+              label={resetBusy === 'send' ? '보내는 중…' : resendLocked
                 ? `인증번호 다시 받기 ${formatResetCountdown(resetResendSecondsRemaining)}`
                 : '인증번호 다시 받기'}
-            </Text>
-          </Pressable>
-          <Pressable onPress={backToResetRequest} disabled={resetBusy !== null} style={styles.authModeSwitch} accessibilityRole="button">
-            <Text style={styles.authModeSwitchLabel}>이메일을 잘못 입력했나요? </Text>
-            <Text style={styles.authModeSwitchAction}>수정하기</Text>
-          </Pressable>
-          <Pressable onPress={leavePasswordReset} disabled={resetBusy !== null} style={styles.authModeSwitch} accessibilityRole="button">
-            <Text style={styles.authModeSwitchAction}>로그인으로 돌아가기</Text>
-          </Pressable>
+              floating={false}
+              onPress={() => { void resendPasswordResetCode(); }}
+              disabled={resetBusy !== null || resendLocked}
+              style={styles.bAuthSmall}
+            />
+            <View style={styles.bAuthSwitch}>
+              <Text style={styles.bMetaCenter}>이메일을 잘못 입력했나요?</Text>
+              <SmallAction label="수정하기" accent floating={false} onPress={backToResetRequest} disabled={resetBusy !== null} />
+            </View>
+            <SmallAction label="로그인으로 돌아가기" floating={false} onPress={leavePasswordReset} disabled={resetBusy !== null} style={styles.bAuthSmallTight} />
+          </View>
         </>
       );
     }
-    const requirements = getSignupPasswordRequirements(resetNewPassword);
     const mismatch = resetNewPasswordConfirmation.length > 0 && resetNewPassword !== resetNewPasswordConfirmation;
     const canSubmit = getSignupPasswordError(resetNewPassword, resetNewPasswordConfirmation) === null;
     return (
       <>
         {header}
-        <GlassText style={styles.screenTitle} accessibilityRole="header">새 비밀번호</GlassText>
-        <Text style={styles.screenDescription}>앞으로 로그인할 때 쓸 비밀번호를 정해 주세요.</Text>
-        <GlassSurface kind="panel" style={styles.authCard}>
+        {renderAuthLead('새 비밀번호', '앞으로 로그인할 때 쓸 비밀번호를 정해 주세요.')}
+        <View style={styles.bAuthForm}>
           <Field
+            flat
             label="새 비밀번호"
             value={resetNewPassword}
             onChangeText={(value) => {
@@ -3595,24 +3617,9 @@ function AppContent() {
             onSubmitEditing={() => resetConfirmationInput.current?.focus()}
             onFocus={() => scrollFocusedInputIntoView(resetPasswordInput.current)}
           />
-          <View style={styles.resetRequirements}>
-            {requirements.map((requirement) => (
-              <View
-                key={requirement.id}
-                style={styles.resetRequirementRow}
-                accessible
-                accessibilityLabel={requirement.met ? `${requirement.label} 완료` : requirement.label}
-              >
-                <View style={[styles.resetRequirementMark, requirement.met && styles.resetRequirementMarkMet]}>
-                  {requirement.met ? <Text style={styles.resetRequirementCheck}>✓</Text> : null}
-                </View>
-                <Text style={[styles.resetRequirementText, requirement.met && styles.resetRequirementTextMet]}>
-                  {requirement.met ? `${requirement.label} 완료` : requirement.label}
-                </Text>
-              </View>
-            ))}
-          </View>
+          {renderPasswordRequirements(resetNewPassword, true)}
           <Field
+            flat
             label="비밀번호 확인"
             value={resetNewPasswordConfirmation}
             onChangeText={(value) => {
@@ -3633,93 +3640,99 @@ function AppContent() {
             onFocus={() => scrollFocusedInputIntoView(resetConfirmationInput.current)}
             error={mismatch ? '비밀번호 확인이 일치하지 않아요.' : undefined}
           />
-          {resetError ? (
-            <Text style={[styles.fieldErrorText, styles.resetCardMessage]} accessibilityRole="alert">! {resetError}</Text>
-          ) : null}
-          <PrimaryButton
-            title={resetBusy === 'update' ? '바꾸는 중…' : '비밀번호 바꾸기'}
+          {resetError ? <View style={styles.bAuthBand}><InlineBand tone="danger" text={resetError} /></View> : null}
+          <PrimaryAction
+            label={resetBusy === 'update' ? '바꾸는 중…' : '비밀번호 바꾸기'}
             onPress={() => { void submitNewPassword(); }}
+            busy={resetBusy === 'update'}
             disabled={resetBusy !== null || !canSubmit}
           />
-        </GlassSurface>
-        <Pressable onPress={confirmLeavePasswordRecovery} disabled={resetBusy !== null} style={styles.authModeSwitch} accessibilityRole="button">
-          <Text style={styles.authModeSwitchAction}>그만두고 로그인으로</Text>
-        </Pressable>
+          <SmallAction label="그만두고 로그인으로" floating={false} onPress={confirmLeavePasswordRecovery} disabled={resetBusy !== null} style={styles.bAuthSmall} />
+        </View>
       </>
     );
   };
 
+  const EMAIL_DOMAINS = ['gmail.com', 'naver.com', 'daum.net', 'hanmail.net', 'outlook.com', 'custom'];
+  const pickEmailDomain = (domain: string) => {
+    setAuthEmailDomain(domain);
+    setShowEmailDomainOptions(false);
+    // Let the selected domain render first, then continue to the
+    // next field and keep it visible above the keyboard.
+    setTimeout(() => {
+      const nextInput = domain === 'custom'
+        ? authEmailDomainInput.current
+        : authPasswordInput.current;
+      nextInput?.focus();
+      scrollFocusedInputIntoView(nextInput);
+    }, 160);
+  };
+
   const renderAuthPanel = () => (
     <>
-      {authUser ? (
-        <>
-          <GlassText style={styles.screenTitle}>내 계정</GlassText>
-          <Text style={styles.screenDescription}>이 계정의 모임과 여행은 이 기기에 따로 저장됩니다.</Text>
-        </>
-      ) : passwordResetStep ? null : (
-        <>
-          <Text style={styles.authHeadline}>친구와의 여행을,{ '\n' }모여Go에 담아요.</Text>
-          <Text style={styles.authDescription}>로그인하고 함께한 순간을 기록해 보세요.</Text>
-        </>
-      )}
+      {authUser ? renderAuthLead('내 계정', '이 계정의 모임과 여행은 이 기기에 따로 저장됩니다.')
+        : passwordResetStep || authVerificationPending ? null
+        : authMode === 'sign-up' ? renderAuthLead('회원가입')
+        // 규격 8-15 로그인: title "모여Go" → meta
+        : renderAuthLead('모여Go', '로그인하고 함께한 순간을 기록해 보세요.')}
       {!isSupabaseConfigured ? (
-        <View style={styles.storageWarning}>
-          <Text style={styles.storageWarningText}>Supabase 프로젝트 설정이 필요해요. 프로젝트 URL과 publishable key를 로컬 .env에 설정한 뒤 앱을 다시 실행해 주세요.</Text>
+        <View style={styles.bAuthForm}>
+          <InlineBand tone="warn" text="Supabase 프로젝트 설정이 필요해요. 프로젝트 URL과 publishable key를 로컬 .env에 설정한 뒤 앱을 다시 실행해 주세요." />
         </View>
       ) : authUser ? (
-        <GlassCard style={styles.accountCard}>
-          <Text style={styles.fieldLabel}>로그인된 계정</Text>
-          <Text style={styles.accountEmail}>{authUser.email ?? '이메일 정보 없음'}</Text>
-          <PrimaryButton title={authBusy ? '로그아웃 중…' : '로그아웃'} onPress={() => { void signOut(); }} disabled={authBusy} />
-        </GlassCard>
+        <View style={styles.bAuthForm}>
+          <Text style={styles.bSmallCenterTight}>로그인된 계정</Text>
+          <Text style={[styles.bMetaCenter, styles.bInkText]}>{authUser.email ?? '이메일 정보 없음'}</Text>
+          <PrimaryAction label={authBusy ? '로그아웃 중…' : '로그아웃'} onPress={() => { void signOut(); }} busy={authBusy} style={styles.bLong} />
+        </View>
       ) : passwordResetStep ? renderPasswordReset(passwordResetStep) : (
         authVerificationPending ? (
           <>
-            <GlassText style={styles.screenTitle}>이메일 인증</GlassText>
-            <Text style={styles.screenDescription}>
-              {authVerificationEmail}로 보낸 6자리 인증번호를 입력해 주세요.{ '\n' }
-              남은 시간 {formatAuthCountdown(authOtpSecondsRemaining)}
-            </Text>
-            <GlassSurface kind="panel" style={styles.authCard}>
-            <Field
-              label="인증번호"
-              value={authOtp}
-              onChangeText={(value) => setAuthOtp(value.replace(/\D/g, '').slice(0, 6))}
-              placeholder="6자리 숫자"
-              keyboardType="number-pad"
-              inputRef={authOtpInput}
-              onFocus={() => scrollFocusedInputIntoView(authOtpInput.current)}
-            />
-            <PrimaryButton
-              title={authBusy ? '확인 중…' : '이메일 인증하기'}
-              onPress={() => { void verifySignupOtp(); }}
-            />
-            </GlassSurface>
-            <Pressable
-              onPress={() => { void resendSignupOtp(); }}
-              disabled={authBusy || authResendSecondsRemaining > 0}
-              style={styles.authModeSwitch}
-              accessibilityRole="button"
-              accessibilityLabel="인증번호 다시 보내기"
-            >
-              <Text style={[styles.authModeSwitchAction, (authBusy || authResendSecondsRemaining > 0) && styles.disabledText]}>
-                {authBusy ? '전송 중…' : authResendSecondsRemaining > 0
+            {renderAuthLead('이메일 인증', `${authVerificationEmail}로 보낸 6자리 인증번호를 입력해 주세요.`)}
+            <View style={styles.bAuthForm}>
+              <Field
+                flat
+                label="인증번호"
+                value={authOtp}
+                onChangeText={(value) => setAuthOtp(value.replace(/\D/g, '').slice(0, 6))}
+                placeholder="6자리 숫자"
+                keyboardType="number-pad"
+                inputRef={authOtpInput}
+                inputStyle={styles.bOtpInput}
+                onFocus={() => scrollFocusedInputIntoView(authOtpInput.current)}
+              />
+              {authOtpSecondsRemaining > 0 ? (
+                <Text style={[styles.bMetaCenter, styles.bAuthTimer]}>남은 시간 {formatAuthCountdown(authOtpSecondsRemaining)}</Text>
+              ) : (
+                <Text style={[styles.bMetaCenter, styles.bDangerText, styles.bAuthTimer]}>시간이 끝났어요</Text>
+              )}
+              <PrimaryAction
+                label={authBusy ? '확인 중…' : '이메일 인증하기'}
+                onPress={() => { void verifySignupOtp(); }}
+              />
+              <SmallAction
+                label={authBusy ? '전송 중…' : authResendSecondsRemaining > 0
                   ? `인증번호 다시 받기 ${formatAuthCountdown(authResendSecondsRemaining)}`
                   : '인증번호 다시 받기'}
-              </Text>
-            </Pressable>
-            <Pressable onPress={returnToSignupForm} style={styles.authModeSwitch} accessibilityRole="button">
-              <Text style={styles.authModeSwitchLabel}>이메일을 잘못 입력했나요? </Text>
-              <Text style={styles.authModeSwitchAction}>수정하기</Text>
-            </Pressable>
-            <Text style={styles.authOtpHint}>번호가 오지 않으면 스팸함을 확인하고, 시간이 끝난 뒤 새 번호를 요청해 주세요.</Text>
-            <Text style={styles.authOtpHint}>이메일 인증을 완료해야 앱에 로그인할 수 있어요.</Text>
+                accessibilityLabel="인증번호 다시 보내기"
+                floating={false}
+                onPress={() => { void resendSignupOtp(); }}
+                disabled={authBusy || authResendSecondsRemaining > 0}
+                style={styles.bAuthSmall}
+              />
+              <View style={styles.bAuthSwitch}>
+                <Text style={styles.bMetaCenter}>이메일을 잘못 입력했나요?</Text>
+                <SmallAction label="수정하기" accent floating={false} onPress={returnToSignupForm} />
+              </View>
+              <Text style={styles.bSmallCenter}>번호가 오지 않으면 스팸함을 확인하고, 시간이 끝난 뒤 새 번호를 요청해 주세요.</Text>
+              <Text style={styles.bSmallCenter}>이메일 인증을 완료해야 앱에 로그인할 수 있어요.</Text>
+            </View>
           </>
         ) : (
-          <>
-            <GlassSurface kind="panel" style={styles.authCard}>
+          <View style={styles.bAuthForm}>
             {authMode === 'sign-up' ? (
               <Field
+                flat
                 label="이름 (선택)"
                 value={authName}
                 onChangeText={setAuthName}
@@ -3731,9 +3744,10 @@ function AppContent() {
               />
             ) : null}
             {authMode === 'sign-up' ? (
-              <View style={styles.field}>
-                <Text style={styles.fieldLabel}>이메일</Text>
-                <View style={styles.emailComposer}>
+              // 규격 8-15 가입: 이메일 아이디 + 도메인(누르는 칸, 시트로 고르기). 칸 모양은 4-2 입력칸(아래 선)
+              <View style={styles.bField}>
+                <Text style={styles.bFieldLabel}>이메일</Text>
+                <View style={[styles.bEmailRow, emailComposerFocused && styles.bFieldFocused]}>
                   <TextInput
                     ref={authEmailInput}
                     value={authEmailLocal}
@@ -3747,11 +3761,12 @@ function AppContent() {
                     onSubmitEditing={() => authEmailDomain === 'custom'
                       ? authEmailDomainInput.current?.focus()
                       : authPasswordInput.current?.focus()}
-                    onFocus={() => scrollFocusedInputIntoView(authEmailInput.current)}
-                    style={styles.emailLocalInput}
+                    onFocus={() => { setEmailComposerFocused(true); scrollFocusedInputIntoView(authEmailInput.current); }}
+                    onBlur={() => setEmailComposerFocused(false)}
+                    style={[styles.bEmailLocal, inputFont]}
                     accessibilityLabel="이메일 아이디"
                   />
-                  <Text style={styles.emailAtSign}>@</Text>
+                  <Text style={styles.bEmailAt}>@</Text>
                   {authEmailDomain === 'custom' ? (
                     <>
                       <TextInput
@@ -3765,62 +3780,46 @@ function AppContent() {
                         autoCorrect={false}
                         returnKeyType="next"
                         onSubmitEditing={() => authPasswordInput.current?.focus()}
-                        onFocus={() => scrollFocusedInputIntoView(authEmailDomainInput.current)}
-                        style={styles.emailCustomDomainInput}
+                        onFocus={() => { setEmailComposerFocused(true); scrollFocusedInputIntoView(authEmailDomainInput.current); }}
+                        onBlur={() => setEmailComposerFocused(false)}
+                        style={[styles.bEmailCustom, inputFont]}
                         accessibilityLabel="이메일 도메인 직접 입력"
                       />
                       <Pressable
                         onPress={() => { Keyboard.dismiss(); setShowEmailDomainOptions((open) => !open); }}
-                        style={styles.emailDomainButton}
+                        style={({ pressed }) => [styles.bIconButton, pressed && styles.bPressedRound]}
                         accessibilityRole="button"
                         accessibilityLabel="이메일 도메인 목록 열기"
                       >
-                        <Text style={styles.emailDomainChevron}>{showEmailDomainOptions ? '⌃' : '⌄'}</Text>
+                        <Text style={styles.bEmailChevron}>⌄</Text>
                       </Pressable>
                     </>
                   ) : (
                     <Pressable
                       onPress={() => { Keyboard.dismiss(); setShowEmailDomainOptions((open) => !open); }}
-                      style={styles.emailDomainButton}
+                      style={({ pressed }) => [styles.bEmailDomain, pressed && styles.bPressed]}
                       accessibilityRole="button"
                       accessibilityLabel={`이메일 도메인 ${authEmailDomain}, 변경하기`}
                     >
-                      <Text style={styles.emailDomainText}>{authEmailDomain}</Text>
-                      <Text style={styles.emailDomainChevron}>{showEmailDomainOptions ? '⌃' : '⌄'}</Text>
+                      <Text style={styles.bRowName}>{authEmailDomain}</Text>
+                      <Text style={styles.bEmailChevron}>⌄</Text>
                     </Pressable>
                   )}
                 </View>
-                {showEmailDomainOptions ? (
-                  <View style={styles.emailDomainOptions}>
-                    {['gmail.com', 'naver.com', 'daum.net', 'hanmail.net', 'outlook.com', 'custom'].map((domain) => (
-                      <Pressable
-                        key={domain}
-                        onPress={() => {
-                          setAuthEmailDomain(domain);
-                          setShowEmailDomainOptions(false);
-                          // Let the selected domain render first, then continue to the
-                          // next field and keep it visible above the keyboard.
-                          setTimeout(() => {
-                            const nextInput = domain === 'custom'
-                              ? authEmailDomainInput.current
-                              : authPasswordInput.current;
-                            nextInput?.focus();
-                            scrollFocusedInputIntoView(nextInput);
-                          }, 160);
-                        }}
-                        style={[styles.emailDomainOption, authEmailDomain === domain && styles.emailDomainOptionSelected]}
-                        accessibilityRole="button"
-                      >
-                        <Text style={[styles.emailDomainOptionText, authEmailDomain === domain && styles.emailDomainOptionTextSelected]}>
-                          {domain === 'custom' ? '직접 입력' : `@${domain}`}
-                        </Text>
-                      </Pressable>
-                    ))}
-                  </View>
-                ) : null}
+                <BSheet visible={showEmailDomainOptions} title="이메일 도메인" onClose={() => setShowEmailDomainOptions(false)}>
+                  {EMAIL_DOMAINS.map((domain) => (
+                    <BCheckRow
+                      key={domain}
+                      label={domain === 'custom' ? '직접 입력' : `@${domain}`}
+                      checked={authEmailDomain === domain}
+                      onPress={() => pickEmailDomain(domain)}
+                    />
+                  ))}
+                </BSheet>
               </View>
             ) : (
               <Field
+                flat
                 label="이메일"
                 value={authEmail}
                 onChangeText={setAuthEmail}
@@ -3833,6 +3832,7 @@ function AppContent() {
               />
             )}
             <Field
+              flat
               label="비밀번호"
               value={authPassword}
               onChangeText={setAuthPassword}
@@ -3848,31 +3848,14 @@ function AppContent() {
               onFocus={() => scrollFocusedInputIntoView(authPasswordInput.current)}
             />
             {authMode === 'sign-in' ? (
-              <Pressable
-                onPress={openPasswordReset}
-                disabled={authBusy}
-                style={styles.forgotPasswordLink}
-                hitSlop={{ left: 24, right: 8 }}
-                accessibilityRole="button"
-              >
-                <Text style={styles.forgotPasswordLinkText}>비밀번호를 잊으셨나요?</Text>
-              </Pressable>
+              // 규격 8-15: 오른쪽 정렬 이어지는 글자 버튼
+              <SmallAction label="비밀번호를 잊으셨나요?" accent floating={false} onPress={openPasswordReset} disabled={authBusy} style={styles.bAuthForgot} />
             ) : null}
             {authMode === 'sign-up' ? (
               <>
-                <View style={[styles.passwordRequirements, styles.compactPasswordRequirements]}>
-                  {getSignupPasswordRequirements(authPassword).map((requirement) => (
-                    <View key={requirement.id} style={styles.passwordRequirementRow}>
-                      <Text style={[styles.passwordRequirementMark, requirement.met && styles.passwordRequirementMet]}>
-                        {requirement.met ? '✓' : '○'}
-                      </Text>
-                      <Text style={[styles.passwordRequirementText, requirement.met && styles.passwordRequirementMet]}>
-                        {requirement.label}
-                      </Text>
-                    </View>
-                  ))}
-                </View>
+                {renderPasswordRequirements(authPassword, false)}
                 <Field
+                  flat
                   label="비밀번호 확인"
                   value={authPasswordConfirmation}
                   onChangeText={setAuthPasswordConfirmation}
@@ -3886,66 +3869,63 @@ function AppContent() {
                   onFocus={() => scrollFocusedInputIntoView(authPasswordConfirmationInput.current)}
                 />
                 {authPasswordConfirmation.length > 0 ? (
-                  <Text style={[styles.passwordMatchHint, authPassword === authPasswordConfirmation && styles.passwordRequirementMet]}>
+                  <Text style={[styles.bRowSmall, styles.bAuthMatch, authPassword === authPasswordConfirmation ? styles.bSuccessText : styles.bDangerText]}>
                     {authPassword === authPasswordConfirmation ? '비밀번호가 일치해요.' : '비밀번호가 서로 달라요.'}
                   </Text>
                 ) : null}
               </>
             ) : null}
-            <PrimaryButton
-              title={authBusy ? '처리 중…' : authMode === 'sign-up' ? '회원가입' : '로그인'}
+            <PrimaryAction
+              label={authBusy ? '처리 중…' : authMode === 'sign-up' ? '회원가입' : '로그인'}
               onPress={() => { void submitEmailAuth(); }}
-              disabled={authBusy}
+              busy={authBusy}
             />
-            </GlassSurface>
-            <Pressable
-              onPress={() => {
-                setAuthMode((mode) => mode === 'sign-in' ? 'sign-up' : 'sign-in');
-                authDiagnostics.clear();
-                setShowEmailDomainOptions(false);
-                setAuthPassword('');
-                setAuthPasswordConfirmation('');
-                setAuthMessage('');
-              }}
-              style={styles.authModeSwitch}
-              disabled={authBusy}
-              accessibilityRole="button"
-            >
-              <Text style={styles.authModeSwitchLabel}>{authMode === 'sign-up' ? '이미 계정이 있나요? ' : '처음 오셨나요? '}</Text>
-              <Text style={styles.authModeSwitchAction}>{authMode === 'sign-up' ? '로그인' : '회원가입'}</Text>
-            </Pressable>
-            <View style={styles.authDivider}>
-              <View style={styles.authDividerLine} />
-              <Text style={styles.authDividerLabel}>간편 로그인</Text>
-              <View style={styles.authDividerLine} />
+            <View style={styles.bAuthSwitch}>
+              <Text style={styles.bMetaCenter}>{authMode === 'sign-up' ? '이미 계정이 있나요?' : '처음 오셨나요?'}</Text>
+              <SmallAction
+                label={authMode === 'sign-up' ? '로그인' : '회원가입'}
+                accent
+                floating={false}
+                disabled={authBusy}
+                onPress={() => {
+                  setAuthMode((mode) => mode === 'sign-in' ? 'sign-up' : 'sign-in');
+                  authDiagnostics.clear();
+                  setShowEmailDomainOptions(false);
+                  setAuthPassword('');
+                  setAuthPasswordConfirmation('');
+                  setAuthMessage('');
+                }}
+              />
             </View>
-            <View style={styles.socialButtonRow}>
+            <Text style={[styles.bSmallCenter, styles.bAuthSocialHead]}>간편 로그인</Text>
+            <View style={styles.bSocialStack}>
               <Pressable
                 onPress={() => { void signInWithSocial('kakao'); }}
                 disabled={authBusy}
-                style={[styles.socialButton, styles.kakaoButton, authBusy && styles.disabledSocialButton]}
+                style={({ pressed }) => [styles.bSocialButton, styles.bKakaoButton, (authBusy || pressed) && styles.bSocialDim]}
                 accessibilityRole="button"
                 accessibilityLabel="카카오로 로그인"
+                accessibilityState={{ disabled: authBusy }}
               >
-                <View style={[styles.socialMark, styles.kakaoMark]}><Text style={styles.kakaoMarkText}>K</Text></View>
-                <Text style={[styles.socialButtonText, styles.kakaoButtonText]}>카카오로 시작하기</Text>
+                <View style={styles.bSocialMark}><RNText style={styles.bKakaoMarkText}>K</RNText></View>
+                <RNText style={[styles.bSocialText, styles.bKakaoText]}>카카오로 시작하기</RNText>
               </Pressable>
               <Pressable
                 onPress={() => { void signInWithSocial('google'); }}
                 disabled={authBusy}
-                style={[styles.socialButton, styles.googleButton, authBusy && styles.disabledSocialButton]}
+                style={({ pressed }) => [styles.bSocialButton, styles.bGoogleButton, (authBusy || pressed) && styles.bSocialDim]}
                 accessibilityRole="button"
                 accessibilityLabel="Google로 로그인"
+                accessibilityState={{ disabled: authBusy }}
               >
-                <View style={[styles.socialMark, styles.googleMark]}><Text style={styles.googleMarkText}>G</Text></View>
-                <Text style={[styles.socialButtonText, styles.googleButtonText]}>Google로 시작하기</Text>
+                <View style={styles.bSocialMark}><RNText style={styles.bGoogleMarkText}>G</RNText></View>
+                <RNText style={[styles.bSocialText, styles.bGoogleText]}>Google로 시작하기</RNText>
               </Pressable>
             </View>
-          </>
+          </View>
         )
       )}
-      {authBusy && !authDiagnostic ? <ActivityIndicator color={theme.primary} style={styles.authSpinner} /> : null}
-      {authMessage && !authDiagnostic ? <Text style={styles.authMessage} accessibilityRole="alert">{authMessage}</Text> : null}
+      {authMessage && !authDiagnostic ? <Text style={[styles.bMetaCenter, styles.bAuthMessage]} accessibilityRole="alert">{authMessage}</Text> : null}
     </>
   );
 
@@ -5450,89 +5430,77 @@ function AppContent() {
         ? group?.name ?? trip?.name
         : trip?.name;
 
+  // 261222_54c B안 규격 8-17: 앱 시작·계정 확인 중 = 바탕 그라데이션 + 가운데 로고 title(1초 넘으면 meta), 실패 = 오류 화면
   if (authStatus === 'checking') {
     return (
       <SafeAreaView style={styles.safeArea}>
-        <View style={styles.storageGate}>
-          {authInitError ? <>
-            <Text style={styles.storageGateTitle} accessibilityRole="alert">{authInitError}</Text>
-            <Text style={styles.storageGateDescription}>인터넷 연결을 확인한 뒤 다시 시도해 주세요.</Text>
-            <PrimaryButton title="다시 시도" onPress={() => {
-              setAuthInitError('');
-              setAuthInitAttempt((current) => current + 1);
-            }} />
-          </> : <>
-            <ActivityIndicator size="large" color={theme.primary} />
-            <Text style={styles.storageGateTitle}>로그인 상태를 확인하고 있어요</Text>
-          </>}
-        </View>
+        {authInitError ? (
+          <BErrorState title={authInitError} reason="인터넷 연결을 확인한 뒤 다시 시도해 주세요." onRetry={() => {
+            setAuthInitError('');
+            setAuthInitAttempt((current) => current + 1);
+          }} />
+        ) : <BLoadingGate meta="로그인 상태를 확인하고 있어요" />}
       </SafeAreaView>
     );
   }
 
   if (authStatus !== 'signed-in') {
-    // 표지 사진 전체 화면(5장 중 날짜로 고정, 루트 배경 GlassBackgroundProvider) + 덮개 + 가운데 사진 유리 카드. 로그인 동작·문구는 그대로
+    // 261222_54c B안 규격 8-15: 탭바·머리줄 없음. 로그인만 앱에 넣은 여행 사진(폭 전체, 높이 40%, 아래 80은 바탕색으로) — 키보드가 올라오면 줄임
+    const loginPhoto = !authUser && !passwordResetStep && !authVerificationPending && authMode === 'sign-in' && isSupabaseConfigured;
+    const loginPhotoHeight = Math.round(windowSize.height * (keyboardShown ? STATE.loginPhotoKeyboardRatio : STATE.loginPhotoRatio));
     return (
-      <ThemeOverride theme={theme}>
-      <View style={styles.authPhotoRoot}>
-      <View style={styles.authPhotoScrim} pointerEvents="none" />
       <SafeAreaView style={styles.safeArea}>
-        {authDiagnostic ? (
-          <View style={styles.authGateDiagnostic}>
-            <AuthDiagnosticDetails diagnostic={authDiagnostic} />
-            {authMessage ? <Text style={styles.authMessage} accessibilityRole="alert">{authMessage}</Text> : null}
-            {cancelSocialReturn ? (
-              <Pressable onPress={cancelSocialReturn} style={styles.authModeSwitch} accessibilityRole="button">
-                <Text style={styles.authModeSwitchAction}>로그인 취소</Text>
-              </Pressable>
-            ) : null}
-          </View>
-        ) : null}
+        {loginPhoto ? <StatusBarPhotoSync under="full" /> : null}
         <ScrollView
           ref={attachContentScroll}
-          contentContainerStyle={styles.authGateContent}
+          contentContainerStyle={[styles.bAuthContent, !loginPhoto && styles.bAuthContentPlain]}
           keyboardShouldPersistTaps="handled"
           keyboardDismissMode="on-drag"
           automaticallyAdjustKeyboardInsets
         >
-          {passwordResetStep ? null : (
-            <View style={styles.authHero} accessible accessibilityRole="header" accessibilityLabel="모여Go">
-              <GlassSurface kind="panel" radius={24} style={styles.authLogoTile}>
-                <BrandMark style={styles.authLogoImage} />
-              </GlassSurface>
-              <Text style={styles.authWordmark}><Text>모여</Text><Text style={styles.wordmarkAccent}>Go</Text></Text>
+          {loginPhoto ? (
+            <View style={[styles.bLoginPhoto, { marginTop: -HEADER_STATUS_TOP, height: loginPhotoHeight + HEADER_STATUS_TOP }]} accessible={false}>
+              <Image source={LOGIN_PHOTOS[themeId]} style={StyleSheet.absoluteFill} resizeMode="cover" accessible={false} />
+              <TopShade />
+              <BottomFade style={styles.bLoginPhotoFade} />
             </View>
-          )}
-          {invitationLink?.kind === 'valid' ? <Text style={[styles.cardDescription, styles.onBareInk]}>로그인하면 받은 모임 초대를 확인할 수 있어요.</Text> : null}
-          {legacyMigration === null ? <ActivityIndicator color={theme.primary} /> : renderAuthPanel()}
+          ) : null}
+          <View style={styles.bCol}>
+            {renderAuthPanel()}
+            {invitationLink?.kind === 'valid' ? <Text style={styles.bSmallCenter}>로그인하면 받은 모임 초대를 확인할 수 있어요.</Text> : null}
+            {legacyMigration === null ? <BSkeleton style={styles.bBandTop} accessibilityLabel="기록 확인 중" /> : null}
+            {/* 규격 8-15: 로그인 진행 상세(진단)는 간편 로그인 아래 small muted */}
+            {authDiagnostic ? (
+              <View style={styles.bAuthDiag}>
+                <AuthDiagnosticDetails diagnostic={authDiagnostic} />
+                {authMessage ? <Text style={[styles.bMetaCenter, styles.bAuthMessage]} accessibilityRole="alert">{authMessage}</Text> : null}
+                {cancelSocialReturn ? <SmallAction label="로그인 취소" floating={false} onPress={cancelSocialReturn} /> : null}
+              </View>
+            ) : null}
+          </View>
         </ScrollView>
       </SafeAreaView>
-      </View>
-      </ThemeOverride>
     );
   }
 
   if (socialState === 'loading') {
-    return <SafeAreaView style={styles.safeArea}><View style={styles.storageGate}>
-      <ActivityIndicator size="large" color={theme.primary} />
-      <Text style={styles.storageGateTitle}>계정 프로필을 확인하고 있어요</Text>
-      {authDiagnostic?.stage === 'profile' ? <AuthDiagnosticDetails diagnostic={authDiagnostic} /> : null}
-    </View></SafeAreaView>;
+    return <SafeAreaView style={styles.safeArea}>
+      <BLoadingGate meta="계정 프로필을 확인하고 있어요">
+        {authDiagnostic?.stage === 'profile' ? <AuthDiagnosticDetails diagnostic={authDiagnostic} /> : null}
+      </BLoadingGate>
+    </SafeAreaView>;
   }
 
   if (socialState === 'error') {
-    return <SafeAreaView style={styles.safeArea}><View style={styles.storageGate}>
-      <Text style={styles.storageGateTitle}>계정 프로필을 불러오지 못했어요</Text>
-      <Text style={styles.storageGateDescription} accessibilityRole="alert">{socialError}</Text>
-      {authDiagnostic?.stage === 'profile' ? <AuthDiagnosticDetails diagnostic={authDiagnostic} /> : null}
-      <PrimaryButton title="다시 시도" onPress={() => {
+    return <SafeAreaView style={styles.safeArea}>
+      <BErrorState title="계정 프로필을 불러오지 못했어요" reason={socialError} onRetry={() => {
         setSocialState('loading');
         setProfileLoadAttempt((current) => current + 1);
-      }} />
-      <Pressable onPress={() => { void signOut(); }} style={styles.authModeSwitch} disabled={authBusy} accessibilityRole="button">
-        <Text style={styles.authModeSwitchAction}>{authBusy ? '로그아웃 중…' : '로그아웃'}</Text>
-      </Pressable>
-    </View></SafeAreaView>;
+      }}>
+        {authDiagnostic?.stage === 'profile' ? <AuthDiagnosticDetails diagnostic={authDiagnostic} /> : null}
+        <SmallAction label={authBusy ? '로그아웃 중…' : '로그아웃'} floating={false} onPress={() => { void signOut(); }} disabled={authBusy} />
+      </BErrorState>
+    </SafeAreaView>;
   }
 
   if (!socialProfile?.nickname && screen !== 'notifications') return renderNicknameSetup();
@@ -5540,11 +5508,7 @@ function AppContent() {
   if (storageState === 'error') {
     return (
       <SafeAreaView style={styles.safeArea}>
-        <View style={styles.storageGate}>
-          <Text style={styles.storageGateTitle}>여행 기록을 열지 못했어요</Text>
-          <Text style={styles.storageGateDescription}>{storageError}</Text>
-          <PrimaryButton title="다시 시도" onPress={retryStorageLoad} />
-        </View>
+        <BErrorState title="여행 기록을 열지 못했어요" reason={storageError ?? undefined} onRetry={retryStorageLoad} />
       </SafeAreaView>
     );
   }
@@ -5552,10 +5516,7 @@ function AppContent() {
   if (storageState === 'loading' || storageUserId !== authUser?.id) {
     return (
       <SafeAreaView style={styles.safeArea}>
-        <View style={styles.storageGate}>
-          <ActivityIndicator size="large" color={theme.primary} />
-          <Text style={styles.storageGateTitle}>이 계정의 여행 기록을 불러오고 있어요</Text>
-        </View>
+        <BLoadingGate meta="이 계정의 여행 기록을 불러오고 있어요" />
       </SafeAreaView>
     );
   }
@@ -5566,24 +5527,24 @@ function AppContent() {
     const details = preview && 'details' in preview ? preview.details : null;
     const failure = invitationLink.kind === 'invalid' ? invitationLinkErrorMessage(new Error('invitation_invalid'))
       : preview && 'error' in preview ? preview.error : null;
+    // 261222_54c B안: 판 없이 제목 title → 모임 이름 section → 안내 meta → 긴 버튼 하나 → 작은 글자 버튼 "닫기"
     return (
       <SafeAreaView style={styles.safeArea}>
-        <ScrollView contentContainerStyle={styles.authGateContent}>
-          {/* 제목·안내는 사진 위 맨 글자 대신 유리 판 안(261221_29) */}
-          <GlassSurface kind="panel" style={styles.pageIntroPanel}>
-            <GlassText style={styles.pageTitle}>모임 초대</GlassText>
-            {failure ? <Text style={[styles.pageDescription, styles.pageIntroDescription]} accessibilityLiveRegion="polite">{failure.message}</Text> : null}
-            {!details && !failure ? <ActivityIndicator color={theme.primary} accessibilityLabel="초대 확인 중" style={styles.pageIntroDescription} /> : null}
+        <ScrollView contentContainerStyle={[styles.bAuthContent, styles.bAuthContentPlain]}>
+          <View style={styles.bCol}>
+            {renderAuthLead('모임 초대')}
+            {failure ? <Text style={styles.bMetaCenter} accessibilityLiveRegion="polite">{failure.message}</Text> : null}
+            {!details && !failure ? <BSkeleton style={styles.bBandTop} accessibilityLabel="초대 확인 중" /> : null}
             {details ? <>
-              <Text style={styles.cardTitle}>{details.groupName}</Text>
-              <Text style={[styles.pageDescription, styles.pageIntroDescription]}>{details.memberName} 이름으로 초대받았어요. 수락하면 이 계정으로 모임에 참여해요.</Text>
+              <Text style={[styles.bSectionTitle, styles.bAuthInviteName]}>{details.groupName}</Text>
+              <Text style={styles.bMetaCenter}>{details.memberName} 이름으로 초대받았어요. 수락하면 이 계정으로 모임에 참여해요.</Text>
             </> : null}
-          </GlassSurface>
-          {details ? <>
-            <PrimaryButton title={invitationLinkAccepting ? '수락 중…' : '초대 수락'} onPress={() => { void confirmInvitationLink(); }} disabled={invitationLinkAccepting} />
-          </> : null}
-          {failure?.retry ? <PrimaryButton title="다시 시도" onPress={() => setInvitationPreviewAttempt((attempt) => attempt + 1)} /> : null}
-          <SecondaryButton title="닫기" onPress={closeInvitationLink} disabled={invitationLinkAccepting} />
+            <View style={styles.bAuthForm}>
+              {details ? <PrimaryAction label={invitationLinkAccepting ? '수락 중…' : '초대 수락'} onPress={() => { void confirmInvitationLink(); }} busy={invitationLinkAccepting} /> : null}
+              {failure?.retry ? <PrimaryAction label="다시 시도" onPress={() => setInvitationPreviewAttempt((attempt) => attempt + 1)} /> : null}
+              <SmallAction label="닫기" floating={false} onPress={closeInvitationLink} disabled={invitationLinkAccepting} style={styles.bAuthSmall} />
+            </View>
+          </View>
         </ScrollView>
       </SafeAreaView>
     );
@@ -5873,7 +5834,7 @@ function AppContent() {
             <InlineBand tone="danger" text="초대함을 불러오지 못했어요." action={<SmallAction label="다시 시도" accent floating={false} onPress={refreshGroupsData} />} />
           </View>
         ) : null}
-        {groupInvitationState === 'loading' ? <View style={[groupsColumn, styles.bBandTop]}><View style={styles.bSkeletonRow} accessibilityLabel="받은 초대 확인 중" /></View> : null}
+        {groupInvitationState === 'loading' ? <View style={[groupsColumn, styles.bBandTop]}><BSkeleton accessibilityLabel="받은 초대 확인 중" /></View> : null}
         {groupInvitationState === 'ready' && groupInvitations.length > 0 ? (
           <View style={styles.bSection}>
             <View style={groupsColumn}><BSectionHead title="받은 모임 초대" count={`${groupInvitations.length}개`} onRefresh={refreshGroupsData} /></View>
@@ -6060,11 +6021,12 @@ function AppContent() {
   // 261222_54b 규격 8-11: 내기 준비의 시작 줄(요약 small + 긴 버튼 "시작")도 같은 아래 버튼 줄
   const tripBetBarAction = screen === 'trip-bet' && tripBetStartBar ? <View style={styles.bottomBarStack}><TripBetStartBar {...tripBetStartBar} /></View> : null;
   const bottomBarAction = settlementBarAction ?? expenseBarAction ?? tripBarAction ?? formBarAction ?? tripBetBarAction;
+  // B안 규격 4-11 (261222_54c): 토스트는 탭바·아래 버튼 줄 위 16
   const toastBottom = bottomBarAction
-    ? bottomBarHeight + 12
+    ? bottomBarHeight + STATE.toastGap
     : !shouldShowBottomNavigation
-    ? 24
-    : BOTTOM_NAV_GAP + BOTTOM_NAV_HEIGHT + 12;
+    ? SPACE.side
+    : BOTTOM_NAV_GAP + BOTTOM_NAV_HEIGHT + STATE.toastGap;
 
   return (
     <SafeAreaView style={styles.safeArea}>
@@ -6228,8 +6190,8 @@ function AppContent() {
 
         {screen === 'map' && (
           <>
-            {/* 제목은 머리줄 제목 알약(headerContext), 설명은 유리 판 안(261221_29) */}
-            <GlassSurface kind="panel" style={styles.statusPanel}><Text style={[styles.cardDescription, styles.statusPanelText]}>사진에 기록된 위치를 여행별로 모아봐요.</Text></GlassSurface>
+            {/* 261222_54c 규격 8-16: 지도 탭은 비활성(화면을 새로 만들지 않음). 남은 코드는 B 부품·토큰만 맞춤 */}
+            <Text style={[styles.bMetaCenter, styles.bBandGap]}>사진에 기록된 위치를 여행별로 모아봐요.</Text>
             <View style={styles.mapCanvas}>
               <MapView
                 style={styles.mapView}
@@ -6273,12 +6235,12 @@ function AppContent() {
                   onClose={() => setMapPocOpen(false)}
                 />
               ) : (
-                <SecondaryButton title="PoC: 지도 추억 표현 비교" onPress={() => setMapPocOpen(true)} />
+                <SmallAction label="PoC: 지도 추억 표현 비교" floating={false} onPress={() => setMapPocOpen(true)} />
               )
             ) : null}
-            <SectionTitle title="지도에 표시된 사진" trailing={`${geotaggedPhotos.length}장`} />
+            <BSectionHead title="지도에 표시된 사진" count={`${geotaggedPhotos.length}장`} style={styles.bBandTop} />
             {geotaggedPhotos.length === 0 ? (
-              <EmptyCard icon="map" title="아직 지도에 표시할 사진이 없어요" description="사진 추가 시 원본의 위치 정보가 있으면 이곳에 표시됩니다." />
+              <BEmpty sky={false} title="아직 지도에 표시할 사진이 없어요" meta="사진 추가 시 원본의 위치 정보가 있으면 이곳에 표시됩니다." />
             ) : geotaggedPhotos.map(({ group: photoGroup, trip: photoTrip, photo }) => (
               <Pressable
                 key={`${photoTrip.id}-${photo.id}`}
@@ -6748,7 +6710,7 @@ function AppContent() {
                 <View style={[styles.bSection, bColumn]}>
                   <Text style={styles.bSectionTitle} accessibilityRole="header">활동 내역</Text>
                   {groupActivityUi?.key !== groupActivityKey || groupActivityUi.status === 'loading' ? (
-                    <View style={styles.bBusyRow} accessibilityRole="progressbar"><ActivityIndicator color={theme.accent} /><Text style={styles.bMetaCenter}>활동 내역을 불러오고 있어요.</Text></View>
+                    <BSkeleton accessibilityLabel="활동 내역을 불러오고 있어요." />
                   ) : groupActivityUi.status === 'error' ? (
                     <InlineBand tone="danger" text="활동 내역을 불러오지 못했어요. 잠시 후 다시 시도해 주세요." action={<SmallAction label="다시 시도" floating={false} onPress={() => setGroupActivityReload((value) => value + 1)} />} />
                   ) : groupActivityUi.events.length === 0 ? (
@@ -6771,7 +6733,7 @@ function AppContent() {
                       {!activityExpanded && groupActivityUi.events.length > 5 ? (
                         <SmallAction label="더 보기" accessibilityLabel="활동 내역 더 보기" floating={false} onPress={() => setActivityExpanded(true)} />
                       ) : groupActivityUi.nextCursor ? (
-                        groupActivityUi.loadingMore ? <ActivityIndicator color={theme.accent} /> : (
+                        groupActivityUi.loadingMore ? <BSkeleton accessibilityLabel="이전 활동 내역을 불러오는 중" /> : (
                           <SmallAction label={groupActivityUi.moreError ? '다시 시도' : '더 보기'} accessibilityLabel={groupActivityUi.moreError ? '이전 활동 내역 다시 시도' : '활동 내역 더 보기'}
                             floating={false} onPress={() => { setActivityExpanded(true); void loadMoreGroupActivity(); }} />
                         )
@@ -7083,9 +7045,7 @@ function AppContent() {
         <BottomFade style={{ left: leftPaneWidth, bottom: bottomBarAction ? bottomBarHeight : shouldShowBottomNavigation ? BOTTOM_NAV_HEIGHT + navGap : 0 }} />
       ) : null}
       {bottomBarAction ? (
-        <GlassSurface
-          kind="panel"
-          radius={GLASS_SHEET_RADIUS}
+        <View
           style={[styles.bottomActionBar, { paddingBottom: barSafeExtra }, twoColumn ? { left: leftPaneWidth } : wideInset > 0 && !bScreen && { left: wideInset, right: wideInset }]}
           onLayout={(event) => {
             const height = Math.round(event.nativeEvent.layout.height);
@@ -7093,7 +7053,7 @@ function AppContent() {
           }}
         >
           {bottomBarAction}
-        </GlassSurface>
+        </View>
       ) : null}
       {/* 261222_54a 규격 8-6: 초대 링크 입력 시트(시트 안 긴 버튼 = 주 버튼, groupsListActions 조건 그대로) */}
       <BSheet
@@ -7216,10 +7176,11 @@ function AuthDiagnosticDetails({ diagnostic }: { diagnostic: AuthDiagnostic }) {
   const browserLabel = browserResult ? AUTH_BROWSER_RESULT_LABELS[browserResult] : '미수신';
   const callbackLabel = callbackSource === 'browser' ? '수신 (브라우저)' : callbackSource === 'linking' ? '수신 (앱 링크)' : '미수신';
   return (
-    <View style={styles.authDiagnostic}>
-      <Text style={styles.authDiagnosticTitle} accessibilityLiveRegion="polite">{AUTH_STAGE_LABELS[stage]} · {AUTH_STATUS_LABELS[status]}</Text>
-      <Text style={styles.authDiagnosticText}>{elapsedSeconds}초 경과</Text>
-      {showReturn ? <Text style={styles.authDiagnosticText}>브라우저 결과 {browserLabel} · 복귀 링크 {callbackLabel}</Text> : null}
+    // 261222_54c 규격 8-15: 로그인 진행 상세는 small muted (상자 없음)
+    <View style={styles.bAuthDiagBody}>
+      <Text style={styles.bSmallCenterTight} accessibilityLiveRegion="polite">{AUTH_STAGE_LABELS[stage]} · {AUTH_STATUS_LABELS[status]}</Text>
+      <Text style={styles.bSmallCenterTight}>{elapsedSeconds}초 경과</Text>
+      {showReturn ? <Text style={styles.bSmallCenterTight}>브라우저 결과 {browserLabel} · 복귀 링크 {callbackLabel}</Text> : null}
     </View>
   );
 }
@@ -7255,23 +7216,18 @@ function ScreenBackButton({ onPress, disabled = false, bare = false }: { onPress
       </GlassButton>
     );
   }
-  return (
-    <Pressable
-      onPress={onPress}
-      disabled={disabled}
-      style={[styles.backButton, disabled && styles.backButtonDisabled]}
-      hitSlop={8}
-      accessibilityRole="button"
-      accessibilityLabel="뒤로"
-      accessibilityState={{ disabled }}
-    >
-      <Text style={styles.backText}>‹</Text>
-    </Pressable>
-  );
+  // 261222_54c B안 규격 4-1: 로그인·비밀번호 찾기의 왼쪽 위 뒤로 = 44 아이콘 버튼(바탕 없음)
+  return <BIconButton icon="back" label="뒤로" onPress={onPress} disabled={disabled} />;
 }
 
 // 로고 마크 = L1 접힌 지도 1장 (이미지 v3, 세 테마 공용)
 const brandMark = require('./assets/brand/brand-mark.png');
+// 261222_54c B안 규격 8-15: 로그인 사진(CC0, assets/login/LICENSE.txt). 시안과 같이 테마마다 색을 고친 사본
+const LOGIN_PHOTOS: Record<ThemeId, ImageSourcePropType> = {
+  day: require('./assets/login/pinksea-day.jpg'),
+  dusk: require('./assets/login/pinksea-dusk.jpg'),
+  night: require('./assets/login/pinksea-night.jpg'),
+};
 
 function BrandMark({ style }: { style: StyleProp<ImageStyle> }) {
   return <Image source={brandMark} style={style} resizeMode="contain" />;
@@ -8259,7 +8215,7 @@ const createAppStyles = (t: Theme) => StyleSheet.create({
   mapView: { flex: 1 },
   mapEmptyOverlay: { position: 'absolute', alignSelf: 'center', top: '42%', maxWidth: '78%', paddingHorizontal: 15, paddingVertical: 11, borderRadius: 10, backgroundColor: t.surface, alignItems: 'center' },
   mapEmptyOverlayTitle: { color: t.ink, fontSize: 12, fontWeight: '700' },
-  mapEmptyOverlayText: { color: t.glassMuted, fontWeight: '700', fontSize: 10, textAlign: 'center', marginTop: 3 },
+  mapEmptyOverlayText: { color: t.muted, fontWeight: '700', fontSize: 10, textAlign: 'center', marginTop: 3 },
   mapPrivacyNote: { color: t.ink, fontSize: 10, lineHeight: 15, marginBottom: 12 },
   mapPhotoThumb: { width: 46, height: 46, borderRadius: 6, backgroundColor: t.skeleton, marginRight: 10 },
   mapPhotoCoordinates: { color: t.ink, fontSize: 10, marginTop: 3 },
@@ -8282,11 +8238,12 @@ const createAppStyles = (t: Theme) => StyleSheet.create({
   inputError: { borderWidth: 2, borderColor: t.dangerText },
   fieldErrorText: { color: t.dangerText, fontSize: 13, lineHeight: 19, marginTop: 6 },
   inputWithAction: { position: 'relative', justifyContent: 'center' },
-  inputWithActionInput: { paddingRight: 68 },
-  inputTrailingAction: { position: 'absolute', right: 1, top: 1, bottom: 1, width: 46, alignItems: 'center', justifyContent: 'center' },
-  passwordEyeIcon: { width: 20, height: 14, borderWidth: 1.5, borderColor: t.fieldText ?? t.glassMuted, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
-  passwordEyePupil: { width: 5, height: 5, borderRadius: 3, backgroundColor: t.fieldText ?? t.glassMuted },
-  passwordEyeSlash: { position: 'absolute', width: 24, height: 1.5, backgroundColor: t.fieldText ?? t.glassMuted, transform: [{ rotate: '45deg' }] },
+  inputWithActionInput: { paddingRight: ROW.iconButton + SPACE.smallGap },
+  // 261222_54c 규격 4-2: 비밀번호 보기 버튼은 오른쪽 44 아이콘
+  inputTrailingAction: { position: 'absolute', right: 0, top: 0, bottom: 0, width: ROW.iconButton, alignItems: 'center', justifyContent: 'center' },
+  passwordEyeIcon: { width: 20, height: 14, borderWidth: 1.5, borderColor: t.ink, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
+  passwordEyePupil: { width: 5, height: 5, borderRadius: 3, backgroundColor: t.ink },
+  passwordEyeSlash: { position: 'absolute', width: 24, height: 1.5, backgroundColor: t.ink, transform: [{ rotate: '45deg' }] },
   paymentPasteEntry: { marginBottom: 14 },
   paymentPasteButton: { minHeight: 48 },
   paymentPasteButtonText: { color: t.secondaryText, fontSize: 14, fontWeight: '800' },
@@ -8546,6 +8503,48 @@ const createAppStyles = (t: Theme) => StyleSheet.create({
   bProgressTrack: { height: ROW.progress, borderRadius: ROW.progress / 2, backgroundColor: t.line, overflow: 'hidden', marginVertical: SPACE.smallGap },
   bProgressFill: { height: '100%', backgroundColor: t.accent },
   bIntroContent: { paddingBottom: SPACE.endWithBar },
+  // ── 261222_54c 로그인·가입·비밀번호·앱 전체 상태 (규격 8-15·8-17) ──
+  bAuthContent: { flexGrow: 1, paddingBottom: SPACE.endWithBar },
+  bAuthContentPlain: { paddingTop: LAYOUT.headerBar },
+  bAuthHeader: { position: 'relative', height: LAYOUT.headerBar + SPACE.smallGap },
+  bLoginPhoto: { width: '100%', overflow: 'hidden', backgroundColor: t.skeleton },
+  bLoginPhotoFade: { bottom: 0, height: STATE.loginPhotoFade },
+  bAuthLead: { paddingTop: SPACE.titleTop, alignItems: 'center' },
+  bAuthBackRow: { flexDirection: 'row', marginLeft: -(ROW.iconButton - ROW.checkIcon) / 2 },
+  bAuthForm: { marginTop: SPACE.descToContent - SPACE.smallGap * 2 },
+  bAuthBand: { marginBottom: SPACE.smallGap * 2 },
+  bAuthTimer: { marginTop: -ROW.fieldGap + SPACE.smallGap, marginBottom: SPACE.smallGap * 2 },
+  bAuthSmall: { alignSelf: 'center', marginTop: SPACE.smallGap },
+  bAuthSmallTight: { alignSelf: 'center' },
+  bAuthSwitch: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'center', marginTop: SPACE.smallGap },
+  bAuthForgot: { alignSelf: 'flex-end', marginRight: -16, marginTop: -ROW.fieldGap + 4, marginBottom: SPACE.smallGap * 2 },
+  bAuthMatch: { marginTop: -ROW.fieldGap + 4, marginBottom: SPACE.smallGap * 2 },
+  bAuthMessage: { marginTop: SPACE.smallGap * 2 },
+  bAuthSocialHead: { marginTop: SPACE.titleTop, marginBottom: SPACE.smallGap },
+  bAuthDiag: { marginTop: SPACE.smallGap * 2, alignItems: 'center' },
+  bAuthDiagBody: { marginTop: SPACE.smallGap, alignItems: 'center' },
+  bAuthInviteName: { marginTop: SPACE.descToContent - SPACE.smallGap * 2, marginBottom: SPACE.titleToDesc },
+  bOtpInput: { fontSize: STATE.otpSize, lineHeight: Math.round(STATE.otpSize * 1.35), letterSpacing: STATE.otpTrack, textAlign: 'center' },
+  bReqList: { marginTop: -ROW.fieldGap + SPACE.smallGap, marginBottom: ROW.fieldGap },
+  bReqRow: { flexDirection: 'row', alignItems: 'center', gap: SPACE.smallGap },
+  bReqMark: { ...typeStyle('small', t.isDark), width: STATE.reqMark, color: t.muted, textAlign: 'center' },
+  bEmailRow: { minHeight: ROW.fieldHeight, flexDirection: 'row', alignItems: 'center', borderBottomWidth: 1, borderColor: t.fieldEdge },
+  bEmailLocal: { ...typeStyle('body', t.isDark), flex: 1, minWidth: 40, minHeight: ROW.fieldHeight, color: t.ink, paddingHorizontal: 0, paddingVertical: 0 },
+  bEmailCustom: { ...typeStyle('body', t.isDark), flex: 1, minWidth: 0, minHeight: ROW.fieldHeight, color: t.ink, paddingHorizontal: 0, paddingVertical: 0 },
+  bEmailAt: { ...typeStyle('body', t.isDark), color: t.muted, marginHorizontal: 4 },
+  bEmailDomain: { minHeight: ROW.iconButton, flexDirection: 'row', alignItems: 'center', gap: 4, paddingLeft: 4, borderRadius: ROW.iconButton / 2 },
+  bEmailChevron: { ...typeStyle('body', t.isDark), color: t.ink, width: ROW.checkIcon, textAlign: 'center' },
+  bSocialStack: { gap: SPACE.smallGap + 4 },
+  bSocialButton: { width: '100%', minHeight: STATE.socialHeight, borderRadius: STATE.socialRadius, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', paddingHorizontal: SPACE.side },
+  bKakaoButton: { backgroundColor: SOCIAL_BRAND.kakao.bg },
+  bGoogleButton: { backgroundColor: SOCIAL_BRAND.google.bg, borderWidth: 1, borderColor: SOCIAL_BRAND.google.edge },
+  bSocialDim: { opacity: 0.6 },
+  bSocialMark: { position: 'absolute', left: SPACE.side - 4, width: STATE.socialMark, height: STATE.socialMark, alignItems: 'center', justifyContent: 'center' },
+  bKakaoMarkText: { color: SOCIAL_BRAND.kakao.mark, fontSize: 17, fontWeight: '700' },
+  bGoogleMarkText: { color: SOCIAL_BRAND.google.mark, fontSize: 18, fontWeight: '700' },
+  bSocialText: { ...typeStyle('buttonSm', t.isDark), fontWeight: '600' },
+  bKakaoText: { color: SOCIAL_BRAND.kakao.text },
+  bGoogleText: { color: SOCIAL_BRAND.google.text },
   homeCoverAdd: { marginBottom: ACTION.quickGapBelow },
   groupsCreateSmall: { marginBottom: ACTION.quickGapBelow },
   settledLockLine: { marginTop: 10, paddingHorizontal: 12, paddingVertical: 8, borderRadius: 12, backgroundColor: t.successPale },

@@ -1,12 +1,13 @@
 import { LinearGradient } from 'expo-linear-gradient';
-import { useRef, type ReactNode } from 'react';
-import { Image, Modal, Platform, Pressable, ScrollView, StyleSheet, View, useWindowDimensions, type StyleProp, type TextStyle, type ViewStyle } from 'react-native';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { Animated, Image, Keyboard, Modal, Platform, Pressable, ScrollView, StyleSheet, View, useWindowDimensions, type StyleProp, type TextStyle, type ViewStyle } from 'react-native';
 import { useAppFontsReady } from '../theme/AppFonts';
 import { plexFontStyle } from '../theme/fonts';
 import Svg, { Path } from 'react-native-svg';
 import { makeStyleHook, useTheme } from '../theme/ThemeContext';
 import { NO_PHOTO_SKY, PHOTO_BADGE_SHADE, PHOTO_TOP_SHADE, type Theme, type ThemeGradient, type ThemeId } from '../theme/themes';
-import { B_RADIUS, FORM, LAYOUT, PHOTO, SPACE, typeStyle, type TypeName } from '../theme/typography';
+import { B_RADIUS, FORM, LAYOUT, PHOTO, ROW, SPACE, STATE, typeStyle, type TypeName } from '../theme/typography';
+import { useReduceMotion } from './GlassButton';
 import { GLASS_SHEET_RADIUS, ModalGlassScope } from './GlassSurface';
 import { GlassText } from './GlassText';
 import { PrimaryAction, SmallAction } from './ScreenActions';
@@ -88,6 +89,82 @@ export function InlineBand({ tone, text, action }: { tone: 'danger' | 'warn' | '
       {action}
     </View>
   );
+}
+
+/**
+ * 불러오는 중 (규격 4-11): 실제 자리와 같은 크기의 skeleton 면. 밝기 1↔.55 1.4초 반복, 동작 줄이기면 멈춤.
+ * .3초 안에 끝나면(그 전에 사라지면) 보이지 않는다 (작업지시 261222_54c)
+ */
+export function BSkeleton({ style, accessibilityLabel }: { style?: StyleProp<ViewStyle>; accessibilityLabel?: string }) {
+  const styles = useStyles();
+  const reduceMotion = useReduceMotion();
+  const [shown, setShown] = useState(false);
+  const opacity = useRef(new Animated.Value(1)).current;
+  useEffect(() => {
+    const timer = setTimeout(() => setShown(true), STATE.skeletonDelayMs);
+    return () => clearTimeout(timer);
+  }, []);
+  useEffect(() => {
+    if (!shown || reduceMotion) { opacity.setValue(1); return; }
+    const half = STATE.skeletonCycleMs / 2;
+    const loop = Animated.loop(Animated.sequence([
+      Animated.timing(opacity, { toValue: STATE.skeletonDim, duration: half, useNativeDriver: true }),
+      Animated.timing(opacity, { toValue: 1, duration: half, useNativeDriver: true }),
+    ]));
+    loop.start();
+    return () => loop.stop();
+  }, [shown, reduceMotion, opacity]);
+  return (
+    <Animated.View
+      style={[styles.skeletonBox, style, { opacity: shown ? opacity : 0 }]}
+      accessible
+      accessibilityRole="progressbar"
+      accessibilityLabel={accessibilityLabel}
+    />
+  );
+}
+
+/** 앱 시작·계정 확인 중 (규격 8-17): 바탕 그라데이션 위 가운데 로고 "모여Go" title. 1초 넘으면 아래 meta 지금 문구. 도는 원 없음 */
+export function BLoadingGate({ meta, children }: { meta: string; /** 로그인 진행 상세(진단) 등 */ children?: ReactNode }) {
+  const styles = useStyles();
+  const [late, setLate] = useState(false);
+  useEffect(() => {
+    const timer = setTimeout(() => setLate(true), STATE.gateMetaDelayMs);
+    return () => clearTimeout(timer);
+  }, []);
+  return (
+    <View style={styles.gate} accessibilityRole="progressbar" accessibilityLabel={meta}>
+      <GlassText style={styles.gateTitle} accessibilityRole="header">모여Go</GlassText>
+      <GlassText style={[styles.gateMeta, !late && styles.hidden]} accessibilityLiveRegion="polite">{meta}</GlassText>
+      {children}
+    </View>
+  );
+}
+
+/** 오류 화면 (규격 4-11·8-17): section 제목 + meta 이유 + 긴 버튼 "다시 시도". children = 아래 작은 글자 버튼(로그아웃 등) */
+export function BErrorState({ title, reason, onRetry, children }: { title: string; reason?: string; onRetry: () => void; children?: ReactNode }) {
+  const styles = useStyles();
+  return (
+    <View style={styles.gate}>
+      <GlassText style={styles.errorTitle} accessibilityRole="header">{title}</GlassText>
+      {reason ? <GlassText style={styles.gateMetaShown} accessibilityRole="alert">{reason}</GlassText> : null}
+      <PrimaryAction label="다시 시도" onPress={onRetry} style={styles.errorRetry} />
+      {children}
+    </View>
+  );
+}
+
+/** 키보드가 올라와 있는지 (로그인 사진 줄이기, 규격 8-15) */
+export function useKeyboardShown(): boolean {
+  const [shown, setShown] = useState(false);
+  useEffect(() => {
+    const showEvent = Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow';
+    const hideEvent = Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide';
+    const show = Keyboard.addListener(showEvent, () => setShown(true));
+    const hide = Keyboard.addListener(hideEvent, () => setShown(false));
+    return () => { show.remove(); hide.remove(); };
+  }, []);
+  return shown;
 }
 
 const PAD_KEYS = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '00', '0', 'del'] as const;
@@ -231,6 +308,14 @@ export function ExpenseDetailSheet({ visible, title, amount, rows, note, canEdit
 const useStyles = makeStyleHook((t: Theme) => StyleSheet.create({
   photo: { overflow: 'hidden', backgroundColor: t.skeleton },
   skeleton: { backgroundColor: t.skeleton },
+  skeletonBox: { height: ROW.min, borderRadius: B_RADIUS.band, backgroundColor: t.skeleton },
+  gate: { flex: 1, width: '100%', maxWidth: LAYOUT.columnMax, alignSelf: 'center', alignItems: 'center', justifyContent: 'center', paddingHorizontal: SPACE.side },
+  gateTitle: { ...typeStyle('title', t.isDark), color: t.ink, textAlign: 'center' },
+  gateMeta: { ...typeStyle('meta', t.isDark), color: t.muted, textAlign: 'center', marginTop: SPACE.titleToDesc },
+  gateMetaShown: { ...typeStyle('meta', t.isDark), color: t.muted, textAlign: 'center', marginTop: SPACE.titleToDesc },
+  hidden: { opacity: 0 },
+  errorTitle: { ...typeStyle('section', t.isDark), color: t.ink, textAlign: 'center' },
+  errorRetry: { marginTop: SPACE.descToContent - SPACE.smallGap * 2, marginBottom: SPACE.smallGap },
   band: { borderRadius: B_RADIUS.band, paddingVertical: 14, paddingHorizontal: 16, gap: 4, flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', justifyContent: 'space-between' },
   bandText: { ...typeStyle('meta', t.isDark), flexShrink: 1, minWidth: 0 },
   pad: { flexDirection: 'row', flexWrap: 'wrap', paddingHorizontal: SPACE.side - 4 },

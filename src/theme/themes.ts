@@ -799,3 +799,12 @@ export function photoChromeTheme(t: Theme): Theme {
   }
   return derived;
 }
+
+/**
+ * 간편 로그인 버튼 색 (규격 8-15, 261222_54c): 두 회사가 정한 색·표식 규칙 그대로. 테마 색으로 바꾸지 않는다.
+ * 카카오 로그인 디자인 가이드(노랑 #FEE500, 표식·글자 #000000 85%), Google 로그인 브랜딩(흰 바탕, #747775 테두리, #1F1F1F 글자, 4색 G)
+ */
+export const SOCIAL_BRAND = {
+  kakao: { bg: '#FEE500', text: 'rgba(0,0,0,0.85)', mark: '#000000' },
+  google: { bg: '#FFFFFF', edge: '#747775', text: '#1F1F1F', mark: '#4285F4' },
+} as const;

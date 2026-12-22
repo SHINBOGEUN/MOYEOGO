@@ -236,18 +236,20 @@ function GlassTextLabel({ text }: { text: string }) {
   return <GlassText style={styles.fieldLabel}>{text}</GlassText>;
 }
 
-/** 아이콘 버튼 (규격 4-1): 44×44, 아이콘 24, 눌림 soft 원, 읽어 주는 이름 필수. back = 뒤로 꺾쇠 */
-export function BIconButton({ icon, label, onPress, disabled = false, color }: { icon: ActionIconName | 'back'; label: string; onPress: () => void; disabled?: boolean; color?: string }) {
+const CHROME_PATHS = { back: 'M15 5l-7 7 7 7', forward: 'M9 5l7 7-7 7', close: 'M6 6l12 12M18 6L6 18' } as const;
+
+/** 아이콘 버튼 (규격 4-1): 44×44, 아이콘 24, 눌림 soft 원, 읽어 주는 이름 필수. back = 뒤로 꺾쇠, forward = 앞으로, close = 닫기 × (261222_54c) */
+export function BIconButton({ icon, label, onPress, disabled = false, color }: { icon: ActionIconName | keyof typeof CHROME_PATHS; label: string; onPress: () => void; disabled?: boolean; color?: string }) {
   const styles = useStyles();
   const { theme } = useTheme();
   const tint = disabled ? theme.disabledText : color ?? theme.ink;
   return (
     <Pressable onPress={onPress} disabled={disabled} style={({ pressed }) => [styles.iconButton, pressed && styles.pressedRound]} accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ disabled }} hitSlop={2}>
-      {icon === 'back' ? (
+      {icon in CHROME_PATHS ? (
         <Svg width={ROW.checkIcon} height={ROW.checkIcon} viewBox="0 0 24 24" accessible={false}>
-          <Path d="M15 5l-7 7 7 7" stroke={tint} strokeWidth={1.5} fill="none" strokeLinecap="round" strokeLinejoin="round" />
+          <Path d={CHROME_PATHS[icon as keyof typeof CHROME_PATHS]} stroke={tint} strokeWidth={1.5} fill="none" strokeLinecap="round" strokeLinejoin="round" />
         </Svg>
-      ) : <ActionIcon name={icon} size={ROW.checkIcon} color={tint} />}
+      ) : <ActionIcon name={icon as ActionIconName} size={ROW.checkIcon} color={tint} />}
     </Pressable>
   );
 }

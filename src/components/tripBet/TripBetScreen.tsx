@@ -45,7 +45,7 @@ export type TripBetStartBarState = { summary: string; sub: string; disabled: boo
 const WIDE_MIN_WIDTH = 600;
 const GAME_SHORT: Record<BetGame, string> = {
   roulette: '10초 돌다 아슬아슬 멈춰요',
-  race: '역전 또 역전, 꼴찌가 사요',
+  race: '동물 친구들 역전 레이스, 꼴찌가 사요',
   ladder: '한 명씩 내려가요',
   draw: '한 장씩 두근두근 공개',
 };

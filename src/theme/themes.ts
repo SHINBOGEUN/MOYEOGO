@@ -215,6 +215,14 @@ export type Theme = {
   betRing: string;
   betNowPill: string;
   betShadow: string;
+  /** 달리기 세로 트랙(§4-2 v2): 흙길 / 레인 선 / 2m 줄무늬 / 10m 점선 / 거리 글자 / 아래 이름표 줄 / 결정적 순간 주변 어둡게(rgb, 알파는 그림이 붙임) */
+  betTrack: string;
+  betTrackLine: string;
+  betTrackStripe: string;
+  betTrackMark: string;
+  betTrackMarkText: string;
+  betTrackNames: string;
+  betVignette: string;
 };
 
 export type BetWheelColors = {
@@ -319,6 +327,13 @@ const COMMON = {
   betRing: 'rgba(255,255,255,0.90)',
   betNowPill: 'rgba(255,255,255,0.85)',
   betShadow: '#0A283C',
+  betTrack: '#E9CF97',
+  betTrackLine: 'rgba(255,255,255,0.75)',
+  betTrackStripe: 'rgba(255,255,255,0.28)',
+  betTrackMark: 'rgba(122,82,30,0.35)',
+  betTrackMarkText: '#5A3E14',
+  betTrackNames: 'rgba(255,255,255,0.55)',
+  betVignette: 'rgb(10,20,30)',
 } as const;
 
 export const themes: Record<ThemeId, Theme> = {

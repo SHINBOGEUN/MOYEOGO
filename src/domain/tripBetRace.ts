@@ -1,31 +1,50 @@
-// 여행 내기 달리기 연출(구성안 v2 §4-2). 화면과 분리된 순수 함수만 둔다.
-// 입력은 1차 RacePlan.finishOrder(맨 뒤 k명 = 미리 뽑은 사는 사람). 이 함수들은 그 순서로 가는 길만 만들고 순서를 바꾸지 않는다.
-// 말 위치 = 순위 지점들을 지나는 단조(Fritsch–Carlson) 곡선 → 뒤로 가지 않고, 결승 통과 시각이 등수대로 고정돼 결과와 반드시 일치한다.
+// 여행 내기 달리기 연출(구성안 v3 §4-2). 화면과 분리된 순수 함수만 둔다.
+// 입력은 1차 RacePlan.finishOrder(맨 뒤 k명 = "시작" 때 pickWinners로 미리 뽑은 사는 사람). 이 함수들은 그 순서로 가는 길만 만들고 순서를 바꾸지 않는다.
+// 말 위치 = 키프레임(모두 앞으로만 증가)을 지나는 단조(Fritsch–Carlson) 곡선 → 뒤로 가지 않고, 결승 통과 시각이 등수대로 고정돼 결과와 반드시 일치한다.
+// v3: 꼴찌 후보를 미리 알리는 표시·카메라·해설 없음. 경계 두 명(빠져나갈 A = n−k등, 첫 사는 사람 B)의 끝맺음 4가지는 연출만 고른다.
 import { shuffleFair, type BetRng } from './tripBet.ts';
 import { TRIP_BET_TIMING } from './tripBetTiming.ts';
 import { duelZoom } from './tripBetRaceZoom.ts';
 
 const T = TRIP_BET_TIMING.race;
-/** 혼전 지점에서 선두가 바뀔 확률(같으면 다시 섞음) */
-export const RACE_LEAD_CHANGE_CHANCE = 0.85;
-/** 막판 역전: 빠져나갈 1명이 직전 지점엔 꼴찌일 확률 */
-export const RACE_LATE_ESCAPE_CHANCE = 0.7;
-/** 마지막 지점에서 1등이 될 사람을 2위로 두었다가 뒤집을 확률 */
-export const RACE_LATE_LEAD_SWAP_CHANCE = 0.5;
 /** 결승선 = 진행률 1, 화면 끝 = 1.02 */
 export const RACE_FINISH = 1;
 export const RACE_TRACK_END = 1.02;
 /** 선두 판정 여유(가까이 붙어 있을 때 배지가 떨리지 않게) */
 const LEAD_HYSTERESIS = 0.002;
+/** 기준 페이스(진행률/초) */
+const PACE = 1 / T.paceSec;
+
+/** 끝맺음: 막판 역전 / 다시 뒤집힘 / 겨우 버팀 / 셋 엉킴 */
+export type RaceEnding = 'comeback' | 'reflip' | 'hold' | 'tangle';
+export type RacePairEnding = Exclude<RaceEnding, 'tangle'>;
+export const RACE_ENDING_TALK: Readonly<Record<RaceEnding, string>> = {
+  comeback: '막판 역전!',
+  reflip: '다시 뒤집었다!',
+  hold: '겨우 버텼다!',
+  tangle: '셋이 한꺼번에!',
+};
+/** 끝맺음 해설: `막판 역전! 차이 0.4m` */
+export function raceEndingTalk(ending: RaceEnding, gapM: number): string {
+  return `${RACE_ENDING_TALK[ending]} 차이 ${gapM.toFixed(1)}m`;
+}
 
 export type RaceTrack = { times: number[]; values: number[] };
 export type RaceScript = {
   finishOrder: string[];
   winnerCount: number;
-  /** 꼴찌 싸움 무리 = 사는 사람 k + 빠져나갈 1명(인원이 모자라면 전원) */
-  bottomIds: string[];
-  /** 순위 지점(checkpointSec[1..]) 마다의 순위. 마지막 = finishOrder */
-  checkpointRanks: string[][];
+  /** 경계 두 명 [빠져나갈 A(n−k등), 첫 사는 사람 B]. 사는 사람이 0명이거나 전원이면 null */
+  pairIds: [string, string] | null;
+  /** 셋 엉킴의 세 번째(바로 앞 안전 1명, 없으면 둘째 사요) */
+  tangleId: string | null;
+  ending: RaceEnding | null;
+  /** 두 명이 따르는 프로필(셋 엉킴이면 역전·다시 뒤집힘 중 하나) */
+  pairEnding: RacePairEnding | null;
+  /** A·B 결승 통과 차이(m) */
+  finishGapM: number;
+  /** A 통과(Te) · 마지막 경계 통과(Tp = B, 셋 엉킴 세 번째가 사요 쪽이면 그 사람까지) 경주 시각 */
+  teSec: number;
+  tpSec: number;
   tracks: Record<string, RaceTrack>;
   /** 결승 통과 시각(경주 시간, 초) */
   finishAt: Record<string, number>;
@@ -70,84 +89,140 @@ export function monotoneCurve(xs: readonly number[], ys: readonly number[]): (x:
   };
 }
 
+/** 끝맺음 고르기(구성안 §4-2 비율). 셋 엉킴은 세 번째가 있을 때만(없으면 그 몫은 막판 역전) */
+export function pickRaceEnding(n: number, k: number, rng: BetRng = Math.random): RaceEnding {
+  const w = T.endingWeights;
+  const r = rng();
+  const canTangle = n - k - 2 >= 0 || k >= 2;
+  if (r < w.tangle && canTangle) return 'tangle';
+  if (r < w.tangle + w.comeback) return 'comeback';
+  if (r < w.tangle + w.comeback + w.reflip) return 'reflip';
+  return 'hold';
+}
+
 /**
- * 순위 지점·말마다의 곡선을 만든다. finishOrder는 1등 → 꼴찌, 맨 뒤 winnerCount명 = 사는 사람.
- * 선두는 혼전 지점에서 적어도 한 번 바뀐다(2명 이상이면).
+ * 말마다의 곡선을 만든다. finishOrder는 1등 → 꼴찌, 맨 뒤 winnerCount명 = 사는 사람(바꾸지 않음).
+ * 혼전(~8초)은 지점마다 전원 무작위 순위, 9.4초 뭉침, 그 뒤 경계 두 명은 끝맺음 프로필을 따른다.
+ * options.ending = 캡처·시험용 끝맺음 강제(셋 엉킴이 안 되는 인원이면 무시하고 고름).
  */
-export function createRaceScript(finishOrder: readonly string[], winnerCount: number, rng: BetRng = Math.random): RaceScript {
+export function createRaceScript(finishOrder: readonly string[], winnerCount: number, rng: BetRng = Math.random, options: { ending?: RaceEnding } = {}): RaceScript {
   const final = [...finishOrder];
   const n = final.length;
   const k = Math.max(0, Math.min(n, winnerCount));
-  const bottomIds = final.slice(Math.max(0, n - k - 1));
-  const bottom = new Set(bottomIds);
-  const topCount = n - bottomIds.length;
-  const cps = T.checkpointSec;
-  const lastCp = cps.length - 2; // 순위가 섞이는 마지막 지점(10.6초)
-
-  const ranks: string[][] = [];
-  let prevLead: string | null = null;
-  for (let j = 1; j <= lastCp; j += 1) {
-    let order: string[];
-    if (j <= T.mixedCheckpoints) {
-      order = shuffleFair(final, rng);
-      // 같은 사람이 계속 선두면 대부분 다시 섞는다
-      for (let tries = 0; tries < 20 && n > 1 && prevLead !== null && order[0] === prevLead && rng() < RACE_LEAD_CHANGE_CHANCE; tries += 1) {
-        order = shuffleFair(final, rng);
-      }
+  const rnd = (lo: number, hi: number) => lo + rng() * (hi - lo);
+  const iA = n - k - 1;
+  const iB = n - k;
+  const hasPair = iA >= 0 && iB < n && k > 0;
+  const canTangle = n - k - 2 >= 0 || k >= 2;
+  const ending: RaceEnding | null = !hasPair
+    ? null
+    : options.ending && (options.ending !== 'tangle' || canTangle) ? options.ending : pickRaceEnding(n, k, rng);
+  const pairEnding: RacePairEnding | null = ending === null ? null : ending === 'tangle' ? (rng() < 0.5 ? 'comeback' : 'reflip') : ending;
+  const Tf = T.escapeFinishSec;
+  const dE = pairEnding ? rnd(T.endingGapM[pairEnding][0], T.endingGapM[pairEnding][1]) : 0;
+  const sj = rnd(T.profileJitter[0], T.profileJitter[1]);
+  /** [Te 기준 시각, A − B 거리(m)] — 마지막 점(0초) = dE */
+  const prof: [number, number][] = pairEnding ? [...T.endingProfiles[pairEnding].map(([t, d]) => [t, d * sj] as [number, number]), [0, dE]] : [];
+  const tB = Tf + dE / 100 / PACE;
+  let iC = -1;
+  let tC = 0;
+  if (ending === 'tangle') {
+    const cGap = rnd(T.tangleGapM[0], T.tangleGapM[1]);
+    if (n - k - 2 >= 0) {
+      iC = n - k - 2;
+      tC = Tf - cGap / 100 / PACE;
     } else {
-      const top = shuffleFair(final.filter((id) => !bottom.has(id)), rng);
-      let bot = shuffleFair(bottomIds, rng);
-      if (j === lastCp && bottomIds.length > k && rng() < RACE_LATE_ESCAPE_CHANCE) {
-        const escaper = bottomIds[0];
-        bot = [...bot.filter((id) => id !== escaper), escaper];
-      }
-      order = [...top, ...bot];
-      if (j === lastCp && top.length > 1 && order[0] === final[0] && rng() < RACE_LATE_LEAD_SWAP_CHANCE) {
-        [order[0], order[1]] = [order[1], order[0]];
-      }
+      iC = n - k + 1;
+      tC = tB + cGap / 100 / PACE;
     }
-    ranks.push(order);
-    prevLead = order[0];
   }
-  // 선두가 한 번도 안 바뀌었으면 둘째 지점 선두를 바꿔 역전을 보장한다
-  if (n > 1 && ranks.every((order) => order[0] === ranks[0][0])) {
-    const second = ranks[1];
-    const swapWith = 1 + Math.floor(rng() * (n - 1));
-    [second[0], second[swapWith]] = [second[swapWith], second[0]];
-  }
-
-  const spreadAt = (j: number) => (j <= T.mixedCheckpoints ? 0.1 : j <= T.mixedCheckpoints + 2 ? 0.07 : 0.05);
-  const per = Math.max(1, n - 1);
-  const finishAt: Record<string, number> = {};
-  final.forEach((id, rank) => {
-    finishAt[id] = rank < topCount
-      ? T.finishStartSec + rank * T.frontFinishGapSec
-      : T.finishStartSec + topCount * T.frontFinishGapSec + (topCount > 0 ? T.escapeGapSec : 0) + (rank - topCount) * T.backFinishGapSec;
+  const backFrom = Math.max(tB, iC > iB ? tC : 0);
+  const finishTimes = final.map((_, r) => {
+    if (!hasPair) return Tf - T.frontGapSec - (n - 1 - r) * T.frontStepSec;
+    if (r === iA) return Tf;
+    if (r === iB) return tB;
+    if (r === iC) return tC;
+    if (r < iA) return Tf - T.frontGapSec - (iA - 1 - r) * T.frontStepSec;
+    return backFrom + T.backGapSec + (r - iB - 1) * T.backStepSec;
   });
 
+  const ranks = T.mixWaypointSec.map(() => shuffleFair(final, rng));
+  const mean = finishTimes.reduce((sum, t) => sum + t, 0) / Math.max(1, n);
+  const bunchMid = 1 - PACE * (mean - T.bunchSec);
+  /** 두 명의 가운데(진행률) */
+  const pairMid = (t: number) => 1 - PACE * (Tf - t) - dE / 200;
+  const base = bunchMid + T.bunchPairPull * (pairMid(T.bunchSec) - bunchMid) + rnd(-T.bunchPairJitter, T.bunchPairJitter);
+  const firstD = prof.length ? prof[0][1] : 0;
+  const pairDistAt = (rt: number) => {
+    for (let q = 0; q < prof.length - 1; q += 1) {
+      if (rt <= prof[q + 1][0]) {
+        const [t0, d0] = prof[q];
+        const [t1, d1] = prof[q + 1];
+        return d0 + ((d1 - d0) * (rt - t0)) / (t1 - t0);
+      }
+    }
+    return dE;
+  };
+  const per = Math.max(1, n - 1);
+  const finishAt: Record<string, number> = {};
   const tracks: Record<string, RaceTrack> = {};
   let endAt = 0;
-  final.forEach((id) => {
+  final.forEach((id, r) => {
     const times = [0];
     const values = [0];
-    for (let j = 1; j <= lastCp; j += 1) {
-      const order = ranks[j - 1];
-      const center = (cps[j] / cps[cps.length - 1]) * 0.97;
-      const spread = spreadAt(j);
-      const place = order.indexOf(id);
-      const gap = j > T.mixedCheckpoints && bottom.has(id)
-        ? (topCount * spread) / per + (place - topCount) * 0.006 + 0.01
-        : (place * spread) / per;
-      times.push(cps[j]);
-      values.push(center - gap);
+    T.mixWaypointSec.forEach((t, j) => {
+      times.push(t);
+      values.push(PACE * t - (ranks[j].indexOf(id) * T.mixSpread[j]) / per);
+    });
+    times.push(T.bunchSec);
+    const isA = hasPair && r === iA;
+    const isB = hasPair && r === iB;
+    if (isA || isB) {
+      const sign = isA ? 1 : -1;
+      values.push(base + (sign * firstD) / 200);
+      for (const [rt, d] of prof) {
+        times.push(Tf + rt);
+        values.push(pairMid(Tf + rt) + (sign * d) / 200);
+      }
+      if (isB) {
+        times.push(tB);
+        values.push(RACE_FINISH);
+      }
+    } else if (r === iC) {
+      const safe = iC < iA;
+      values.push(base + (safe ? firstD / 200 + T.tangleBunchSafe : -firstD / 200 + T.tangleBunchBuy));
+      for (const [rt, o] of safe ? T.tangleSafeOffsets : T.tangleBuyOffsets) {
+        times.push(Tf + rt);
+        values.push(pairMid(Tf + rt) + ((safe ? 1 : -1) * pairDistAt(rt)) / 200 + o / 100);
+      }
+      times.push(tC);
+      values.push(RACE_FINISH);
+    } else {
+      values.push(bunchMid + rnd(-T.bunchJitter, T.bunchJitter));
+      times.push(finishTimes[r]);
+      values.push(RACE_FINISH);
     }
-    times.push(finishAt[id], finishAt[id] + T.afterFinishSec);
-    values.push(RACE_FINISH, RACE_FINISH + 0.05);
-    endAt = Math.max(endAt, finishAt[id] + T.afterFinishSec);
+    times.push(finishTimes[r] + T.afterFinishSec);
+    values.push(RACE_FINISH + 0.05);
+    finishAt[id] = finishTimes[r];
+    endAt = Math.max(endAt, finishTimes[r] + T.afterFinishSec);
     tracks[id] = { times, values };
   });
 
-  return { finishOrder: final, winnerCount: k, bottomIds, checkpointRanks: [...ranks, final], tracks, finishAt, endAt };
+  return {
+    finishOrder: final,
+    winnerCount: k,
+    pairIds: hasPair ? [final[iA], final[iB]] : null,
+    tangleId: iC >= 0 ? final[iC] : null,
+    ending,
+    pairEnding,
+    finishGapM: dE,
+    teSec: hasPair ? Tf : endAt,
+    tpSec: hasPair ? backFrom : endAt,
+    tracks,
+    finishAt,
+    endAt,
+  };
 }
 
 /** 경주 시간 t(초)에서 말의 진행률(0 → 1 결승 → 1.05 멈춤) */
@@ -164,7 +239,7 @@ const smooth = (from: number, len: number, x: number) => {
 
 /**
  * 막판 배속(구성안 §4-2 표). 경주 시간 x ↔ 실제 시간. rate는 늘 finalSlowRate 이상이라 실제 시간은 단조.
- * duelIds = [빠져나갈 1명, 첫 사는 사람], duelFromSec = 결정적 0.2배 시작(경주 시간).
+ * duelIds = 경계 두 명 [빠져나갈 A, 첫 사는 사람 B]. Te·Tp = script.teSec·tpSec.
  */
 export type RaceWarp = {
   rateAt: (raceSec: number) => number;
@@ -172,20 +247,21 @@ export type RaceWarp = {
   toReal: (raceSec: number) => number;
   realEnd: number;
   duelIds: [string, string] | null;
+  /** 결정적 0.2배 시작(경주 시간) */
   duelFromSec: number;
+  /** 두 명이 드러나는 순간 = 확대 절반(rate 0.35, 경주 시간) */
+  revealSec: number;
 };
 
 export function createRaceWarp(script: RaceScript): RaceWarp {
-  const n = script.finishOrder.length;
-  const k = script.winnerCount;
-  const escaper = n - k - 1 >= 0 ? script.finishOrder[n - k - 1] : null;
-  const firstBuyer = k > 0 ? script.finishOrder[n - k] : null;
-  const te = escaper ? script.finishAt[escaper] : script.endAt;
-  const tp = firstBuyer ? script.finishAt[firstBuyer] : script.endAt;
+  const pair = script.pairIds;
+  const te = script.teSec;
+  const tp = script.tpSec;
+  // 경계 두 명이 없으면(사는 사람 0명·전원) 0.5배까지만
   const rateAt = (x: number) => 1
     - (1 - T.slowRate) * smooth(T.slowFromSec, T.slowRampSec, x)
-    - (T.slowRate - T.finalSlowRate) * smooth(te - T.finalSlowLeadSec, T.finalSlowRampSec, x)
-    + (1 - T.finalSlowRate) * smooth(tp + T.recoverAfterSec, T.recoverRampSec, x);
+    - (pair ? (T.slowRate - T.finalSlowRate) * smooth(te - T.finalSlowLeadSec, T.finalSlowRampSec, x) : 0)
+    + (pair ? (1 - T.finalSlowRate) * smooth(tp + T.recoverAfterSec, T.recoverRampSec, x) : 0);
 
   // 실제 시간 dt씩 적분한 표: reals[i] = i·dt, races[i]
   const dt = T.warpStepSec;
@@ -220,8 +296,9 @@ export function createRaceWarp(script: RaceScript): RaceWarp {
     toRace,
     toReal,
     realEnd: toReal(script.endAt),
-    duelIds: escaper && firstBuyer ? [escaper, firstBuyer] : null,
+    duelIds: pair,
     duelFromSec: te - T.finalSlowLeadSec + T.finalSlowRampSec,
+    revealSec: te - T.finalSlowLeadSec + T.finalSlowRampSec / 2,
   };
 }
 
@@ -241,13 +318,18 @@ export function sampleRaceFrames(script: RaceScript, warp: RaceWarp = createRace
 
 export type RaceEvent =
   | { atMs: number; type: 'lead'; id: string; initial: boolean }
-  | { atMs: number; type: 'battle' }
+  | { atMs: number; type: 'late' }
   | { atMs: number; type: 'slow' }
   | { atMs: number; type: 'duel'; ids: [string, string] }
+  | { atMs: number; type: 'ahead'; id: string }
   | { atMs: number; type: 'finish'; id: string; rank: number; buyer: boolean }
+  | { atMs: number; type: 'ending'; ending: RaceEnding; gapM: number }
   | { atMs: number; type: 'done' };
 
-/** 출발(카운트다운 뒤)부터의 실제 시각(ms)으로 정렬한 사건 목록: 선두 바뀜·꼴찌 싸움·슬로모션·두 명 대결·도착·끝 */
+/**
+ * 출발(카운트다운 뒤)부터의 실제 시각(ms)으로 정렬한 사건 목록:
+ * 선두 바뀜 · 막판 해설 · 슬로모션 · 두 명 드러남(누가 먼저?) · 두 명 순서 바뀜(앞으로!) · 도착 · 끝맺음 해설 · 끝
+ */
 export function raceEvents(script: RaceScript, warp: RaceWarp = createRaceWarp(script), stepRaceSec = 0.02): RaceEvent[] {
   const events: RaceEvent[] = [];
   const curves = script.finishOrder.map((id) => ({ id, curve: monotoneCurve(script.tracks[id].times, script.tracks[id].values) }));
@@ -270,9 +352,24 @@ export function raceEvents(script: RaceScript, warp: RaceWarp = createRaceWarp(s
       lead = best.id;
     }
   }
-  events.push({ atMs: ms(T.battleFromSec), type: 'battle' });
+  events.push({ atMs: ms(T.lateTalkSec), type: 'late' });
   events.push({ atMs: ms(T.slowFromSec), type: 'slow' });
-  if (warp.duelIds) events.push({ atMs: ms(warp.duelFromSec), type: 'duel', ids: warp.duelIds });
+  if (warp.duelIds) {
+    const [a, b] = warp.duelIds;
+    events.push({ atMs: ms(warp.revealSec), type: 'duel', ids: warp.duelIds });
+    // 드러난 뒤 둘 중 하나가 통과하기 전까지 앞선 사람이 바뀔 때마다
+    const curveA = monotoneCurve(script.tracks[a].times, script.tracks[a].values);
+    const curveB = monotoneCurve(script.tracks[b].times, script.tracks[b].values);
+    const until = Math.min(script.finishAt[a], script.finishAt[b]);
+    let ahead: string | null = null;
+    for (let t = warp.revealSec; t < until; t += 0.005) {
+      const diff = curveA(t) - curveB(t);
+      if (Math.abs(diff) < 1e-4) continue;
+      const now = diff > 0 ? a : b;
+      if (ahead !== null && now !== ahead) events.push({ atMs: ms(t), type: 'ahead', id: now });
+      ahead = now;
+    }
+  }
   const n = script.finishOrder.length;
   let lastFinishMs = 0;
   script.finishOrder.forEach((id, index) => {
@@ -280,11 +377,12 @@ export function raceEvents(script: RaceScript, warp: RaceWarp = createRaceWarp(s
     lastFinishMs = Math.max(lastFinishMs, atMs);
     events.push({ atMs, type: 'finish', id, rank: index + 1, buyer: index >= n - script.winnerCount });
   });
+  if (script.ending) events.push({ atMs: lastFinishMs + 1, type: 'ending', ending: script.ending, gapM: script.finishGapM });
   events.push({ atMs: lastFinishMs + T.resultDelayMs, type: 'done' });
   return events.sort((a, b) => a.atMs - b.atMs);
 }
 
-// ───────── 세로 트랙 화면(구성안 §4-2 v2): 카메라·캐릭터 위치·표정을 미리 표본으로 계산 → Animated interpolate ─────────
+// ───────── 세로 트랙 화면(구성안 §4-2 v3): 카메라·캐릭터 위치·표정을 미리 표본으로 계산 → Animated interpolate ─────────
 /** 트랙 길이(m) / 한 화면에 보이는 거리(m) / 아래 이름표 줄 높이(px) */
 export const RACE_TRACK_METERS = 100;
 export const RACE_VISIBLE_METERS = 16;
@@ -293,9 +391,6 @@ export const RACE_NAME_ROW_PX = 24;
 const CAMERA_MIN_M = -1.2;
 const FINISH_TOP_FRAC = 0.34;
 const FINISH_OVERSHOOT_M = 1.2;
-/** 선두 평균은 아래에서 70%, 꼴찌 싸움 평균은 아래에서 30% 지점 */
-const CAMERA_LEAD_FRAC = 0.7;
-const CAMERA_BATTLE_FRAC = 0.3;
 /** 뒤처진 캐릭터: 이름표 줄 위에 0.62배 + 80% */
 export const RACE_BEHIND_SCALE = 0.62;
 export const RACE_BEHIND_OPACITY = 0.8;
@@ -330,13 +425,22 @@ export type RaceView = {
 /** 경주 시간 x에서 미터 위치(도착 뒤 조금 더 가되 트랙 끝 + 1.5m까지) */
 const metersOf = (curve: (x: number) => number, x: number) => Math.min(RACE_TRACK_METERS * 1.015, curve(x) * RACE_TRACK_METERS);
 
-/** 카메라(화면 아래 끝이 가리키는 m). 시간의 함수, 상태 없음 */
-export function raceCameraMeters(meters: readonly number[], bottomMeters: readonly number[], raceSec: number): number {
+/**
+ * 카메라(화면 아래 끝이 가리키는 m). 시간의 함수, 상태 없음.
+ * 0.2배 직전까지 무리 전체(누구 쪽으로도 기울지 않음) → (Te − 1.1)부터 경계 두 명 평균을 아래에서 30% 지점.
+ * pairMeters가 비면 무리 전체만.
+ */
+export function raceCameraMeters(meters: readonly number[], pairMeters: readonly number[], raceSec: number, teSec: number): number {
   const sorted = [...meters].sort((a, b) => b - a);
   const lead = (sorted[0] + (sorted[1] ?? sorted[0])) / 2;
-  const mb = bottomMeters.length ? bottomMeters.reduce((a, b) => a + b, 0) / bottomMeters.length : lead;
-  const w = smooth(T.cameraShiftFromSec, T.cameraShiftSec, raceSec);
-  const want = (1 - w) * (lead - CAMERA_LEAD_FRAC * RACE_VISIBLE_METERS) + w * (mb - CAMERA_BATTLE_FRAC * RACE_VISIBLE_METERS);
+  const mean = meters.reduce((a, b) => a + b, 0) / Math.max(1, meters.length);
+  const crowd = Math.min(lead - T.cameraLeadFrac * RACE_VISIBLE_METERS, mean - T.cameraMeanFrac * RACE_VISIBLE_METERS);
+  let want = crowd;
+  if (pairMeters.length) {
+    const pair = pairMeters.reduce((a, b) => a + b, 0) / pairMeters.length;
+    const w = smooth(teSec - T.cameraPairLeadSec, T.cameraPairShiftSec, raceSec);
+    want = (1 - w) * crowd + w * (pair - T.cameraPairFrac * RACE_VISIBLE_METERS);
+  }
   return Math.max(CAMERA_MIN_M, Math.min(RACE_TRACK_METERS - (1 - FINISH_TOP_FRAC) * RACE_VISIBLE_METERS, want));
 }
 
@@ -357,7 +461,6 @@ export function buildRaceView(
   const step = T.frameStepMs / 1000;
   const curves = new Map(laneIds.map((id) => [id, monotoneCurve(script.tracks[id].times, script.tracks[id].values)]));
   const finishRank = new Map(script.finishOrder.map((id, index) => [id, index + 1]));
-  const bottom = new Set(script.bottomIds);
   
   const view: RaceView = {
     realTimes: [], realEnd: warp.realEnd, worldY: [], cameraPx: [], runnerY: {}, behind: {}, faces: {}, gapMeters: {},
@@ -378,7 +481,7 @@ export function buildRaceView(
   for (const real of times) {
     const x = warp.toRace(real);
     const meters = laneIds.map((id) => metersOf(curves.get(id)!, x));
-    const cam = raceCameraMeters(meters, script.bottomIds.map((id) => metersOf(curves.get(id)!, x)), x);
+    const cam = raceCameraMeters(meters, (script.pairIds ?? []).map((id) => metersOf(curves.get(id)!, x)), x, script.teSec);
     const lead = Math.max(...meters);
     const order = laneIds.map((id, j) => ({ id, m: meters[j] })).sort((a, b) => b.m - a.m);
     const rank = new Map<string, number>();
@@ -410,9 +513,11 @@ export function buildRaceView(
       if (done) {
         const r = finishRank.get(id)!;
         face = r === 1 ? 'first' : r > n - k ? 'last' : 'normal';
-      } else if (x > T.battleFromSec && bottom.has(id)) face = recentGain ? 'push' : 'tired';
+      } else if (recentGain) face = 'push';
+      // 지친 표정 = 지금 뒤 두 명(결과와 무관, 순위가 바뀌면 같이 바뀜)
+      else if (x > T.tiredFromSec && n > 2 && rank.get(id)! >= n - 2) face = 'tired';
       else if (rank.get(id) === 0) face = 'first';
-      else face = recentGain ? 'push' : 'normal';
+      else face = 'normal';
       view.faces[id].push(face);
     });
     // 결정적 0.2배: 두 명이 온전히 보이게 확대 제한(tripBetRaceZoom) + 비네트

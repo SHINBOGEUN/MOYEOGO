@@ -63,7 +63,7 @@ import { GlassButton, GlassPill, GlassToggle, useGlassButtonTextColor } from './
 import { GlassHeaderBand, useHeaderBandScroll } from './src/components/GlassHeaderBand';
 import { MoreButton, MoreSheet, PrimaryAction, QuickActionRow, SmallAction, useWideColumnInset, type MoreSheetItem, type QuickAction } from './src/components/ScreenActions';
 import { ACTION } from './src/components/actionTokens';
-import { groupDetailActions, groupsListActions, headerButtons, homeActions, settlementBarActions, tripDetailActions, type HeaderButtonId } from './src/domain/screenActions';
+import { groupDetailActions, groupsListActions, headerButtons, homeActions, homeActiveTripIndex, settlementBarActions, tripDetailActions, type HeaderButtonId, type HomeTripState } from './src/domain/screenActions';
 import { GlassPrefsProvider, useGlassPrefs } from './src/theme/GlassPrefs';
 import { getTripCoverPhoto } from './src/domain/tripCoverPhoto';
 import { parseTripDateRange, type EditableTripDetails } from './src/domain/tripEditing';
@@ -463,6 +463,8 @@ function AppContent() {
   const [expenseDetailId, setExpenseDetailId] = useState<string | null>(null);
   const [activityExpanded, setActivityExpanded] = useState(false);
   const tripPhotosControl = useRef<TripPhotosControl>(null);
+  // 홈 "사진 넣기"(261223 §10-1): 여행 상세를 연 뒤 그 화면의 "사진"과 같은 addPhotos를 한 번 부른다
+  const homePhotoAddPending = useRef(false);
   const tripDraftsY = useRef(0);
   const inputFont = useInputFont();
   const amountFont = useInputFont('amountXL');
@@ -1869,7 +1871,10 @@ function AppContent() {
     return Boolean(currentTrip && !currentTrip.expenseDrafts?.length);
   };
   const tripRecords = getTripRecords(groups);
-  const homeTripRecord = tripRecords[0];
+  // 261223 사용자 결정(B안 규격 §10-1): 여행 중인 여행이 있으면 홈 큰 여행 = 그 여행(순서상 첫째). 없으면 지금처럼 첫째
+  const homeTripStates: HomeTripState[] = tripRecords.map(({ trip: item }) => ({ phase: getTripPhase(item), settled: Boolean(item.settledAt), expenseCount: item.expenses.length }));
+  const homeActiveIndex = homeActiveTripIndex(homeTripStates);
+  const homeTripRecord = tripRecords[homeActiveIndex >= 0 ? homeActiveIndex : 0];
   const homeTripCoverPhoto = homeTripRecord ? getTripCoverPhoto(homeTripRecord.trip.photos, homeTripRecord.trip.coverPhotoId) : undefined;
   // 화면 전체 배경 사진 (261217_22): 로그인 전 = 없음, 여행 안(여행 상세·정산) = 그 여행 표지, 그 밖 = 홈과 같은 첫 여행 표지.
   // 사진이 없으면 테마 바탕색만 (기본 그림 배경 안 씀)
@@ -4710,6 +4715,11 @@ function AppContent() {
   });
   // 화면이 바뀌면 ⋯ 시트 상태를 닫아 둔다(다음 화면에서 저절로 열리지 않게)
   useEffect(() => { setMoreSheetOpen(false); setHomeGroupPickOpen(false); }, [screen, selectedTripId, selectedGroupId]);
+  useEffect(() => {
+    if (!homePhotoAddPending.current || screen !== 'trip') return;
+    homePhotoAddPending.current = false;
+    tripPhotosControl.current?.addPhotos();
+  }, [screen, selectedTripId]);
   const startCreateTripFor = (groupId: string) => {
     setSelectedGroupId(groupId);
     setSelectedTripId(null);
@@ -4860,6 +4870,13 @@ function AppContent() {
 
   const startAddExpense = (draft?: TripExpenseDraft) => {
     if (!group) return;
+    startAddExpenseIn(group, trip, draft);
+  };
+  // 홈 "지출 추가"(261223 §10-1)도 같은 함수: 그 여행을 고른 뒤 같은 입력 화면
+  const startAddExpenseIn = (targetGroup: Group, targetTrip: Trip | null | undefined, draft?: TripExpenseDraft) => {
+    const group = targetGroup;
+    const trip = targetTrip;
+    if (trip && (selectedGroupId !== group.id || selectedTripId !== trip.id)) { setSelectedGroupId(group.id); setSelectedTripId(trip.id); }
     if (trip?.settledAt) {
       Alert.alert('정산이 완료된 여행이에요.', '지출을 추가하려면 정산 결과에서 다시 열어 주세요.');
       return;
@@ -5648,7 +5665,8 @@ function AppContent() {
     ) : null}
   </View> : null;
   // 261222_45: 홈·모임 상세·여행 상세의 주 버튼·빠른 메뉴·⋯ 시트. 보일지 규칙은 src/domain/screenActions.ts, 동작·확인창은 기존 함수 그대로
-  const homeButtons = homeActions({ groupCount: groups.length, hasHomeTrip: Boolean(homeTripRecord), hasCover: Boolean(homeTripCoverPhoto), createTripBlocked: tripSaving || (Boolean(authUser) && remoteGroupSnapshotState !== 'ready') });
+  const homeButtons = homeActions({ groupCount: groups.length, hasHomeTrip: Boolean(homeTripRecord), hasCover: Boolean(homeTripCoverPhoto), createTripBlocked: tripSaving || (Boolean(authUser) && remoteGroupSnapshotState !== 'ready'),
+    trips: homeTripStates, addExpenseBlocked: expenseDraftBusy });
   const groupButtons = screen === 'group' && group ? groupDetailActions({
     canEditGroup,
     isGroupOwner,
@@ -6128,12 +6146,27 @@ function AppContent() {
                 <Text style={styles.bTitle} numberOfLines={2} accessibilityRole="header">{headline.title}</Text>
                 <Text style={styles.bMetaCenter}>{headline.meta}</Text>
                 {/* 261222_45 조건 그대로: 모임 0개 → 첫 모임 만들기, 1개 → 그 모임으로 여행 만들기, 2개 이상 → 모임 고르기 시트 */}
-                {homeButtons.primary === 'createFirstGroup'
-                  ? <PrimaryAction label="첫 모임 만들기" onPress={startCreateGroup} style={styles.bLong} />
-                  : <PrimaryAction label="새 여행 만들기" disabled={homeButtons.createTripDisabled} style={styles.bLong} onPress={() => {
-                    if (homeButtons.createTripTarget === 'single') startCreateTripFor(groups[0].id);
-                    else setHomeGroupPickOpen(true);
-                  }} />}
+                {/* 261223 §10-1: 여행 중이면 그 여행의 "지출 추가"(입력 화면 바로) + 정산·사진 넣기·내기. 조건은 여행 상세와 같음(homeActions) */}
+                {homeButtons.primary === 'addExpense' && homeTripRecord
+                  ? <PrimaryAction label="지출 추가" disabled={homeButtons.addExpenseDisabled} style={styles.bLong} onPress={() => startAddExpenseIn(homeTripRecord.group, homeTripRecord.trip)} />
+                  : homeButtons.primary === 'createFirstGroup'
+                    ? <PrimaryAction label="첫 모임 만들기" onPress={startCreateGroup} style={styles.bLong} />
+                    : <PrimaryAction label="새 여행 만들기" disabled={homeButtons.createTripDisabled} style={styles.bLong} onPress={() => {
+                      if (homeButtons.createTripTarget === 'single') startCreateTripFor(groups[0].id);
+                      else setHomeGroupPickOpen(true);
+                    }} />}
+                {homeButtons.small.length > 0 && homeTripRecord ? (
+                  <View style={styles.bSmallRow}>
+                    {homeButtons.small.map((item) => item.id === 'openSettlement'
+                      ? <SmallAction key={item.id} label="정산" accessibilityLabel="정산 보기" accessibilityHint={settlementLockedHint} disabled={item.disabled} floating={false}
+                        onPress={() => { if (homeTripRecord.trip.expenses.length === 0) return; openTrip(homeTripRecord.group.id, homeTripRecord.trip.id); setSettlementReturnScreen('trip'); setScreen('settlement'); }} />
+                      : item.id === 'addPhotos'
+                        ? <SmallAction key={item.id} label="사진 넣기" accessibilityLabel="사진 추가" floating={false}
+                          onPress={() => { homePhotoAddPending.current = true; openTrip(homeTripRecord.group.id, homeTripRecord.trip.id); }} />
+                        : <SmallAction key={item.id} label="내기" accessibilityLabel="내기 하기" floating={false}
+                          onPress={() => { openTrip(homeTripRecord.group.id, homeTripRecord.trip.id); openTripBet(); }} />)}
+                  </View>
+                ) : null}
                 {homeButtons.showCoverAdd && homeTripRecord ? (
                   <SmallAction label="표지 사진 추가" floating={false} onPress={() => openTrip(homeTripRecord.group.id, homeTripRecord.trip.id)} />
                 ) : null}
@@ -6176,6 +6209,8 @@ function AppContent() {
             <View style={[bColumn, styles.bPageLead]}>
               <Text style={styles.bTitle} accessibilityRole="header">여행</Text>
               <Text style={styles.bMetaCenter}>{tripRecords.length > 0 ? tripCountLine(tripRecords.length, allExpenseTotal) : '모든 모임의 여행을 날짜순으로 모아봤어요.'}</Text>
+              {/* 261223 §10-1: 홈 긴 버튼이 "지출 추가"가 될 수 있어 여행 탭에도 "새 여행 만들기"(홈과 같은 조건·동작) */}
+              {tripRecords.length > 0 ? renderCreateTripLong() : null}
               {tripRecords.length > 0 ? <SmallAction label={`정산 기록 ${settlementRecords.length}개 보기`} floating={false} onPress={() => setScreen('settlements')} /> : null}
             </View>
             {tripRecords.length === 0 ? (

@@ -97,22 +97,58 @@ export function groupDetailActions(input: GroupActionInput): GroupActions {
 }
 
 // ── 홈 ──
+/** 홈이 보는 여행 하나의 상태 (getTripRecords 순서 그대로 받는다) */
+export type HomeTripState = { phase: TripPhase; settled: boolean; expenseCount: number };
+export type HomeSmallId = 'openSettlement' | 'addPhotos' | 'bet';
+
 export type HomeActions = {
-  primary: 'createFirstGroup' | 'createTrip';
+  /** 261223 사용자 결정(B안 규격 §10-1): 여행 중인 여행이 있으면 "지출 추가" */
+  primary: 'createFirstGroup' | 'createTrip' | 'addExpense';
+  /** 홈 큰 여행 = trips[tripIndex] (없으면 -1). 여행 중이 있으면 그 여행(여러 개면 순서상 첫째), 없으면 지금처럼 첫째 */
+  tripIndex: number;
   /** 새 여행 만들기 대상: 모임 1개면 바로, 2개 이상이면 모임 고르기 시트 */
   createTripTarget: 'none' | 'single' | 'pick';
   showCoverAdd: boolean;
   /** 새 여행 만들기 비활성(261222_46: 모임 상세 "새 여행 만들기"와 같은 조건) */
   createTripDisabled: boolean;
+  /** 지출 추가 비활성(여행 상세 "지출 추가"와 같은 조건) */
+  addExpenseDisabled: boolean;
+  /** 긴 버튼 아래 작은 글자 버튼 (여행 중일 때만): 정산·사진 넣기·내기. 보일지·비활성은 tripDetailActions 그대로 */
+  small: ActionItem<HomeSmallId>[];
 };
 
-export function homeActions(input: { groupCount: number; hasHomeTrip: boolean; hasCover: boolean; createTripBlocked?: boolean }): HomeActions {
+/** 여행 상세가 "여행 중"이라고 보여 주는 여행 중 순서상 첫째 (없으면 -1) */
+export function homeActiveTripIndex(trips: readonly HomeTripState[]): number {
+  return trips.findIndex((item) => item.phase === 'inProgress' && !item.settled);
+}
+
+export function homeActions(input: {
+  groupCount: number;
+  hasHomeTrip: boolean;
+  hasCover: boolean;
+  createTripBlocked?: boolean;
+  trips?: readonly HomeTripState[];
+  addExpenseBlocked?: boolean;
+}): HomeActions {
   const { groupCount } = input;
+  const trips = input.trips ?? [];
+  const active = homeActiveTripIndex(trips);
+  const small: ActionItem<HomeSmallId>[] = [];
+  if (active >= 0) {
+    const detail = tripDetailActions({ phase: 'inProgress', settled: false, expenseCount: trips[active].expenseCount, canConfirmStart: false, canDeleteTrip: false });
+    const settlement = detail.quick.find((item) => item.id === 'openSettlement');
+    if (settlement) small.push({ id: 'openSettlement', disabled: settlement.disabled });
+    small.push({ id: 'addPhotos' });
+    if (detail.quick.some((item) => item.id === 'bet')) small.push({ id: 'bet' });
+  }
   return {
-    primary: groupCount === 0 ? 'createFirstGroup' : 'createTrip',
+    primary: groupCount === 0 ? 'createFirstGroup' : active >= 0 ? 'addExpense' : 'createTrip',
+    tripIndex: active >= 0 ? active : trips.length > 0 || input.hasHomeTrip ? 0 : -1,
     createTripTarget: groupCount === 0 ? 'none' : groupCount === 1 ? 'single' : 'pick',
     showCoverAdd: input.hasHomeTrip && !input.hasCover,
     createTripDisabled: groupCount > 0 && Boolean(input.createTripBlocked),
+    addExpenseDisabled: active >= 0 && Boolean(input.addExpenseBlocked),
+    small,
   };
 }
 

@@ -70,6 +70,8 @@ type GlassButtonProps = {
   accessibilityLabel?: string;
   accessibilityHint?: string;
   accessibilityState?: AccessibilityState;
+  /** 261222_46: 보이는 크기는 두고 누름 영역만 넓힘(작은 버튼 44 → 48) */
+  hitSlop?: number;
   children: ReactNode;
 };
 
@@ -86,6 +88,7 @@ export function GlassButton({
   accessibilityLabel,
   accessibilityHint,
   accessibilityState,
+  hitSlop,
   children,
 }: GlassButtonProps) {
   const styles = useGlassButtonStyles();
@@ -121,6 +124,7 @@ export function GlassButton({
         else pressTo(1);
       }}
       disabled={disabled}
+      hitSlop={hitSlop}
       style={[
         styles.base,
         glass ? (flat ? null : { boxShadow: glassShadow(theme) }) : solidStyle,

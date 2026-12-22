@@ -30,6 +30,13 @@ export const ACTION = {
   sheetItemRadius: 16,
   sheetItemFontSize: 15,
   sheetIconSize: 22,
+  /** 누름 영역 최소(안드로이드 권장 48). 보이는 크기가 작으면 hitSlop으로 채움 (261222_46) */
+  minTouch: 48,
+  /** 폴드 펼침 가운데 열 (원칙 12): 폭 600 이상이면 머리줄·내용·아래 버튼 줄·시트 최대 540 */
+  wideMinWidth: 600,
+  wideMaxWidth: 540,
+  /** ⋯ 시트 최대 높이(화면 높이 비율). 넘치면 시트 안 스크롤 (261222_46) */
+  sheetMaxHeightRatio: 0.8,
   /** 정산 결과 아래 버튼 줄과 내용 사이 여백 (pm 보충) */
   bottomBarContentGap: 24,
 } as const;

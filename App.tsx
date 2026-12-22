@@ -66,7 +66,7 @@ import { getTripPhase } from './src/domain/tripLifecycle';
 import { DEFAULT_EXPENSE_REMINDER_SETTINGS, EXPENSE_REMINDER_KIND, expenseReminderDay, planExpenseReminders, shouldOfferReminderPrompt, type ExpenseReminderSettings } from './src/domain/expenseReminder';
 import { ensureExpenseReminderPermission, getExpenseReminderPermissionState, loadExpenseReminderSettings, resetExpenseReminderSync, saveExpenseReminderSettings, syncExpenseReminders } from './src/data/expenseReminder';
 import { ExpenseReminderSettings as ExpenseReminderSettingsRows } from './src/components/ExpenseReminderSettings';
-import { TripBetScreen } from './src/components/tripBet/TripBetScreen';
+import { TripBetScreen, TripBetStartBar, type TripBetStartBarState } from './src/components/tripBet/TripBetScreen';
 import { getBetCandidates } from './src/domain/tripBet';
 import { ExpenseReminderPromptSheet } from './src/components/ExpenseReminderPromptSheet';
 import { EveningExpenseCheckBand } from './src/components/EveningExpenseCheckBand';
@@ -150,6 +150,8 @@ const BOTTOM_NAV_CONTENT_PADDING = BOTTOM_NAV_HEIGHT + BOTTOM_NAV_GAP + 16;
 const ADD_EXPENSE_WIDE_MIN_WIDTH = 380;
 const ADD_EXPENSE_WIDE_SIZE = 58;
 const ADD_EXPENSE_NARROW_SIZE = 58;
+// 내기 시작 막대(높이 약 74 + 아래 14) 뒤로 내용이 숨지 않게
+const TRIP_BET_BAR_SPACE = 110;
 const ADD_EXPENSE_WIDE_GAP = 10;
 // 내용 판 모서리 (v3 radiusSurface)
 // 떠 있는 헤더(2단계 화면): 위 8 · 원 44. 콘텐츠 위 여백 = 8 + 44 + 16 (구성안 108은 상태바 포함 시안 기준, 여기 몸통은 상태바 아래에서 시작)
@@ -585,6 +587,8 @@ function AppContent() {
   const [tripBetTitle, setTripBetTitle] = useState('내기 하기');
   const tripBetBack = useRef<(() => boolean) | null>(null);
   const registerTripBetBack = useCallback((handler: (() => boolean) | null) => { tripBetBack.current = handler; }, []);
+  // 내기 준비 화면의 시작 막대(아래 고정, 구성안 여행내기 v2 §2). 스크롤 밖에 띄운다
+  const [tripBetStartBar, setTripBetStartBar] = useState<TripBetStartBarState | null>(null);
   const [accountReturnScreen, setAccountReturnScreen] = useState<Screen>('home');
   const [notificationsEnabled, setNotificationsEnabled] = useState(true);
   // 여행 중 저녁 결제 확인 알림(261217_24): 기기 설정, 알림으로 열 여행, 지출 화면 띠
@@ -5311,6 +5315,7 @@ function AppContent() {
           { paddingTop: HEADER_BAR_CONTENT_TOP },
           shouldShowBottomNavigation && { paddingBottom: contentBottomPadding },
           bottomBarAction ? { paddingBottom: bottomBarHeight + 16 } : null,
+          screen === 'trip-bet' && tripBetStartBar ? { paddingBottom: TRIP_BET_BAR_SPACE } : null,
         ]}
         keyboardShouldPersistTaps="handled"
         keyboardDismissMode="on-drag"
@@ -5956,6 +5961,7 @@ function AppContent() {
             members={getBetCandidates(group.members, remoteMemberStatuses[group.id])}
             registerBack={registerTripBetBack}
             onTitleChange={setTripBetTitle}
+            onStartBarChange={setTripBetStartBar}
             PrimaryButton={PrimaryButton}
             SecondaryButton={SecondaryButton}
             Chip={ChoiceChip}
@@ -6476,6 +6482,7 @@ function AppContent() {
           {bottomBarAction}
         </GlassSurface>
       ) : null}
+      {screen === 'trip-bet' && tripBetStartBar ? <TripBetStartBar {...tripBetStartBar} /> : null}
       {shouldShowBottomNavigation ? (
         <GlassSurface
           kind="panel"

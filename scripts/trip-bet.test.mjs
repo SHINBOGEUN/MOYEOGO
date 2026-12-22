@@ -211,11 +211,9 @@ test('한 판 시작: 같은 시드면 같은 결과, 참가자 고정, 제비�
 test('문구: 받침에 맞는 조사, 당첨 대신 살 사람', () => {
   assert.equal(objectParticle('커피'), '를');
   assert.equal(objectParticle('점심'), '을');
-  assert.equal(getBetResultSentence('커피', ['민준']), '민준님이 커피를 사요.');
-  assert.equal(getBetResultSentence('점심', ['민준', '서연']), '이 2명이 점심을 사요.');
-  assert.equal(getBetResultSentence('아이스크림', ['서연']), '서연님이 아이스크림을 사요.');
-  assert.equal(getBetResultSentence('맥주 3', ['서연']), '서연님이 맥주 3을 사요.');
-  assert.ok(!getBetResultSentence('점심', ['a']).includes('점심를'));
+  assert.equal(getBetResultSentence('커피', ['민준']), '민준님, 커피 부탁해요!');
+  assert.equal(getBetResultSentence('점심', ['서연', '지호']), '서연·지호님, 점심 부탁해요!');
+  assert.ok(!getBetResultSentence('점심', ['a']).includes('당첨'));
   assert.equal(getBetBuyerHeading(getBetItemName('lunch', '')), '점심 살 사람');
   assert.equal(getBetItemName('custom', '  빙수  '), '빙수');
   assert.equal(isValidCustomBetItem('   '), false);
@@ -224,7 +222,8 @@ test('문구: 받침에 맞는 조사, 당첨 대신 살 사람', () => {
 });
 
 test('연출 시간표는 한 곳에 설계 값', () => {
-  assert.equal(TRIP_BET_TIMING.roulette.firstSpinMs, 3000);
-  assert.equal(TRIP_BET_TIMING.ladder.descendMs, 4000);
+  const first = TRIP_BET_TIMING.roulette.first;
+  assert.equal(first.windupMs + first.accelMs + first.cruiseMs + first.decelMs, 10400);
+  assert.equal(TRIP_BET_TIMING.ladder.walkMs, 2200);
   assert.equal(TRIP_BET_TIMING.race.firstFinishMs, 4200);
 });

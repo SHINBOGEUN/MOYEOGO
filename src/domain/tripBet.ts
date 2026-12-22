@@ -341,8 +341,7 @@ export function getBetBuyerHeading(item: string): string {
   return `${item} 살 사람`;
 }
 
-/** 결과 설명: "민준님이 커피를 사요." / "이 2명이 점심을 사요." */
+/** 결과 설명(v2 §5, 조사 없음): "민준님, 커피 부탁해요!" / "서연·지호님, 점심 부탁해요!" */
 export function getBetResultSentence(item: string, winnerNames: readonly string[]): string {
-  const subject = winnerNames.length === 1 ? `${winnerNames[0]}님이` : `이 ${winnerNames.length}명이`;
-  return `${subject} ${item}${objectParticle(item)} 사요.`;
+  return `${winnerNames.join('·')}님, ${item} 부탁해요!`;
 }

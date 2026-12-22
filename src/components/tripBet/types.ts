@@ -13,6 +13,9 @@ export type TripBetGameProps<Plan> = {
   reduceMotion: boolean;
   skip: boolean;
   onDone: (winnerIds?: string[]) => void;
+  /** 무대 공통 틀(TripBetStage)의 해설 말풍선 / 사요 칩 줄. 없으면 게임이 직접 보여 줘도 된다 */
+  onTalk?: (text: string, hot?: boolean) => void;
+  onBuyer?: (id: string) => void;
 };
 
 export type RouletteGameProps = TripBetGameProps<RoulettePlan>;

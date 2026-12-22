@@ -6037,7 +6037,7 @@ function AppContent() {
             />
             {authUser && isAccountMember && remoteGroupSnapshotState === 'ready' && selectedGroupDbId && supabase ? (
               <>
-                <SectionTitle title="활동 내역" />
+                <SectionTitle title="활동 내역" blurOff />
                 {groupActivityUi?.key !== groupActivityKey || groupActivityUi.status === 'loading' ? (
                   <GlassCard style={styles.tripInfoCard}><View style={styles.groupActivityStatus} accessibilityRole="progressbar"><ActivityIndicator color={theme.primary} /><Text style={[styles.cardDescription, styles.onBareInk]}>활동 내역을 불러오고 있어요.</Text></View></GlassCard>
                 ) : groupActivityUi.status === 'error' ? (
@@ -6081,7 +6081,7 @@ function AppContent() {
             ) : null}
             {trip.expenseDrafts?.length ? (
               <>
-                <SectionTitle title="공유 지출 초안" trailing={`${trip.expenseDrafts.length}건`} />
+                <SectionTitle blurOff title="공유 지출 초안" trailing={`${trip.expenseDrafts.length}건`} />
                 <GlassCard style={styles.listCard}>
                 {trip.expenseDrafts.map((draft) => (
                   <View key={draft.expense.id} style={[styles.groupInvitationCard, styles.tripDraftRow]}>
@@ -6103,7 +6103,9 @@ function AppContent() {
               </>
             ) : null}
             {/* 지출 추가(261222_41: 떠 있는 + 원 제거): 지출이 있으면 제목 줄 오른쪽, 없으면 빈 상태 안. 정산 완료면 둘 다 없고 위 잠김 문구 */}
+            {/* 261222_42: 여행 상세는 판·떠 있는 버튼이 많아 흐림 12 규칙에 따라 소제목 알약 흐림을 끔(받침은 유지) */}
             <SectionTitle
+              blurOff
               title="지출 내역"
               trailing={`${trip.expenses.length}건`}
               action={trip.expenses.length > 0 && !trip.settledAt ? (

@@ -1,15 +1,13 @@
 // 여행 내기 연출 시간표 한 곳. 화면 코드에 숫자를 흩지 않고 여기 값만 쓴다(단위 ms, 각도는 도).
 // 정본: docs/02_디자인/여행내기_구성안.md v2 §4(연출 시간표)·§5·§6. 시연 뒤 다듬을 때도 여기만 바꾼다.
 
-/** 룰렛 한 판의 구간 시간(구성안 §4-1 표 / §4-5 둘째 판부터) */
+/** 룰렛 한 판의 구간 시간(구성안 §4-1 v3 표). 판은 한 방향·감속만(되감기·되돌기·기어가기 없음) */
 export type RouletteSpinTiming = {
-  windupMs: number;
   accelMs: number;
   cruiseMs: number;
   decelMs: number;
-  /** 끝맺음 "한 칸 더" 기어가기 / "되돌기" 거꾸로 돌아오기 */
-  creepMs: number;
-  backMs: number;
+  /** 감속 곡선 v = 최고 × (1 − q)^decelPower → 0 */
+  decelPower: number;
   /** 최고 속도 목표(도/초). 바퀴 수는 이 속도에 맞춰 자동 */
   topSpeedDegPerSec: number;
   minTurns: number;
@@ -17,22 +15,39 @@ export type RouletteSpinTiming = {
 
 export const TRIP_BET_TIMING = {
   roulette: {
-    first: { windupMs: 600, accelMs: 1400, cruiseMs: 2000, decelMs: 6400, creepMs: 1800, backMs: 600, topSpeedDegPerSec: 820, minTurns: 6 } as RouletteSpinTiming,
-    next: { windupMs: 0, accelMs: 500, cruiseMs: 800, decelMs: 3200, creepMs: 1100, backMs: 500, topSpeedDegPerSec: 620, minTurns: 3 } as RouletteSpinTiming,
-    /** 되감기: 반대로 당기는 각도 */
-    windupDeg: 10,
-    /** 긴 감속 곡선 v = v끝 + (최고 − v끝)(1 − u)^power */
-    decelPower: 2.4,
-    /** 네이티브 회전 키프레임 간격(60fps) */
+    first: { accelMs: 600, cruiseMs: 1600, decelMs: 7600, decelPower: 2.2, topSpeedDegPerSec: 820, minTurns: 6 } as RouletteSpinTiming,
+    next: { accelMs: 350, cruiseMs: 500, decelMs: 3800, decelPower: 2.0, topSpeedDegPerSec: 620, minTurns: 3 } as RouletteSpinTiming,
+    /** 네이티브 회전·바늘 키프레임 간격(60fps) */
     keyframeStepMs: 1000 / 60,
-    /** 해설·이름표·진동이 켜지는 시점(판 끝까지 남은 시간) */
-    slowTalkBeforeEndMs: 4500,
+    /** 해설·이름표가 켜지는 시점(판 끝까지 남은 시간) */
+    slowTalkBeforeEndMs: 4600,
     nowLabelBeforeEndMs: 3200,
-    tickHapticBeforeEndMs: 3000,
-    creepTalkBeforeEndMs: 1600,
-    /** 바늘 깃발: 칸 경계마다 꺾였다 제자리 */
-    flapKickDeg: -22,
-    flapReturnMs: 140,
+    finalTalkBeforeEndMs: 1800,
+    /** 핀 진동(Android): 이 속도(도/초)보다 느릴 때 핀마다 짧게 / 더 느리면 조금 길게 */
+    tickBelowDegPerSec: 320,
+    tickMs: 6,
+    tickStrongBelowDegPerSec: 90,
+    tickStrongMs: 12,
+    /** 바늘-핀: 닿는 구간 c = min(칸 × contactRatio, contactMaxDeg), 최대 휨, 넘은 뒤 감쇠 진동(크기 base + speedK/속도, 최대 max) */
+    needle: {
+      contactRatio: 0.4,
+      contactMaxDeg: 7,
+      bendDeg: 26,
+      kickBaseDeg: 4,
+      kickMaxDeg: 14,
+      kickSpeedK: 240,
+      kickMinSpeed: 60,
+      decayPerSec: 14,
+      freqRadPerSec: 38,
+      kickWindowMs: 500,
+      /** 멈춘 뒤 바늘만 제자리로 */
+      settleMs: 300,
+    },
+    /** 전구: 돌 때 반씩 교대로 깜빡(반주기) / 꺼진 쪽 투명도 / 멈추면 3번 깜빡 */
+    bulbBlinkMs: 250,
+    bulbDimOpacity: 0.25,
+    bulbStopFlashes: 3,
+    bulbStopFlashMs: 150,
     /** 멈춘 뒤 나머지 조각 흐림 */
     dimOthersMs: 400,
     dimOthersOpacity: 0.35,

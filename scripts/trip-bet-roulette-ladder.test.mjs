@@ -6,8 +6,10 @@ import {
   buildRouletteMotion,
   chooseRouletteEnding,
   rouletteLabelUnits,
+  rouletteNeedleAngle,
   rouletteRotationAt,
   rouletteSliceAt,
+  rouletteSpeedAt,
   sampleRouletteMotion,
 } from '../src/domain/tripBetRoulette.ts';
 import { ladderPathPoints, ladderSegments, ladderWalkTalk, planLadderWalk } from '../src/domain/tripBetLadder.ts';
@@ -26,29 +28,33 @@ function seeded(seed) {
   };
 }
 const ids = (n) => Array.from({ length: n }, (_, i) => `m${i}`);
-const ENDINGS = ['over', 'short', 'creep', 'back'];
+const ENDINGS = ['over', 'short', 'middle'];
 
-test('룰렛: 끝맺음 4가지 모두 최종 각도의 칸 = 뽑힌 사람 (2~20칸, 첫 판·다음 판)', () => {
+test('룰렛 v3: 끝맺음 3가지 모두 최종 각도의 칸 = 뽑힌 사람 (2~20칸, 첫 판·다음 판, 여러 바퀴)', () => {
   const rng = seeded(35);
   for (let n = 2; n <= 20; n += 1) {
     for (let winner = 0; winner < n; winner += 1) {
       for (const ending of ENDINGS) {
         for (const first of [true, false]) {
-          const motion = buildRouletteMotion({ sliceCount: n, winnerIndex: winner, first, rng, ending });
+          const startRotation = rng() * 720;
+          const motion = buildRouletteMotion({ sliceCount: n, winnerIndex: winner, first, rng, ending, startRotation });
           assert.equal(rouletteSliceAt(motion.finalRotation, n), winner, `n${n} w${winner} ${ending}`);
-          assert.ok(Math.abs(rouletteRotationAt(motion, motion.durationMs) - motion.finalRotation) < 1e-6, 'curve ends at final');
-          const { times, rotations } = sampleRouletteMotion(motion);
-          assert.equal(times[times.length - 1], motion.durationMs);
-          assert.equal(rotations[rotations.length - 1], motion.finalRotation);
-          for (let i = 1; i < times.length; i += 1) assert.ok(times[i] > times[i - 1]);
+          assert.ok(Math.abs(rouletteRotationAt(motion, motion.durationMs - 1e-6) - motion.finalRotation) < 1e-3, 'curve ends at final');
           assert.ok(motion.turns >= (first ? 6 : 3));
+          const { times, rotations, needles, endMs } = sampleRouletteMotion(motion);
+          assert.equal(times.length, rotations.length);
+          assert.equal(times.length, needles.length);
+          assert.equal(times[times.length - 1], endMs);
+          assert.equal(rotations[rotations.length - 1], motion.finalRotation);
+          assert.equal(needles[needles.length - 1], 0, 'needle settles');
+          for (let i = 1; i < times.length; i += 1) assert.ok(times[i] > times[i - 1]);
         }
       }
     }
   }
 });
 
-test('룰렛: 실제 판(createRoulettePlan) 그대로 돌려도 바퀴마다 뽑힌 사람 칸에 멈춤', () => {
+test('룰렛 v3: 실제 판(createRoulettePlan) 그대로 돌려도 바퀴마다 뽑힌 사람 칸에 멈춤', () => {
   const rng = seeded(7);
   for (let n = 2; n <= 20; n += 1) {
     const all = ids(n);
@@ -62,46 +68,64 @@ test('룰렛: 실제 판(createRoulettePlan) 그대로 돌려도 바퀴마다 �
   }
 });
 
-test('룰렛: 되감기·되돌기 밖에서는 뒤로 안 감, 끝에 순간이동·급가속 없음', () => {
+test('룰렛 v3: 각도는 줄지 않음(역회전 0), 최고 속도 뒤로 다시 빨라지지 않음, 순간이동 없음', () => {
   const rng = seeded(11);
-  for (const ending of ENDINGS) {
-    for (const n of [2, 5, 8, 20]) {
-      const motion = buildRouletteMotion({ sliceCount: n, winnerIndex: n - 1, first: true, rng, ending });
-      const step = 1000 / 120;
-      const maxStep = (motion.vmax * step) / 1000 * 1.02 + 1e-9;
-      let prev = rouletteRotationAt(motion, motion.timing.windupMs);
-      for (let t = motion.timing.windupMs + step; t <= motion.durationMs; t += step) {
-        const cur = rouletteRotationAt(motion, t);
-        if (t <= motion.mainEndMs || ending === 'creep') assert.ok(cur >= prev - 1e-9, `${ending} backwards at ${t}`);
-        if (ending === 'back' && t - step > motion.mainEndMs) assert.ok(cur <= prev + 1e-9, 'back phase goes only backwards');
-        assert.ok(Math.abs(cur - prev) <= maxStep, `${ending} jump at ${t}: ${cur - prev}`);
-        prev = cur;
-      }
+  for (let round = 0; round < 600; round += 1) {
+    const n = 2 + (round % 19);
+    const first = round % 2 === 0;
+    const motion = buildRouletteMotion({ sliceCount: n, winnerIndex: Math.floor(rng() * n), first, rng, startRotation: rng() * 360 });
+    const step = 1000 / 120;
+    const maxStep = (motion.vmax * step) / 1000 * 1.001 + 1e-9;
+    let prev = rouletteRotationAt(motion, 0);
+    let prevDelta = 0;
+    let peaked = false;
+    for (let t = step; t <= motion.durationMs + 200; t += step) {
+      const cur = rouletteRotationAt(motion, t);
+      const delta = cur - prev;
+      assert.ok(delta >= -1e-9, `backwards at ${t}`);
+      assert.ok(delta <= maxStep, `jump at ${t}: ${delta}`);
+      if (t > motion.timing.accelMs) peaked = true;
+      if (peaked && t > motion.timing.accelMs + step) assert.ok(delta <= prevDelta + 1e-6, `speeds up again at ${t}`);
+      const v = rouletteSpeedAt(motion, t);
+      const vPrev = rouletteSpeedAt(motion, t - step);
+      if (t - step >= motion.timing.accelMs) assert.ok(v <= vPrev + 1e-9, 'speed only falls after peak');
+      prev = cur;
+      prevDelta = delta;
     }
+    assert.equal(rouletteRotationAt(motion, motion.durationMs + 5000), motion.finalRotation);
   }
 });
 
-test('룰렛: 시간표(첫 판 약 10.4~12.2초, 다음 판 4.5초+), 다음 판은 되돌기 없음', () => {
+test('룰렛 v3: 시간표(첫 판 9.8초, 다음 판 4.65초), 끝맺음 확률 35/35/30, 바늘 휨 범위', () => {
   const rng = seeded(3);
-  const counts = { over: 0, short: 0, creep: 0, back: 0 };
-  for (let i = 0; i < 20000; i += 1) counts[chooseRouletteEnding(true, rng)] += 1;
-  assert.ok(Math.abs(counts.over / 20000 - 0.3) < 0.02);
-  assert.ok(Math.abs(counts.back / 20000 - 0.15) < 0.02);
-  for (let i = 0; i < 2000; i += 1) assert.notEqual(chooseRouletteEnding(false, rng), 'back');
-  for (const ending of ENDINGS) {
-    const first = buildRouletteMotion({ sliceCount: 5, winnerIndex: 2, first: true, rng, ending });
-    assert.ok(first.durationMs >= 10400 && first.durationMs <= 12200, `${ending} ${first.durationMs}`);
+  const counts = { over: 0, short: 0, middle: 0 };
+  for (let i = 0; i < 20000; i += 1) counts[chooseRouletteEnding(rng)] += 1;
+  assert.ok(Math.abs(counts.over / 20000 - 0.35) < 0.02);
+  assert.ok(Math.abs(counts.short / 20000 - 0.35) < 0.02);
+  assert.ok(Math.abs(counts.middle / 20000 - 0.3) < 0.02);
+  const first = buildRouletteMotion({ sliceCount: 5, winnerIndex: 2, first: true, rng });
+  assert.equal(first.durationMs, 9800);
+  const next = buildRouletteMotion({ sliceCount: 5, winnerIndex: 2, first: false, rng });
+  assert.equal(next.durationMs, 4650);
+  // 핀 앞 멈춤: 멈춘 자리에서 바늘이 핀에 걸려 휜 채(닿는 구간 안)
+  for (let n = 2; n <= 20; n += 1) {
+    const short = buildRouletteMotion({ sliceCount: n, winnerIndex: 0, first: true, rng, ending: 'short' });
+    assert.ok(short.stopRead < short.contactDeg && short.stopRead > 0, `short in contact n${n}`);
+    assert.ok(short.contactDeg <= 7 + 1e-9);
+    const over = buildRouletteMotion({ sliceCount: n, winnerIndex: 0, first: true, rng, ending: 'over' });
+    assert.ok(360 / n - over.stopRead <= 4 + 1e-9, 'over stops within 4° past the pin');
+    const { needles } = sampleRouletteMotion(over);
+    for (const a of needles) assert.ok(a >= -26 - 14 - 1e-9 && a <= 14 + 1e-9, `needle range ${a}`);
   }
-  const next = buildRouletteMotion({ sliceCount: 5, winnerIndex: 2, first: false, rng, ending: 'over' });
-  assert.equal(next.durationMs, 4500);
-  assert.equal(next.windupDeg, 0);
+  assert.ok(rouletteNeedleAngle(0.001, 10, 7, Infinity, 0) < -25.9);
+  assert.equal(rouletteNeedleAngle(20, 10, 7, Infinity, 0), 0);
 });
 
-test('룰렛 글자: 칸 안에서 끝나는 글자 수(r=160: 6명 6자·12명 7자·20명 7자), 줄임표', () => {
-  assert.equal(rouletteLabelUnits(160, 6), 6);
-  assert.equal(rouletteLabelUnits(160, 12), 7);
-  assert.equal(rouletteLabelUnits(160, 20), 7);
-  assert.ok(rouletteLabelUnits(200, 6) > 6);
+test('룰렛 글자: 칸 안에서 끝나는 글자 수(r=144: 6명 4자·12명 5자·20명 5자), 줄임표', () => {
+  assert.equal(rouletteLabelUnits(144, 6), 4);
+  assert.equal(rouletteLabelUnits(144, 12), 5);
+  assert.equal(rouletteLabelUnits(144, 20), 5);
+  assert.ok(rouletteLabelUnits(184, 6) > 4);
   assert.equal(fitBetName('김수한무거북이와두루미', 6), '김수한무거…');
   assert.equal(fitBetName('김수한무거북이와두루미', 4), '김수한…');
   assert.equal(fitBetName('민준', 4), '민준');

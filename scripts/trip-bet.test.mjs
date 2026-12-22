@@ -223,7 +223,7 @@ test('문구: 받침에 맞는 조사, 당첨 대신 살 사람', () => {
 
 test('연출 시간표는 한 곳에 설계 값', () => {
   const first = TRIP_BET_TIMING.roulette.first;
-  assert.equal(first.windupMs + first.accelMs + first.cruiseMs + first.decelMs, 10400);
+  assert.equal(first.accelMs + first.cruiseMs + first.decelMs, 9800);
   assert.equal(TRIP_BET_TIMING.ladder.walkMs, 2200);
   assert.equal(TRIP_BET_TIMING.race.slowFromSec, 10.2);
   assert.equal(TRIP_BET_TIMING.draw.flipMs, 350);

@@ -185,6 +185,8 @@ export type Theme = {
   /** 조각·말·이름표 바탕 6색(청록·물빛·산호·모래·남청·민트) / 그 위 글자 */
   betSlices: readonly string[];
   betSliceText: readonly string[];
+  /** 룰렛 v3 A 무대 경품판(§4-1) 소품색: 테두리·핀·전구·가운데·바늘·받침 */
+  betWheel: BetWheelColors;
   /** "사요" 칩·칸 */
   betBuyBg: string;
   betBuyEdge: string;
@@ -215,6 +217,39 @@ export type Theme = {
   betShadow: string;
 };
 
+export type BetWheelColors = {
+  rimLight: string;
+  rimMid: string;
+  rimDark: string;
+  sand: string;
+  sandDeep: string;
+  screw: string;
+  pinLight: string;
+  pinMid: string;
+  pinEdge: string;
+  bulb: string;
+  pedestalLight: string;
+  pedestalDark: string;
+  floor: string;
+  floorClear: string;
+  vignette: string;
+  vignetteClear: string;
+  hubLight: string;
+  hubSand: string;
+  hubInnerLight: string;
+  hubInnerDark: string;
+  hubText: string;
+  needleLight: string;
+  needleMid: string;
+  needleShade: string;
+  needleDark: string;
+  needleEdge: string;
+  shade: string;
+  gloss: string;
+  rimGloss: string;
+  rimOuter: string;
+};
+
 const RADIUS: ThemeRadius = { card: 20, photo: 26, nav: 31, row: 20, field: 14, button: 999 };
 
 const COMMON = {
@@ -231,6 +266,38 @@ const COMMON = {
   // 여행 내기: 구성안 §3 표(대비 5.39 이상), 테마 공통
   betSlices: ['#0A5D65', '#8FD9D4', '#B8442A', '#F3E3B5', '#2F4E73', '#A8E0BF'],
   betSliceText: ['#FFFFFF', '#0F2A3A', '#FFFFFF', '#0F2A3A', '#FFFFFF', '#0F2A3A'],
+  betWheel: {
+    rimLight: '#22949D',
+    rimMid: '#0A5D65',
+    rimDark: '#053338',
+    sand: '#F3E3B5',
+    sandDeep: '#B8913A',
+    screw: '#8A6A22',
+    pinLight: '#FFFBEA',
+    pinMid: '#F3D88A',
+    pinEdge: '#5B4A1E',
+    bulb: '#FFF3C4',
+    pedestalLight: '#0E6F78',
+    pedestalDark: '#063A40',
+    floor: 'rgba(5,30,38,0.45)',
+    floorClear: 'rgba(5,30,38,0)',
+    vignette: 'rgba(0,20,26,0.28)',
+    vignetteClear: 'rgba(0,20,26,0)',
+    hubLight: '#FFF8E2',
+    hubSand: '#D9BE78',
+    hubInnerLight: '#1B8C95',
+    hubInnerDark: '#063F45',
+    hubText: '#FFFFFF',
+    needleLight: '#E0664A',
+    needleMid: '#B8442A',
+    needleShade: '#8E3320',
+    needleDark: '#6E2617',
+    needleEdge: '#5A1E12',
+    shade: 'rgba(0,0,0,0.3)',
+    gloss: 'rgba(255,255,255,0.7)',
+    rimGloss: 'rgba(255,255,255,0.28)',
+    rimOuter: 'rgba(255,255,255,0.55)',
+  },
   betBuyBg: 'rgba(184,68,42,0.15)',
   betBuyEdge: '#B8442A',
   betBuyText: '#7A2A17',

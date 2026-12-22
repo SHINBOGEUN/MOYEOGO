@@ -1,28 +1,25 @@
-// 룰렛 움직임(구성안 v2 §4-1·§4-5). 결과(뽑힌 사람)는 이미 정해져 있고, 여기서는 그 칸에 멈추는 길만 만든다.
-// 좌표: 0° = 12시, 시계 방향. 원판을 R° 돌리면 바늘 아래 원판 각도 = (−R) mod 360 (tripBet.rouletteSliceAtPointer와 같음).
-// 원판이 시계 방향으로 돌면 바늘 아래 각도는 줄어든다 → 칸 i에는 위 경계 (i+1)·w로 들어와 아래 경계 i·w로 나간다.
-// 곡선은 처음부터 끝 각도를 알고 계산한 한 줄의 식(적분해 둔 꼴)이라 끝에 순간이동·급가속이 없다.
+// 룰렛 움직임(구성안 v3 §4-1·§4-5). 결과(뽑힌 사람)는 이미 정해져 있고, 여기서는 그 칸에 멈추는 길만 만든다.
+// 좌표: 0° = 12시, 시계 방향. 원판을 R° 돌리면 바늘 아래 원판 각도(read) = (−R) mod 360 (tripBet.rouletteSliceAtPointer와 같음).
+// 원판이 시계 방향으로 돌면 read는 줄어든다 → 칸 i에는 위 경계 (i+1)·w로 들어와 아래 경계 i·w로 나간다. 핀은 칸 경계마다.
+// v3: 판 각도는 늘기만 하고(역회전 0), 속도는 최고 뒤로 줄기만 한다(가속 → 유지 → 감속 v = vmax(1−q)^p → 0).
+// 위치는 끝 각도를 알고 푼 식 하나(수치 적분 없음). 바늘은 같은 시간 진행값에서 계산한다(sampleRouletteMotion).
 
 import type { BetRng } from './tripBet';
 import { TRIP_BET_TIMING, type RouletteSpinTiming } from './tripBetTiming.ts';
 
-/** over 넘기(경계를 아슬아슬 넘어 들어옴) / short 못 넘기 / creep 한 칸 더(기어서 넘어옴) / back 되돌기 */
-export type RouletteEnding = 'over' | 'short' | 'creep' | 'back';
+/** over 핀 넘기(핀을 겨우 넘어 그 칸 끝) / short 핀 앞 멈춤(다음 핀에 바늘이 걸린 채) / middle 칸 가운데 */
+export type RouletteEnding = 'over' | 'short' | 'middle';
 
-/** 끝맺음 확률. 둘째 판부터는 되돌기 없음(§4-5) */
-export const ROULETTE_ENDING_WEIGHTS: Readonly<Record<'first' | 'next', readonly (readonly [RouletteEnding, number])[]>> = {
-  first: [['over', 0.3], ['short', 0.25], ['creep', 0.3], ['back', 0.15]],
-  next: [['over', 0.4], ['short', 0.3], ['creep', 0.3]],
-};
+/** 끝맺음 확률(§4-1): 핀 넘기 35% · 핀 앞 멈춤 35% · 칸 가운데 30% */
+export const ROULETTE_ENDING_WEIGHTS: readonly (readonly [RouletteEnding, number])[] = [['over', 0.35], ['short', 0.35], ['middle', 0.3]];
 
-export function chooseRouletteEnding(first: boolean, rng: BetRng = Math.random): RouletteEnding {
-  const table = ROULETTE_ENDING_WEIGHTS[first ? 'first' : 'next'];
+export function chooseRouletteEnding(rng: BetRng = Math.random): RouletteEnding {
   let x = rng();
-  for (const [ending, weight] of table) {
+  for (const [ending, weight] of ROULETTE_ENDING_WEIGHTS) {
     if (x < weight) return ending;
     x -= weight;
   }
-  return table[table.length - 1][0];
+  return ROULETTE_ENDING_WEIGHTS[ROULETTE_ENDING_WEIGHTS.length - 1][0];
 }
 
 export type RouletteMotion = {
@@ -32,24 +29,25 @@ export type RouletteMotion = {
   winnerIndex: number;
   startRotation: number;
   turns: number;
-  /** 전체 시간(끝맺음 포함) / 긴 감속이 끝나는 시각 */
+  /** 판이 멈추는 시각(가속+유지+감속) */
   durationMs: number;
-  mainEndMs: number;
-  /** 멈춘 회전 각도(시작 각도 포함, 누적) */
+  /** 멈춘 회전 각도(시작 각도 포함, 누적) / 멈춘 바늘 아래 각도 */
   finalRotation: number;
-  // 곡선 계수(초·도)
+  stopRead: number;
   timing: RouletteSpinTiming;
-  windupDeg: number;
-  power: number;
   vmax: number;
-  vEnd: number;
-  mainDist: number;
-  creepDist: number;
-  backDist: number;
+  /** 바늘이 다음 핀에 닿는 구간(도) */
+  contactDeg: number;
 };
 
 const mod360 = (angle: number) => ((angle % 360) + 360) % 360;
 const between = (rng: BetRng, min: number, max: number) => min + rng() * (max - min);
+
+/** 바늘이 핀에 닿는 구간 c = min(칸 × 0.4, 7°) */
+export function rouletteContactDeg(sliceCount: number): number {
+  const N = TRIP_BET_TIMING.roulette.needle;
+  return Math.min((360 / sliceCount) * N.contactRatio, N.contactMaxDeg);
+}
 
 /**
  * 한 판의 회전 곡선. 끝맺음·멈출 자리는 rng로 정하되 칸은 언제나 winnerIndex.
@@ -64,44 +62,21 @@ export function buildRouletteMotion({ sliceCount, winnerIndex, first, rng = Math
   ending?: RouletteEnding;
 }): RouletteMotion {
   const timing = first ? TRIP_BET_TIMING.roulette.first : TRIP_BET_TIMING.roulette.next;
-  const chosen = ending ?? chooseRouletteEnding(first, rng);
+  const chosen = ending ?? chooseRouletteEnding(rng);
   const width = 360 / sliceCount;
-  const top = (winnerIndex + 1) * width;
+  const contactDeg = rouletteContactDeg(sliceCount);
   const bottom = winnerIndex * width;
-
-  // 감속이 끝나는 바늘 아래 각도(mainEnd)와 그 뒤 기어가기·되돌기 거리
-  let mainEnd: number;
-  let creepDist = 0;
-  let backDist = 0;
-  if (chosen === 'over') mainEnd = top - width * between(rng, 0.03, 0.08);
-  else if (chosen === 'short') mainEnd = bottom + width * between(rng, 0.03, 0.08);
-  else if (chosen === 'creep') {
-    // 앞 칸(경계 바로 앞 8~15%)에서 거의 멈춤 → 기어서 경계를 넘어 20~35% 안까지
-    mainEnd = top + width * between(rng, 0.08, 0.15);
-    creepDist = mainEnd - (top - width * between(rng, 0.2, 0.35));
-  } else {
-    // 경계를 5~9% 넘어 멈춘 뒤 거꾸로 돌아와 그 칸 4~8% 안
-    mainEnd = bottom - width * between(rng, 0.05, 0.09);
-    backDist = bottom + width * between(rng, 0.04, 0.08) - mainEnd;
-  }
+  let stopRead: number;
+  if (chosen === 'over') stopRead = bottom + width - Math.min(width * between(rng, 0.03, 0.08), 4);
+  else if (chosen === 'short') stopRead = bottom + Math.min(width * between(rng, 0.04, 0.1), contactDeg * between(rng, 0.25, 0.6));
+  else stopRead = bottom + width * between(rng, 0.25, 0.75);
 
   const sec = (ms: number) => ms / 1000;
-  const power = TRIP_BET_TIMING.roulette.decelPower;
-  const accel = sec(timing.accelMs);
-  const cruise = sec(timing.cruiseMs);
-  const decel = sec(timing.decelMs);
-  const creep = sec(timing.creepMs);
-  const decelArea = decel / (power + 1);
-  const vEnd = creepDist > 0 ? (2 * creepDist) / creep : 0;
-
-  const startRead = mod360(-startRotation);
-  const travel = mod360(startRead - mainEnd);
-  const turns = Math.max(timing.minTurns, Math.round((timing.topSpeedDegPerSec * (accel / 2 + cruise + decelArea) - travel) / 360));
-  const mainDist = travel + turns * 360;
-  const vmax = (mainDist - vEnd * (decel - decelArea)) / (accel / 2 + cruise + decelArea);
-
-  const mainEndMs = timing.windupMs + timing.accelMs + timing.cruiseMs + timing.decelMs;
-  const durationMs = mainEndMs + (creepDist > 0 ? timing.creepMs : 0) + (backDist > 0 ? timing.backMs : 0);
+  const p = timing.decelPower;
+  const area = sec(timing.accelMs) / 2 + sec(timing.cruiseMs) + sec(timing.decelMs) / (p + 1);
+  const travel = mod360(mod360(-startRotation) - stopRead);
+  const turns = Math.max(timing.minTurns, Math.round((timing.topSpeedDegPerSec * area - travel) / 360));
+  const distance = travel + turns * 360;
   return {
     ending: chosen,
     first,
@@ -109,72 +84,116 @@ export function buildRouletteMotion({ sliceCount, winnerIndex, first, rng = Math
     winnerIndex,
     startRotation,
     turns,
-    durationMs,
-    mainEndMs,
-    finalRotation: startRotation + mainDist + creepDist - backDist,
+    durationMs: timing.accelMs + timing.cruiseMs + timing.decelMs,
+    finalRotation: startRotation + distance,
+    stopRead,
     timing,
-    windupDeg: first ? TRIP_BET_TIMING.roulette.windupDeg : 0,
-    power,
-    vmax,
-    vEnd,
-    mainDist,
-    creepDist,
-    backDist,
+    vmax: distance / area,
+    contactDeg,
   };
 }
 
-/** t(ms) 시점의 회전 각도(누적). 0 이전 = 시작, 끝 이후 = 멈춘 각도 */
+/** t(ms) 시점의 회전 각도(누적). 0 이전 = 시작, 끝 이후 = 멈춘 각도. 늘기만 한다 */
 export function rouletteRotationAt(motion: RouletteMotion, tMs: number): number {
-  const { timing, power, vmax, vEnd, mainDist, creepDist, backDist } = motion;
-  const t = Math.max(0, Math.min(tMs, motion.durationMs)) / 1000;
-  const windup = timing.windupMs / 1000;
-  if (t < windup) return motion.startRotation - motion.windupDeg * Math.sin((Math.PI * t) / windup);
+  const { timing, vmax } = motion;
+  if (tMs >= motion.durationMs) return motion.finalRotation;
+  const t = Math.max(0, tMs) / 1000;
   const accel = timing.accelMs / 1000;
   const cruise = timing.cruiseMs / 1000;
   const decel = timing.decelMs / 1000;
-  let u = t - windup;
+  const p = timing.decelPower;
   let s: number;
-  if (u < accel) {
-    const q = u / accel;
+  if (t < accel) {
+    const q = t / accel;
     s = vmax * accel * (q ** 3 - q ** 4 / 2); // ∫ smoothstep
+  } else if (t < accel + cruise) {
+    s = (vmax * accel) / 2 + vmax * (t - accel);
   } else {
-    const sAccel = (vmax * accel) / 2;
-    u -= accel;
-    if (u < cruise) s = sAccel + vmax * u;
-    else {
-      const sCruise = sAccel + vmax * cruise;
-      u -= cruise;
-      if (u < decel) {
-        const q = u / decel;
-        s = sCruise + vEnd * u + ((vmax - vEnd) * decel) / (power + 1) * (1 - (1 - q) ** (power + 1));
-      } else {
-        u -= decel;
-        s = mainDist;
-        if (creepDist > 0) {
-          const creep = timing.creepMs / 1000;
-          const w = Math.min(u, creep);
-          s += vEnd * (w - (w * w) / (2 * creep));
-        } else if (backDist > 0) {
-          const q = Math.min(1, u / (timing.backMs / 1000));
-          s -= backDist * (1 - (1 - q) ** 3); // ease-out
-        }
-      }
-    }
+    const q = Math.min(1, (t - accel - cruise) / decel);
+    s = (vmax * accel) / 2 + vmax * cruise + ((vmax * decel) / (p + 1)) * (1 - (1 - q) ** (p + 1));
   }
   return motion.startRotation + s;
 }
 
-/** 네이티브 interpolate용 키프레임(시간 ms 오름차순, 마지막은 정확히 끝 시각·끝 각도) */
-export function sampleRouletteMotion(motion: RouletteMotion, stepMs: number = TRIP_BET_TIMING.roulette.keyframeStepMs): { times: number[]; rotations: number[] } {
+/** t(ms) 시점의 속도(도/초). 0 → 최고 → 줄기만 → 0 */
+export function rouletteSpeedAt(motion: RouletteMotion, tMs: number): number {
+  const { timing, vmax } = motion;
+  const t = Math.max(0, tMs);
+  if (t >= motion.durationMs) return 0;
+  if (t < timing.accelMs) {
+    const q = t / timing.accelMs;
+    return vmax * q * q * (3 - 2 * q);
+  }
+  if (t < timing.accelMs + timing.cruiseMs) return vmax;
+  const q = (t - timing.accelMs - timing.cruiseMs) / timing.decelMs;
+  return vmax * (1 - q) ** timing.decelPower;
+}
+
+/** 핀을 넘은 순간 튕김 크기: 느릴수록 크게(4 + 240/속도, 최대 14) */
+export function rouletteNeedleKick(speedDegPerSec: number): number {
+  const N = TRIP_BET_TIMING.roulette.needle;
+  return Math.min(N.kickMaxDeg, N.kickBaseDeg + N.kickSpeedK / Math.max(speedDegPerSec, N.kickMinSpeed));
+}
+
+/**
+ * 바늘 각도(도, 음수 = 바늘 끝이 오른쪽으로 밀림). read = 바늘 아래 원판 각도.
+ * 다음 핀이 닿는 구간 안이면 밀려 휨(최대 26°) + 핀을 넘은 뒤 반대로 튕겼다 잦아듦(감쇠 진동).
+ */
+export function rouletteNeedleAngle(read: number, sliceCount: number, contactDeg: number, sincePassMs: number, kick: number): number {
+  const N = TRIP_BET_TIMING.roulette.needle;
+  const width = 360 / sliceCount;
+  const d = read - Math.floor(read / width) * width;
+  let angle = d < contactDeg ? -N.bendDeg * (1 - d / contactDeg) : 0;
+  if (sincePassMs >= 0 && sincePassMs < N.kickWindowMs) {
+    const s = sincePassMs / 1000;
+    angle += kick * Math.exp(-N.decayPerSec * s) * Math.cos(N.freqRadPerSec * s);
+  }
+  return angle;
+}
+
+/**
+ * 네이티브 interpolate용 키프레임(시간 ms 오름차순). 회전과 바늘이 같은 진행값(시간)에서 나온다.
+ * 판은 durationMs에 정확히 끝 각도, 그 뒤 settleMs 동안 판은 그대로·바늘만 제자리(0°)로.
+ */
+export function sampleRouletteMotion(motion: RouletteMotion, stepMs: number = TRIP_BET_TIMING.roulette.keyframeStepMs): {
+  times: number[];
+  rotations: number[];
+  needles: number[];
+  endMs: number;
+} {
+  const settleMs = TRIP_BET_TIMING.roulette.needle.settleMs;
   const times: number[] = [];
   const rotations: number[] = [];
-  for (let t = 0; t < motion.durationMs; t += stepMs) {
+  const needles: number[] = [];
+  let lastSlice = -1;
+  let passMs = -Infinity;
+  let kick = 0;
+  const push = (t: number, rotation: number) => {
+    const read = mod360(-rotation);
+    const slice = rouletteSliceAt(rotation, motion.sliceCount);
+    if (lastSlice >= 0 && slice !== lastSlice) {
+      passMs = t;
+      kick = rouletteNeedleKick(rouletteSpeedAt(motion, t));
+    }
+    lastSlice = slice;
     times.push(t);
-    rotations.push(rouletteRotationAt(motion, t));
+    rotations.push(rotation);
+    needles.push(rouletteNeedleAngle(read, motion.sliceCount, motion.contactDeg, t - passMs, kick));
+  };
+  for (let t = 0; t < motion.durationMs; t += stepMs) push(t, rouletteRotationAt(motion, t));
+  push(motion.durationMs, motion.finalRotation);
+  // 바늘만 제자리(ease-out)
+  const stopNeedle = needles[needles.length - 1];
+  for (let u = stepMs; u < settleMs; u += stepMs) {
+    const q = u / settleMs;
+    times.push(motion.durationMs + u);
+    rotations.push(motion.finalRotation);
+    needles.push(stopNeedle * (1 - q) ** 2);
   }
-  times.push(motion.durationMs);
+  times.push(motion.durationMs + settleMs);
   rotations.push(motion.finalRotation);
-  return { times, rotations };
+  needles.push(0);
+  return { times, rotations, needles, endMs: motion.durationMs + settleMs };
 }
 
 /** 바늘 아래 칸(회전 각도 → 칸 번호) */
@@ -189,16 +208,19 @@ export function rouletteFontSize(sliceCount: number): number {
   return sliceCount <= 8 ? 15 : sliceCount <= 12 ? 13 : 12;
 }
 
-/** 이름이 시작하는 반지름 비율(가운데 원 피함) */
+/** 이름이 시작하는 반지름 비율(가운데 장식 피함, §4-1 v3): 12명까지 0.32, 13명+ 0.38 */
 export function rouletteLabelStart(sliceCount: number): number {
-  return sliceCount <= 12 ? 0.3 : 0.36;
+  return sliceCount <= 12 ? 0.32 : 0.38;
 }
 
+/** 이름이 끝나는 반지름 비율(A 무대 경품판, 핀·음영 안쪽) */
+export const ROULETTE_LABEL_END = 0.84;
+
 /**
- * 조각 안에 들어갈 글자 수(§4-1 261222 수정): ⌊r × (0.92 − 시작) ÷ 글자 크기⌋, 한글 1자 = 글자 크기 폭.
- * 이름은 시작~0.92r 안에서 끝난다(넘치면 fitBetName이 한 자 줄이고 "…"). 예: r=160 → 6명 6자, 12명 7자, 20명 7자
+ * 조각 안에 들어갈 글자 수(§4-1 v3): ⌊r × (0.84 − 시작) ÷ 글자 크기⌋, 한글 1자 = 글자 크기 폭. r = 테두리 안쪽 반지름.
+ * 넘치면 fitBetName이 한 자 줄이고 "…". 예: r=144(지름 320) → 6명 4자, 12명 5자, 20명 5자
  */
 export function rouletteLabelUnits(radius: number, sliceCount: number): number {
-  const units = Math.floor((radius * (0.92 - rouletteLabelStart(sliceCount))) / rouletteFontSize(sliceCount));
+  const units = Math.floor((radius * (ROULETTE_LABEL_END - rouletteLabelStart(sliceCount))) / rouletteFontSize(sliceCount));
   return Math.max(2, units);
 }

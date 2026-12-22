@@ -66,6 +66,8 @@ import { getTripPhase } from './src/domain/tripLifecycle';
 import { DEFAULT_EXPENSE_REMINDER_SETTINGS, EXPENSE_REMINDER_KIND, expenseReminderDay, planExpenseReminders, shouldOfferReminderPrompt, type ExpenseReminderSettings } from './src/domain/expenseReminder';
 import { ensureExpenseReminderPermission, getExpenseReminderPermissionState, loadExpenseReminderSettings, resetExpenseReminderSync, saveExpenseReminderSettings, syncExpenseReminders } from './src/data/expenseReminder';
 import { ExpenseReminderSettings as ExpenseReminderSettingsRows } from './src/components/ExpenseReminderSettings';
+import { TripBetScreen } from './src/components/tripBet/TripBetScreen';
+import { getBetCandidates } from './src/domain/tripBet';
 import { ExpenseReminderPromptSheet } from './src/components/ExpenseReminderPromptSheet';
 import { EveningExpenseCheckBand } from './src/components/EveningExpenseCheckBand';
 import { formatTripDday, getMillisecondsUntilNextSeoulDay, getTripDday } from './src/domain/tripDday';
@@ -204,7 +206,8 @@ type Screen =
   | 'create-group'
   | 'edit-group'
   | 'create-trip'
-  | 'add-expense';
+  | 'add-expense'
+  | 'trip-bet';
 
 type PrimaryTab = 'groups' | 'trips' | 'home' | 'map' | 'friends';
 
@@ -578,6 +581,10 @@ function AppContent() {
     }
   }, [authStatus, authUser?.id, migrationUser]);
   const [settlementReturnScreen, setSettlementReturnScreen] = useState<'trip' | 'settlements'>('trip');
+  // 여행 내기(261222_33): 머리줄 제목은 내기 화면 단계별, 뒤로는 내기 화면이 먼저 처리(진행·결과 → 준비)
+  const [tripBetTitle, setTripBetTitle] = useState('내기 하기');
+  const tripBetBack = useRef<(() => boolean) | null>(null);
+  const registerTripBetBack = useCallback((handler: (() => boolean) | null) => { tripBetBack.current = handler; }, []);
   const [accountReturnScreen, setAccountReturnScreen] = useState<Screen>('home');
   const [notificationsEnabled, setNotificationsEnabled] = useState(true);
   // 여행 중 저녁 결제 확인 알림(261217_24): 기기 설정, 알림으로 열 여행, 지출 화면 띠
@@ -1693,7 +1700,7 @@ function AppContent() {
   // 사진이 없으면 테마 바탕색만 (기본 그림 배경 안 씀)
   const backgroundPhotoUri = chooseGlassBackgroundPhotoUri({
     signedIn: authStatus === 'signed-in',
-    insideTrip: screen === 'trip' || screen === 'settlement',
+    insideTrip: screen === 'trip' || screen === 'settlement' || screen === 'trip-bet',
     currentTrip: trip,
     tripsInHomeOrder: tripRecords.map(({ trip: recordTrip }) => recordTrip),
   });
@@ -1711,7 +1718,7 @@ function AppContent() {
   );
   const settlementRecords = tripRecords.filter(({ trip: item }) => item.expenses.length > 0);
   const isPrimaryTab = primaryTabs.some((tab) => tab.id === screen);
-  const shouldShowBottomNavigation = !['create-group', 'edit-group', 'create-trip', 'edit-trip', 'add-expense', 'edit-expense', 'settlement'].includes(screen);
+  const shouldShowBottomNavigation = !['create-group', 'edit-group', 'create-trip', 'edit-trip', 'add-expense', 'edit-expense', 'settlement', 'trip-bet'].includes(screen);
   const showAddExpenseButton = screen === 'trip' && Boolean(group && trip && !trip.settledAt) && shouldShowBottomNavigation;
   const addExpenseWide = windowWidth >= ADD_EXPENSE_WIDE_MIN_WIDTH;
   const [toastMessage, setToastMessage] = useState<string | null>(null);
@@ -1732,6 +1739,10 @@ function AppContent() {
       setScreen(trip ? 'trip' : 'group');
     }
     else if (screen === 'settlement') setScreen(settlementReturnScreen);
+    else if (screen === 'trip-bet') {
+      if (tripBetBack.current?.()) return;
+      setScreen('trip');
+    }
     else if (screen === 'settlements') setScreen('trips');
     else if (screen === 'add-expense' || screen === 'edit-expense') setScreen('trip');
     else if (screen === 'local-migration') setScreen('account');
@@ -5088,6 +5099,8 @@ function AppContent() {
       ? '친구 모임 만들기'
       : screen === 'edit-group'
         ? '모임 수정'
+      : screen === 'trip-bet'
+        ? tripBetTitle
       : screen === 'group' || screen === 'create-trip'
         ? group?.name
         : trip?.name;
@@ -5937,6 +5950,18 @@ function AppContent() {
           </>
         )}
 
+        {screen === 'trip-bet' && group && trip && (
+          // 여행 내기(261222_33): 멤버 ID·이름만 넘긴다(지출·저장 함수 없음). 배경은 이 여행 표지 유지
+          <TripBetScreen
+            members={getBetCandidates(group.members, remoteMemberStatuses[group.id])}
+            registerBack={registerTripBetBack}
+            onTitleChange={setTripBetTitle}
+            PrimaryButton={PrimaryButton}
+            SecondaryButton={SecondaryButton}
+            Chip={ChoiceChip}
+          />
+        )}
+
         {screen === 'trip' && group && trip && (
           <>
             {/* 위쪽은 배경(이 여행 표지)이 비치는 빈 공간 + 유리 요약 판 (v4c 시안 trip). 뒤로·수정은 유리 머리줄 */}
@@ -5993,6 +6018,8 @@ function AppContent() {
               }}
               disabled={trip.expenses.length === 0}
             />
+            {/* 여행 내기(261222_33): 지출·정산과 무관, 어느 단계에서나 누를 수 있음 */}
+            <SecondaryButton title="내기 하기" onPress={() => { setTripBetTitle('내기 하기'); setScreen('trip-bet'); }} />
             <TripPhotos
               key={`${authUser?.id}:${group.id}:${trip.id}`}
               accountId={authUser!.id}

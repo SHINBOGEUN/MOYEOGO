@@ -122,6 +122,33 @@ export function wideColumnInset(windowWidth: number, minWidth: number, maxWidth:
   return Math.max(0, Math.floor((windowWidth - maxWidth) / 2));
 }
 
+// ── 머리줄 버튼 (261223_55 기능 점검 높음 1) ──
+// 접음·펼침 머리줄을 한 목록에서 그린다. 펼친 모임(왼쪽 목록 + 오른쪽 상세)은 탭 뿌리 머리줄(로고·종·계정)을 쓰지만
+// 화면 동작(⋯ = 모임 삭제·탈퇴 등)은 접었을 때와 같아야 한다.
+export type HeaderButtonId = 'readPayment' | 'more' | 'bell' | 'account';
+/** 화면 동작 버튼(접음·펼침에서 같아야 함). 종·계정은 탭 뿌리 길잡이라 따로 */
+export const HEADER_ACTION_IDS: readonly HeaderButtonId[] = ['readPayment', 'more'];
+export type HeaderButtonsInput = {
+  /** 탭 뿌리 화면(홈·모임·여행·친구…) */
+  primaryTab: boolean;
+  /** 펼친 모임 두 칸(왼쪽 모임 목록) */
+  groupsWide: boolean;
+  /** B안 화면(2단계 머리줄 = 뒤로·⋯만) */
+  bScreen: boolean;
+  /** ⋯ 시트에 항목이 있음 */
+  hasMore: boolean;
+  /** 지출 추가: 머리줄 오른쪽 "문자에서 읽기" */
+  readPayment: boolean;
+  /** 옛 화면의 오른쪽 내 계정 원 */
+  accountTrailing: boolean;
+};
+export type HeaderButtons = { root: boolean; trailing: HeaderButtonId[] };
+export function headerButtons(input: HeaderButtonsInput): HeaderButtons {
+  const actions: HeaderButtonId[] = [...(input.readPayment ? ['readPayment' as const] : []), ...(input.hasMore ? ['more' as const] : [])];
+  if (input.primaryTab || input.groupsWide) return { root: true, trailing: [...actions, 'bell', 'account'] };
+  return { root: false, trailing: [...actions, ...(input.accountTrailing && !input.bScreen ? ['account' as const] : [])] };
+}
+
 // ── 모임 목록 ──
 export function groupsListActions(input: { invitePasteOpen: boolean }) {
   return input.invitePasteOpen

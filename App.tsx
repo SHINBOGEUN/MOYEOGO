@@ -1,6 +1,6 @@
 import { StatusBar } from 'expo-status-bar';
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
-import { createContext, useCallback, useContext, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type ReactNode } from 'react';
+import { Fragment, createContext, useCallback, useContext, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type ReactNode } from 'react';
 import MapView, { PROVIDER_GOOGLE } from 'react-native-maps';
 import {
   ActivityIndicator,
@@ -63,7 +63,7 @@ import { GlassButton, GlassPill, GlassToggle, useGlassButtonTextColor } from './
 import { GlassHeaderBand, useHeaderBandScroll } from './src/components/GlassHeaderBand';
 import { MoreButton, MoreSheet, PrimaryAction, QuickActionRow, SmallAction, useWideColumnInset, type MoreSheetItem, type QuickAction } from './src/components/ScreenActions';
 import { ACTION } from './src/components/actionTokens';
-import { groupDetailActions, groupsListActions, homeActions, settlementBarActions, tripDetailActions } from './src/domain/screenActions';
+import { groupDetailActions, groupsListActions, headerButtons, homeActions, settlementBarActions, tripDetailActions, type HeaderButtonId } from './src/domain/screenActions';
 import { GlassPrefsProvider, useGlassPrefs } from './src/theme/GlassPrefs';
 import { getTripCoverPhoto } from './src/domain/tripCoverPhoto';
 import { parseTripDateRange, type EditableTripDetails } from './src/domain/tripEditing';
@@ -5700,6 +5700,25 @@ function AppContent() {
     // 261222_54a 규격 8-7: 수정 화면의 "모임 삭제"(이 기기 모임만, 조건·확인 창 그대로)는 ⋯ 안으로
     : screen === 'edit-group' && group && !editGroupBase.current?.groupDbId && !groupEditSaving ? [{ key: 'deleteLocalGroup', label: '모임 삭제…', icon: 'trash', danger: true, onPress: confirmDeleteGroup }]
     : [];
+  // 261223_55 (기능 점검 높음 1): 접음·펼침 머리줄 버튼을 한 목록에서(펼친 모임에도 ⋯)
+  const headerPlan = headerButtons({
+    primaryTab: isPrimaryTab,
+    groupsWide: groupsTwoColumn,
+    bScreen,
+    hasMore: moreSheetItems.length > 0,
+    readPayment: screen === 'add-expense' && Boolean(group && trip),
+    accountTrailing: floatingHeaderHasTrailing,
+  });
+  const renderHeaderButton = (id: HeaderButtonId, hs: AppStyles) => {
+    switch (id) {
+      // 규격 8-8: 결제 문자 붙여넣기 = 머리줄 오른쪽 작은 글자 버튼 (지출 추가만)
+      case 'readPayment': return <SmallAction key={id} label="문자에서 읽기" accessibilityLabel="결제 문자 붙여넣기" floating={false} onPress={() => setPaymentPasteOpen(true)} />;
+      // 261222_45 원칙 9: ⋯ = 여행 수정·삭제, 모임 삭제·탈퇴 등
+      case 'more': return <MoreButton key={id} onPress={() => setMoreSheetOpen(true)} />;
+      case 'bell': return bScreen ? <Fragment key={id}>{renderBellButton(false, hs)}</Fragment> : <GlassPill key={id} shape="circle" style={hs.headerGlassCircle}>{renderBellButton(false, hs)}</GlassPill>;
+      default: return bScreen ? <Fragment key={id}>{renderAccountAvatarButton(true, hs)}</Fragment> : <GlassPill key={id} shape="circle" style={hs.headerGlassCircle}>{renderAccountAvatarButton(!headerPlan.root, hs)}</GlassPill>;
+    }
+  };
   const homeGroupPickItems: MoreSheetItem[] = groups.map((item) => ({
     key: item.id,
     label: item.name,
@@ -7005,15 +7024,8 @@ function AppContent() {
                   </GlassPill>
                 )}
                 <View style={hs.headerActions}>
-                  {bScreen ? (
-                    // B안 규격 4-5: 종·내 계정은 바탕 없는 44 버튼
-                    <>{renderBellButton(false, hs)}{renderAccountAvatarButton(true, hs)}</>
-                  ) : (
-                    <>
-                      <GlassPill shape="circle" style={hs.headerGlassCircle}>{renderBellButton(false, hs)}</GlassPill>
-                      <GlassPill shape="circle" style={hs.headerGlassCircle}>{renderAccountAvatarButton(false, hs)}</GlassPill>
-                    </>
-                  )}
+                  {/* B안 규격 4-5: 종·내 계정은 바탕 없는 44 버튼. 화면 동작(⋯)은 접음과 같은 목록(headerButtons) */}
+                  {headerPlan.trailing.map((id) => renderHeaderButton(id, hs))}
                 </View>
               </>
             ) : (
@@ -7028,16 +7040,9 @@ function AppContent() {
                   </GlassPill>
                 ) : null}
                 <View style={hs.headerFlexSpacer} />
-                {/* 규격 8-8: 결제 문자 붙여넣기 = 머리줄 오른쪽 작은 글자 버튼 (지출 추가만) */}
-                {screen === 'add-expense' && group && trip ? (
-                  <SmallAction label="문자에서 읽기" accessibilityLabel="결제 문자 붙여넣기" floating={false} onPress={() => setPaymentPasteOpen(true)} />
-                ) : null}
-                {/* 261222_45 원칙 9: 머리줄 오른쪽 = [⋯][내 정보]. 여행 "수정"은 ⋯ 시트 "여행 수정" */}
-                {moreSheetItems.length > 0 ? <MoreButton onPress={() => setMoreSheetOpen(true)} /> : null}
-                {/* B안 규격 4-5: 2단계 화면 머리줄 = 뒤로 / ⋯ 만 */}
-                {floatingHeaderHasTrailing && !bScreen ? (
-                  <GlassPill shape="circle" style={hs.headerGlassCircle}>{renderAccountAvatarButton(true, hs)}</GlassPill>
-                ) : screen === 'add-expense' ? null : <View style={hs.floatingHeaderSpacer} />}
+                {/* 오른쪽 = [문자에서 읽기][⋯][내 정보] (headerButtons). B안 규격 4-5: 2단계 화면 머리줄 = 뒤로 / ⋯ 만 */}
+                {headerPlan.trailing.map((id) => renderHeaderButton(id, hs))}
+                {headerPlan.trailing.includes('account') || screen === 'add-expense' ? null : <View style={hs.floatingHeaderSpacer} />}
               </>
             )}
       </View>

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { groupDetailActions, groupsListActions, homeActions, settlementBarActions, tripDetailActions, wideColumnInset } from '../src/domain/screenActions.ts';
+import { HEADER_ACTION_IDS, groupDetailActions, groupsListActions, headerButtons, homeActions, settlementBarActions, tripDetailActions, wideColumnInset } from '../src/domain/screenActions.ts';
 
 // 배경버튼_개편안.md §5 표 그대로 (작업지시 261222_45)
 const ids = (items) => items.map((item) => (item.disabled ? `${item.id}(off)` : item.id));
@@ -125,4 +125,28 @@ test('261222_46: 펼침(600 이상)만 540 가운데 열', () => {
   assert.equal(wideColumnInset(599, 600, 540), 0);
   assert.equal(wideColumnInset(600, 600, 540), 30);
   assert.equal(wideColumnInset(884, 600, 540), 172);
+});
+
+test('머리줄: 접음·펼침의 화면 동작 버튼(⋯·문자에서 읽기)이 같다 (261223_55 기능 점검 높음 1)', () => {
+  const actions = (plan) => plan.trailing.filter((id) => HEADER_ACTION_IDS.includes(id));
+  // [화면, 탭 뿌리, 펼치면 모임 두 칸, B안, ⋯ 있음, 문자에서 읽기]
+  const screens = [
+    ['모임 상세(소유자·멤버)', false, true, true, true, false],
+    ['모임 상세(⋯ 없음)', false, true, true, false, false],
+    ['모임 목록', true, true, true, false, false],
+    ['홈', true, false, true, false, false],
+    ['여행 상세', false, false, true, true, false],
+    ['지출 추가', false, false, true, false, true],
+    ['지출 수정', false, false, true, false, false],
+  ];
+  for (const [name, primaryTab, groupsWideWhenOpen, bScreen, hasMore, readPayment] of screens) {
+    const base = { primaryTab, bScreen, hasMore, readPayment, accountTrailing: false };
+    const folded = headerButtons({ ...base, groupsWide: false });
+    const unfolded = headerButtons({ ...base, groupsWide: groupsWideWhenOpen });
+    assert.deepEqual(actions(unfolded), actions(folded), name);
+    if (hasMore) assert.ok(unfolded.trailing.includes('more'), `${name}: 펼침에도 ⋯`);
+  }
+  // 펼친 모임 상세 = 탭 뿌리 머리줄(⋯ → 종 → 계정), 접으면 뒤로 + ⋯만
+  assert.deepEqual(headerButtons({ primaryTab: false, groupsWide: true, bScreen: true, hasMore: true, readPayment: false, accountTrailing: true }).trailing, ['more', 'bell', 'account']);
+  assert.deepEqual(headerButtons({ primaryTab: false, groupsWide: false, bScreen: true, hasMore: true, readPayment: false, accountTrailing: true }), { root: false, trailing: ['more'] });
 });

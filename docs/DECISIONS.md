@@ -201,3 +201,7 @@ For the request and rationale behind these choices, see [`PRODUCT_HISTORY.md`](P
 - **Correction:** RPC failure diagnostics map only the explicitly registered `PGRST202` code to itself. Every other string code maps to the fixed `OTHER` value; non-string/missing codes are omitted. Numeric HTTP status is retained only when it is an integer from 100 through 599. Never log arbitrary error-code text, even if it matches an alphanumeric format.
 
 - **Payment-forget prevention (approved 2026-12-17, phase 1).** User approved an exception to the v1 "영수증 자동 인식" deferral for a narrow scope: during trip dates, a 21:00 local reminder (treasurer by default, members opt in) and pasting a payment message that is parsed on-device for the KRW amount only. Nothing is added automatically: every capture shows a confirm step ("이 결제를 지출에 추가할까요? [추가] [무시]") because the payment may be personal. Raw text is not stored. Expense schema and settlement recomputation are unchanged. Phase 2 (Android notification listener, installable build only) is outlined, not approved for build. iPhone users get an in-app notice that automatic detection is unsupported. Spec: [`01_설계/261217_결제_잊음방지.md`](01_설계/261217_결제_잊음방지.md).
+
+## 여행 내기 (게임 5가지)
+
+- **상태 · 결정(2026-12-22).** 여행 화면에서 모임 멤버를 대상으로 랜덤 내기를 한다. 당첨은 사는 사람이고 인원을 고를 수 있다. 지출·정산에 넣지 않고 결과도 저장하지 않으며, 한 폰에서 같이 본다. 게임은 룰렛·사다리·제비뽑기·달리기 경주·폭탄 돌리기 5가지. 룰렛은 피자 조각 모양(`react-native-svg`). 설계: `docs/01_설계/여행내기_룰렛사다리.md`

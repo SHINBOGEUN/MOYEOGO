@@ -132,8 +132,12 @@ import {
 } from './src/domain/tripSyncRecovery';
 import {
   classifySettlementDrafts, isSettlementCompleteApplied, isSettlementRequestApplied, resolveSettlementRpcFailure, runSettlementPrecheckFlow,
-  settlementPrecheckNoticeMessage, unconfirmedDraftsConfirmMessage, type SettlementPrecheckBaseline,
+  settlementPrecheckNoticeMessage, settleWithin, unconfirmedDraftsConfirmMessage, type SettlementPrecheckBaseline,
 } from './src/domain/settlementPrecheckFlow';
+import {
+  draftInactiveMembers, draftInactiveMembersMessage, expenseDraftDeleteConfirm, expenseDraftRowActions,
+  settlementCompleteConfirmBody, settlementDraftBlockMessage, settlementDraftBlockTarget,
+} from './src/domain/expenseDraftActions';
 import { TripSyncStatusGeneration } from './src/domain/tripSyncStatusGeneration';
 import * as Notifications from 'expo-notifications';
 import { Directory, File, Paths } from 'expo-file-system';
@@ -1347,7 +1351,8 @@ function AppContent() {
         return existingRequest;
       };
       const resolution = sentInputVersion === undefined
-        ? await reload().then((reloaded) => ({ status: 'failed' as const, reloaded }), () => ({ status: 'failed' as const, reloaded: undefined }))
+        // 261222_51: 이 다시 불러오기에도 시간 제한(넘으면 불러오지 못한 것과 같게)
+        ? await settleWithin(reload()).then((settled) => ({ status: 'failed' as const, reloaded: settled.status === 'done' ? settled.value : undefined }))
         : await resolveSettlementRpcFailure({
           error, reload, isCurrent: sync.isCurrent,
           isApplied: (existingRequest) => isSettlementRequestApplied(existingRequest, sentInputVersion!),
@@ -1485,7 +1490,12 @@ function AppContent() {
   const canEditGroup = selectedGroupDbId === undefined
     ? Boolean(authUser && remoteGroupListUser.current === authUser.id) : Boolean(selectedGroupDbId && isGroupOwner);
   const editingExpense = screen === 'edit-expense' ? trip?.expenses.find((expense) => expense.id === editingExpenseId) : undefined;
-  const expenseMemberChoices = getExpenseMemberChoices(group?.members ?? [], remoteMemberStatuses[group?.id ?? ''], editingExpense);
+  // 261222_51: 초안 검토 중이면 초안에 든 사람(모임에서 나갔어도)의 칩을 보여 해제할 수 있게 한다
+  const editingDraftExpense = screen === 'add-expense' && editingExpenseDraftId
+    ? trip?.expenseDrafts?.find(({ expense }) => expense.id === editingExpenseDraftId)?.expense : undefined;
+  const expenseMemberChoices = getExpenseMemberChoices(group?.members ?? [], remoteMemberStatuses[group?.id ?? ''], editingExpense ?? editingDraftExpense);
+  const expenseInactiveSelected = group && editingDraftExpense
+    ? draftInactiveMembers({ payerId, participantIds }, group.members, remoteMemberStatuses[group.id]) : [];
   const groupActivityKey = group && trip && selectedGroupDbId && authUser?.id
     ? `${group.id}:${selectedGroupDbId}:${trip.id}:${authUser.id}`
     : null;
@@ -1681,6 +1691,16 @@ function AppContent() {
       isCurrent,
       apply: (snapshot) => applyTripSyncSnapshot(snapshot, groupId, tripId, dbId),
       notify: (notice) => {
+        // 261222_51: 초안 때문에 막히면 그 초안 이름과 바로 가는 버튼(초안 검토 / 다시 제출)
+        const target = notice.kind === 'pending' && notice.pending === 'drafts' ? settlementDraftBlockTarget(currentTripDrafts()) : null;
+        if (target) {
+          const { title, body, actionLabel } = settlementDraftBlockMessage(target);
+          Alert.alert(title, body, [
+            { text: '닫기', style: 'cancel' },
+            { text: actionLabel, onPress: () => openSettlementBlockingDraft(groupId, tripId, target.expenseId, target.action) },
+          ]);
+          return;
+        }
         const { title, body } = settlementPrecheckNoticeMessage(notice);
         Alert.alert(title, body);
       },
@@ -4801,6 +4821,65 @@ function AppContent() {
     setScreen('add-expense');
   };
 
+  // 261222_51: 정산 막힘 안내에서 그 초안으로 바로 이동(저장 전 → 초안 검토 화면, 다시 보낼 수 있음 → 여행 화면에서 다시 제출)
+  const openSettlementBlockingDraft = (groupId: string, tripId: string, expenseId: string, action: 'review' | 'resend') => {
+    if (selectedGroupId !== groupId || selectedTripId !== tripId) return;
+    const draft = latestPhotoGroups.current.find(({ id }) => id === groupId)?.trips.find(({ id }) => id === tripId)
+      ?.expenseDrafts?.find(({ expense }) => expense.id === expenseId);
+    if (!draft) return;
+    if (action === 'review') { startAddExpense(draft); return; }
+    setScreen('trip');
+    void runExpenseDraftAction(draft, 'resend');
+  };
+
+  // 261222_51: 초안 지우기 = 이 폰의 초안만 지우고 기기에 저장. 서버 지출은 절대 지우지 않는다. 보내는 중이면 불가
+  const deleteExpenseDraft = (draft: TripExpenseDraft) => {
+    const userId = authUser?.id;
+    if (!group || !trip || !userId || storageUserId !== userId || storageState !== 'ready' || expenseDraftAction.current) return;
+    const { id: groupId } = group;
+    const { id: tripId } = trip;
+    const expenseId = draft.expense.id;
+    const { title, body } = expenseDraftDeleteConfirm(draft, money(draft.expense.amount));
+    Alert.alert(title, body, [
+      { text: '취소', style: 'cancel' },
+      { text: '지우기', style: 'destructive', onPress: () => { void (async () => {
+        if (expenseDraftAction.current || activeNotificationUser.current !== userId || signingOut.current
+          || photoAccountEpoch.current !== photoAccountEpochAtRender) return;
+        const currentGroups = latestPhotoGroups.current;
+        const previous = currentGroups.find(({ id }) => id === groupId)?.trips.find(({ id }) => id === tripId)
+          ?.expenseDrafts?.find(({ expense }) => expense.id === expenseId);
+        if (!previous) return;
+        const action = Symbol();
+        expenseDraftAction.current = action;
+        expenseDraftActionTripKey.current = `${groupId}:${tripId}`;
+        setExpenseDraftBusy(true);
+        const updateTrip = (current: Group[], update: (target: Trip) => Trip) => current.map((item) => item.id !== groupId
+          ? item : { ...item, trips: item.trips.map((target) => target.id !== tripId ? target : update(target)) });
+        const remove = (target: Trip) => setTripExpenseDraft(target, expenseId, undefined);
+        try {
+          const write = createAccountGroupStore(userId).saveAll(updateTrip(currentGroups, remove));
+          setGroups((current) => updateTrip(current, remove));
+          try {
+            await write;
+          } catch {
+            if (activeNotificationUser.current === userId) {
+              setGroups((current) => updateTrip(current, (target) =>
+                target.expenseDrafts?.some(({ expense }) => expense.id === expenseId) ? target : setTripExpenseDraft(target, expenseId, previous)));
+              Alert.alert('초안을 지우지 못했어요', '다시 시도해 주세요.');
+            }
+            return;
+          }
+          setToastMessage('초안을 지웠어요');
+        } finally {
+          if (expenseDraftAction.current === action) {
+            expenseDraftAction.current = null;
+            setExpenseDraftBusy(false);
+          }
+        }
+      })(); } },
+    ]);
+  };
+
   const startEditExpense = (expense: Expense) => {
     if (trip?.settledAt) {
       Alert.alert('정산 완료된 여행이에요.', '지출을 수정하려면 정산 결과에서 다시 열어 주세요.');
@@ -4882,7 +4961,8 @@ function AppContent() {
         if (snapshot.settledAt) throw new Error('정산이 완료된 여행이에요. 정산을 다시 연 뒤 초안을 제출해 주세요.');
         const { payerId, participantIds } = draft.expense;
         if ([payerId, ...participantIds].some((id) => remoteGroup.memberStatuses[id] !== 'active')) {
-          throw new Error('현재 활성 멤버 중 결제자와 분담자를 다시 선택해 주세요.');
+          // 261222_51: 누가 모임에 없는지 이름으로 알림(초안 검토에서 그 사람 칩이 보여 해제 가능)
+          throw new Error(draftInactiveMembersMessage(draftInactiveMembers(draft.expense, group.members, remoteGroup.memberStatuses).map(({ name }) => name)));
         }
       }
       const submission = draft.submission ?? { commandId: createIdempotencyKey(), safeToResend: true };
@@ -4900,7 +4980,9 @@ function AppContent() {
         } else if (status.remoteState === 'unknown' && !status.safeToResend) {
           await updateDraft({ ...submittedDraft, submission: { ...submission, safeToResend: false } });
         }
-        const latest = await loadRemoteTripSync(client, dbId, tripId).catch(() => undefined);
+        // 261222_51: 응답 끊긴 뒤 다시 불러오기에도 시간 제한(기존 상수)
+        const settled = await settleWithin(loadRemoteTripSync(client, dbId, tripId));
+        const latest = settled.status === 'done' ? settled.value : undefined;
         if (!isCurrent()) return;
         if (latest) void applyTripSyncSnapshot(latest, groupId, tripId, dbId);
         if (!latest?.expenses.some(({ id }) => id === expenseId)) {
@@ -5113,7 +5195,7 @@ function AppContent() {
     Alert.alert(
       completed ? '정산을 완료할까요?' : '정산을 다시 열까요?',
       completed
-        ? '모든 송금이 끝난 뒤 완료로 표시해 주세요. 완료하면 지출 추가가 잠깁니다.'
+        ? settlementCompleteConfirmBody(isSharedExpenseGroup)
         : '정산을 다시 열면 지출을 추가할 수 있고, 정산 결과도 새 지출 기준으로 계산됩니다.',
       [
         { text: '취소', style: 'cancel' },
@@ -5195,7 +5277,14 @@ function AppContent() {
               }
               if (ownsSyncStatus) showSettlementStatusToast(completed, 'saved');
             } catch (error) {
-              const recover = () => recoverFailedTripSyncEntity({ kind: 'settlement', groupId: group.id, tripId: trip.id, dbId: remoteGroupDbIds[group.id], previous: previousSettledAt, optimistic: optimisticSettledAt, operationKey, operationId, revisionAtStart });
+              // 261222_51: 다시 불러오기가 시간 제한에 걸려도 작업 번호를 바로 풀지 않고 한 번 더(같은 상수) 기다려,
+              // 늦게 온 결과(완료 여부·되돌림)가 버려지지 않게 한다. 그 사이 이 여행 정산은 '저장 중'으로 멈춘다.
+              let recovering: Promise<unknown> | undefined;
+              const recover = () => {
+                const work = recoverFailedTripSyncEntity({ kind: 'settlement', groupId: group.id, tripId: trip.id, dbId: remoteGroupDbIds[group.id], previous: previousSettledAt, optimistic: optimisticSettledAt, operationKey, operationId, revisionAtStart });
+                recovering = work;
+                return work;
+              };
               // 261222_50: 완료 RPC 응답만 끊겼을 수 있으면(연결 오류) 다시 불러와 서버에 완료됐는지 확인. 자동 재요청 없음
               let resolution: 'applied' | 'unconfirmed' | 'failed' = 'failed';
               if (localSaved && completeSent) {
@@ -5211,9 +5300,11 @@ function AppContent() {
                   isCurrent: () => true,
                 });
                 if (outcome.status === 'applied' || outcome.status === 'unconfirmed') resolution = outcome.status;
-              } else if (localSaved) await recover();
+              } else if (localSaved) await settleWithin(recover());
               const ownsSyncStatus = tripSyncOperations.current.get(operationKey) === operationId;
-              finishTripSyncOperation(operationKey, operationId);
+              const pendingRecover = recovering as Promise<unknown> | undefined;
+              if (pendingRecover) void settleWithin(pendingRecover).then(() => finishTripSyncOperation(operationKey, operationId));
+              else finishTripSyncOperation(operationKey, operationId);
               if (resolution === 'applied') {
                 if (ownsSyncStatus && tripSyncStatusGenerations.current.isCurrent(key, statusGeneration)) {
                   setTripSyncMessage('');
@@ -6347,11 +6438,23 @@ function AppContent() {
                     <Text style={[styles.cardDescription, styles.onBareInk]}>
                       {draft.submission ? '서버 반영 미확인' : draft.legacy ? '이전 기기 기록 · 공유 여부 미확인' : '미전송'} · 정산 합계 제외
                     </Text>
-                    {draft.submission
-                      ? draft.submission.safeToResend && <SecondaryButton title="같은 요청 다시 제출" compact disabled={expenseDraftBusy}
-                          onPress={() => { void runExpenseDraftAction(draft, 'resend'); }} />
-                      : <SecondaryButton title="초안 검토" compact disabled={expenseDraftBusy || Boolean(trip.settledAt)}
-                          onPress={() => startAddExpense(draft)} />}
+                    {(() => {
+                      // 261222_51: 모임에 없는 사람이 든 초안은 이유를 쉬운 말로(저장 전 초안만 — 서버가 거절하는 경우)
+                      const inactive = draft.submission ? [] : draftInactiveMembers(draft.expense, group.members, remoteMemberStatuses[group.id]);
+                      return inactive.length ? (
+                        <Text style={[styles.cardDescription, styles.dangerButtonText]}>{draftInactiveMembersMessage(inactive.map(({ name }) => name))}</Text>
+                      ) : null;
+                    })()}
+                    <View style={styles.tripDraftActions}>
+                      {expenseDraftRowActions(draft, { busy: expenseDraftBusy, settled: Boolean(trip.settledAt) }).map((action) => (
+                        <SecondaryButton key={action.key} title={action.label} compact danger={action.key === 'delete'} disabled={action.disabled}
+                          onPress={() => {
+                            if (action.key === 'review') startAddExpense(draft);
+                            else if (action.key === 'resend') void runExpenseDraftAction(draft, 'resend');
+                            else deleteExpenseDraft(draft);
+                          }} />
+                      ))}
+                    </View>
                   </View>
                 ))}
                 </GlassCard>
@@ -6524,6 +6627,9 @@ function AppContent() {
             </View>
             <Text style={styles.fieldLabel}>비용을 나눌 사람</Text>
             <Text style={styles.fieldHint}>선택한 사람끼리 균등 분할해요. 남는 1원은 모임 멤버 순서로 배분합니다.</Text>
+            {expenseInactiveSelected.length ? (
+              <Text style={[styles.fieldHint, styles.dangerButtonText]}>{draftInactiveMembersMessage(expenseInactiveSelected.map(({ name }) => name))}</Text>
+            ) : null}
             <View style={styles.chipWrap}>
               {expenseMemberChoices.participants.map((member) => (
                 <ChoiceChip
@@ -7848,6 +7954,7 @@ const createAppStyles = (t: Theme) => StyleSheet.create({
   tripInfoRow: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 10 },
   tripInfoText: { flex: 1 },
   tripDraftRow: { paddingHorizontal: 10 },
+  tripDraftActions: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   tripAmount: { color: t.link, fontSize: 12, fontWeight: '700', marginTop: 13 },
   mapCanvas: { height: 290, overflow: 'hidden', borderRadius: 10, backgroundColor: t.skeleton, marginBottom: 10, position: 'relative' },
   mapView: { flex: 1 },

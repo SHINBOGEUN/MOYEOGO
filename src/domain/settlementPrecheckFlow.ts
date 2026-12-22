@@ -212,6 +212,21 @@ export async function resolveSettlementRpcFailure<R>(args: {
   return { status: 'failed', reloaded };
 }
 
+/** 261222_51: 응답이 끊긴 뒤 다시 불러오기에도 시간 제한. 넘으면 timeout(원래 작업은 뒤에서 계속될 수 있음) */
+export async function settleWithin<T>(
+  work: Promise<T>, timeoutMs: number = SETTLEMENT_PRECHECK_TIMEOUT_MS,
+): Promise<{ status: 'done'; value: T } | { status: 'error'; error: unknown } | { status: 'timeout' }> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      work.then((value) => ({ status: 'done' as const, value }), (error: unknown) => ({ status: 'error' as const, error })),
+      new Promise<{ status: 'timeout' }>((resolve) => { timer = setTimeout(() => resolve({ status: 'timeout' }), timeoutMs); }),
+    ]);
+  } finally {
+    if (timer !== undefined) clearTimeout(timer);
+  }
+}
+
 /** 정산 요청이 서버에 있는지: 진행 중 요청이 방금 보낸 입력 버전과 같으면 반영된 것 */
 export function isSettlementRequestApplied(
   request: { inputVersion: number } | null | undefined, inputVersion: number,

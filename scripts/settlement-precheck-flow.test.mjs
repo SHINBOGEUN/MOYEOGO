@@ -9,6 +9,7 @@ import {
   resolveSettlementRpcFailure,
   runSettlementPrecheckFlow,
   settlementPrecheckNoticeMessage,
+  settleWithin,
   SETTLEMENT_PRECHECK_TIMEOUT_MS,
 } from '../src/domain/settlementPrecheckFlow.ts';
 
@@ -294,4 +295,13 @@ test('261222_50 (나): 섞여 있으면(미확인+재제출 가능) 멈춤, 초�
   const noneLog = [];
   assert.equal((await runSettlementPrecheckFlow(draftDeps([], true, noneLog))).status, 'proceed');
   assert.deepEqual(noneLog, ['pending?', 'load', 'pending?']);
+});
+
+test('settleWithin: value, error, and timeout after the limit (261222_51)', async () => {
+  assert.deepEqual(await settleWithin(Promise.resolve(3), 50), { status: 'done', value: 3 });
+  const failed = await settleWithin(Promise.reject(new Error('x')), 50);
+  assert.equal(failed.status, 'error');
+  const started = Date.now();
+  assert.deepEqual(await settleWithin(new Promise(() => {}), 30), { status: 'timeout' });
+  assert.ok(Date.now() - started >= 25);
 });

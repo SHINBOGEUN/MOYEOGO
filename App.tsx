@@ -52,6 +52,9 @@ import { chooseGlassBackgroundPhotoUri } from './src/domain/glassBackgroundChoic
 import { GlassText } from './src/components/GlassText';
 import { GlassButton, GlassPill, GlassToggle, useGlassButtonTextColor } from './src/components/GlassButton';
 import { GlassHeaderBand, useHeaderBandScroll } from './src/components/GlassHeaderBand';
+import { MoreButton, MoreSheet, PrimaryAction, QuickActionRow, SmallAction, type MoreSheetItem, type QuickAction } from './src/components/ScreenActions';
+import { ACTION } from './src/components/actionTokens';
+import { groupDetailActions, groupsListActions, homeActions, settlementBarActions, tripDetailActions } from './src/domain/screenActions';
 import { GlassPrefsProvider, useGlassPrefs } from './src/theme/GlassPrefs';
 import { getTripCoverPhoto } from './src/domain/tripCoverPhoto';
 import { parseTripDateRange, type EditableTripDetails } from './src/domain/tripEditing';
@@ -416,6 +419,10 @@ function AppContent() {
   const onAuthPhoto = authStatus === 'signed-out' || authStatus === 'unconfigured';
   // 아래 버튼 줄(정산·지출 저장) 높이 → 내용 끝 여백
   const [bottomBarHeight, setBottomBarHeight] = useState(0);
+  // 261222_45: 머리줄 ⋯ 시트, 홈 "어느 모임의 여행인가요?" 시트, 홈에서 고른 모임으로 여행 만들기(모임 선택이 반영된 뒤 기존 startCreateTrip)
+  const [moreSheetOpen, setMoreSheetOpen] = useState(false);
+  const [homeGroupPickOpen, setHomeGroupPickOpen] = useState(false);
+  const [pendingCreateTripGroupId, setPendingCreateTripGroupId] = useState<string | null>(null);
   const theme = onAuthPhoto ? photoCardThemes[themeId] : appTheme;
   const styles = onAuthPhoto ? appStylesFor(theme) : appStyles;
   const [authInitAttempt, setAuthInitAttempt] = useState(0);
@@ -4516,6 +4523,20 @@ function AppContent() {
     setScreen('create-trip');
   };
 
+  // 261222_45 홈 주 버튼 "새 여행 만들기": 모임을 고른 뒤 그 모임 기준으로 기존 startCreateTrip(권한 확인 그대로)
+  useEffect(() => {
+    if (!pendingCreateTripGroupId || group?.id !== pendingCreateTripGroupId) return;
+    setPendingCreateTripGroupId(null);
+    startCreateTrip();
+  });
+  // 화면이 바뀌면 ⋯ 시트 상태를 닫아 둔다(다음 화면에서 저절로 열리지 않게)
+  useEffect(() => { setMoreSheetOpen(false); }, [screen, selectedTripId, selectedGroupId]);
+  const startCreateTripFor = (groupId: string) => {
+    setSelectedGroupId(groupId);
+    setSelectedTripId(null);
+    setPendingCreateTripGroupId(groupId);
+  };
+
   const startEditTrip = () => {
     if (!group || !trip) return;
     if (!isGroupOwner || !selectedGroupDbId || !creationUserId) {
@@ -5268,18 +5289,105 @@ function AppContent() {
   // 유리 위 칩 글자: C·B는 칩 바탕만으로 읽혀 후광 없음, A는 후광 (v4c §10)
   const chipHalo = theme.isDark ? 'light' as const : 'none' as const;
   // 화면 끝에서 하는 동작은 아래 버튼 줄(chrome) 안 (구성안 §4 주 버튼). 버튼·조건·동작은 그대로 옮겼다
-  const settlementBarAction = screen === 'settlement' && group && trip
-    && !settlementRequestLoading && !settlementRequestLoadFailed && !settlementRequestBusy
-    && (!isSharedExpenseGroup || canSyncSelectedTrip()) && (!settlementRequest || trip.settledAt) ? <GlassButton
-      tone={trip.settledAt ? 'secondary' : 'success'}
-      onPress={() => updateSettlementStatus(!trip.settledAt)}
-      style={trip.settledAt ? styles.secondaryButton : styles.settlementStatusAction}
-      accessibilityLabel={trip.settledAt ? '정산 다시 열기' : '정산 완료 처리'}
-    >
-      <GlassText style={trip.settledAt ? styles.secondaryButtonText : styles.settlementStatusActionText}>
-        {trip.settledAt ? '정산 다시 열기' : '정산 완료 처리'}
-      </GlassText>
-    </GlassButton> : null;
+  // 261222_45: 정산 결과 아래 버튼 줄 = 단계 × 총무 여부(settlementBarActions). 조건·동작은 지금 코드 그대로, 자리만 옮김
+  const settlementTransfersForBar = screen === 'settlement' && group && trip
+    ? settlementRequest?.transfers ?? calculateMinimumTransfers(group.members, calculateBalances(group.members, trip.expenses))
+    : [];
+  const settlementBar = screen === 'settlement' && group && trip ? settlementBarActions({
+    loading: settlementRequestLoading,
+    loadFailed: settlementRequestLoadFailed,
+    busy: settlementRequestBusy,
+    statusSyncOk: !isSharedExpenseGroup || canSyncSelectedTrip(),
+    canSync: canSyncSelectedTrip(),
+    hasRequest: Boolean(settlementRequest),
+    settled: Boolean(trip.settledAt),
+    isTreasurer: Boolean(authUser && currentMemberIdForTrip(group.id, remoteMemberAccounts, authUser.id) === trip.treasurerId),
+    transferCount: settlementTransfersForBar.length,
+  }) : null;
+  const settlementBarAction = trip && settlementBar && (settlementBar.primary || settlementBar.small) ? <View style={styles.bottomBarStack}>
+    {settlementBar.small ? (
+      <SmallAction
+        label={settlementBar.small === 'reopen' ? '정산 다시 열기' : '정산 완료 처리'}
+        icon={settlementBar.small === 'reopen' ? 'replay' : 'check'}
+        floating={false}
+        onPress={() => updateSettlementStatus(!trip.settledAt)}
+      />
+    ) : null}
+    {settlementBar.primary?.id === 'sendRequest' ? (
+      <PrimaryAction
+        label={settlementRequestBusy ? '요청 중…' : '송금 요청 보내기'}
+        icon="share"
+        busy={settlementRequestBusy}
+        disabled={settlementBar.primary.disabled}
+        onPress={() => { void sendSettlementRequest(settlementTransfersForBar.map(({ fromMemberId, toMemberId, amount }) => ({ fromMemberId, toMemberId, amount }))); }}
+        style={styles.bottomBarPrimary}
+      />
+    ) : settlementBar.primary?.id === 'markComplete' ? (
+      <PrimaryAction label="정산 완료 처리" icon="check" tone="success" onPress={() => updateSettlementStatus(!trip.settledAt)} style={styles.bottomBarPrimary} />
+    ) : null}
+  </View> : null;
+  // 261222_45: 홈·모임 상세·여행 상세의 주 버튼·빠른 메뉴·⋯ 시트. 보일지 규칙은 src/domain/screenActions.ts, 동작·확인창은 기존 함수 그대로
+  const homeButtons = homeActions({ groupCount: groups.length, hasHomeTrip: Boolean(homeTripRecord), hasCover: Boolean(homeTripCoverPhoto) });
+  const groupButtons = screen === 'group' && group ? groupDetailActions({
+    canEditGroup,
+    isGroupOwner,
+    isServerGroup: Boolean(selectedGroupDbId),
+    isAccountMember,
+    inviteOpen: invitationIssueDraft?.groupId === group.id,
+  }) : null;
+  const groupQuickItems: QuickAction[] = (groupButtons?.quick ?? []).map((item): QuickAction => item.id === 'inviteLink'
+    ? { key: item.id, label: '초대 링크', icon: 'link', onPress: () => { if (group && invitationIssueDraft?.groupId !== group.id) setInvitationIssueDraft({ groupId: group.id, name: '' }); } }
+    : { key: item.id, label: '모임 수정', icon: 'edit', onPress: startEditGroup });
+  const tripButtons = screen === 'trip' && group && trip ? tripDetailActions({
+    phase: getTripPhase(trip),
+    settled: Boolean(trip.settledAt),
+    expenseCount: trip.expenses.length,
+    canConfirmStart: Boolean(authUser && isAccountMember && tripStartPrompt),
+    canDeleteTrip: Boolean(remoteGroupSnapshotState === 'ready' && isGroupOwner && isAccountMember && group && remoteGroupDbIds[group.id] && supabase),
+  }) : null;
+  const settlementLockedHint = '지출을 먼저 기록하면 볼 수 있어요';
+  const openSettlementFromTrip = () => {
+    // 지출 0개면 진짜 비활성: 눌러도 아무 일 없음(disabled + 핸들러 가드, 261218_28)
+    if (!trip || trip.expenses.length === 0) return;
+    setSettlementReturnScreen('trip');
+    setScreen('settlement');
+  };
+  const openTripBet = () => { setTripBetTitle('내기 하기'); setScreen('trip-bet'); };
+  const tripQuickItems: QuickAction[] = (tripButtons?.quick ?? []).map((item): QuickAction => {
+    switch (item.id) {
+      case 'addExpense': return { key: item.id, label: '지출 추가', icon: 'plus', onPress: () => startAddExpense(), disabled: expenseDraftBusy };
+      case 'openSettlement': return { key: item.id, label: '정산 보기', icon: 'calc', onPress: openSettlementFromTrip, disabled: item.disabled, disabledHint: settlementLockedHint };
+      case 'endTrip': return { key: item.id, label: '여행 종료', icon: 'flag', onPress: changeTripPhase };
+      default: return { key: item.id, label: '내기 하기', icon: 'dice', onPress: openTripBet };
+    }
+  });
+  const renderTripPrimary = (primary: NonNullable<typeof tripButtons>['primary']) => {
+    if (!group || !trip) return null;
+    if (primary.id === 'startTrip' && tripStartPrompt) {
+      return <PrimaryAction label={tripStartBusy ? '여행 시작 중' : '여행 시작 확인'} icon="play" busy={tripStartBusy} disabled={remoteGroupSnapshotState !== 'ready'}
+        onPress={() => confirmStartTrip(tripStartPrompt.groupDbId, group.id, trip.id)} />;
+    }
+    if (primary.id === 'openSettlement') {
+      return <PrimaryAction label="정산 결과 보기" icon="calc" tone={primary.tone} disabled={primary.disabled} accessibilityHint={settlementLockedHint} onPress={openSettlementFromTrip} />;
+    }
+    return <PrimaryAction label="지출 추가" icon="plus" disabled={expenseDraftBusy} onPress={() => startAddExpense()} />;
+  };
+  // 머리줄 ⋯ 시트 항목: 위험 항목은 구분선 아래, 누르면 시트를 먼저 닫고 기존 확인창. 처리 중이면 항목 대신 화면 판에 "삭제 중…"
+  const moreSheetItems: MoreSheetItem[] = screen === 'trip' && tripButtons ? tripButtons.sheet
+    .filter((item) => !(item.id === 'deleteTrip' && tripDeleteBusy))
+    .map((item): MoreSheetItem => item.id === 'editTrip' ? { key: item.id, label: '여행 수정', icon: 'edit', onPress: startEditTrip }
+      : item.id === 'reopenTrip' ? { key: item.id, label: '여행 다시 진행', icon: 'replay', onPress: changeTripPhase }
+        : { key: item.id, label: '여행 삭제…', icon: 'trash', danger: true, onPress: requestDeleteTrip })
+    : screen === 'group' && groupButtons && !groupActionBusy ? groupButtons.sheet.map((item): MoreSheetItem => item.id === 'deleteGroup'
+      ? { key: item.id, label: '모임 삭제…', icon: 'trash', danger: true, onPress: () => Alert.alert('모임을 삭제할까요?', '모임과 여행 기록이 영구 삭제돼요.', [{ text: '취소', style: 'cancel' }, { text: '삭제', style: 'destructive', onPress: () => { void deleteGroup(); } }]) }
+      : { key: item.id, label: '모임 탈퇴…', icon: 'leave', danger: true, onPress: () => Alert.alert('모임에서 나갈까요?', '모임에서 나가면 목록에서 사라져요.', [{ text: '취소', style: 'cancel' }, { text: '탈퇴', style: 'destructive', onPress: () => { void leaveGroup(); } }]) })
+    : [];
+  const homeGroupPickItems: MoreSheetItem[] = groups.map((item) => ({
+    key: item.id,
+    label: item.name,
+    detail: authUser && remoteGroupSnapshotState !== 'ready' ? undefined : `${item.members.filter((member) => isMemberActiveForDisplay(member.id, remoteMemberStatuses[item.id]?.[member.id], Boolean(authUser))).length}명`,
+    onPress: () => startCreateTripFor(item.id),
+  }));
   const expenseBarAction = (screen === 'add-expense' || screen === 'edit-expense') && group && trip ? <>
     <PrimaryButton title={screen === 'edit-expense' ? '수정 완료' : editingExpenseDraftId ? '초안 저장 및 제출' : isSharedExpenseGroup ? '초안 저장' : '지출 저장'}
       onPress={() => { void saveExpense(); }} disabled={expenseDraftBusy || expenseSaving} />
@@ -5306,7 +5414,7 @@ function AppContent() {
           screen === 'home' ? styles.journalContent : styles.content,
           { paddingTop: HEADER_BAR_CONTENT_TOP },
           shouldShowBottomNavigation && { paddingBottom: contentBottomPadding },
-          bottomBarAction ? { paddingBottom: bottomBarHeight + 16 } : null,
+          bottomBarAction ? { paddingBottom: bottomBarHeight + ACTION.bottomBarContentGap } : null,
           screen === 'trip-bet' && tripBetStartBar ? { paddingBottom: TRIP_BET_BAR_SPACE } : null,
         ]}
         keyboardShouldPersistTaps="handled"
@@ -5337,17 +5445,23 @@ function AppContent() {
             ) : (
               <GlassSurface kind="panel" style={[styles.heroCard, styles.heroEmptyCard]}>
                 <GlassText style={[styles.heroCardTitle, styles.heroEmptyTitle]}>첫 여행을 만들어 볼까요?</GlassText>
-                <PrimaryButton
-                  title={groups.length > 0 ? '새 여행 만들기' : '첫 모임 만들기'}
-                  onPress={() => groups.length > 0 ? openGroup(groups[0].id) : startCreateGroup()}
-                />
               </GlassSurface>
             )}
 
-            {homeTripRecord && !homeTripCoverPhoto ? (
-              <SecondaryButton
-                title="사진 추가"
+            {/* 261222_45: 판 안 버튼 대신 주 버튼 하나. 모임 0개 → 첫 모임 만들기, 1개 → 그 모임으로 여행 만들기, 2개 이상 → 모임 고르기 시트 */}
+            {homeButtons.primary === 'createFirstGroup'
+              ? <PrimaryAction label="첫 모임 만들기" icon="plus" onPress={startCreateGroup} />
+              : <PrimaryAction label="새 여행 만들기" icon="plus" onPress={() => {
+                if (homeButtons.createTripTarget === 'single') startCreateTripFor(groups[0].id);
+                else setHomeGroupPickOpen(true);
+              }} />}
+
+            {homeButtons.showCoverAdd && homeTripRecord ? (
+              <SmallAction
+                label="표지 사진 추가"
+                icon="photo"
                 onPress={() => openTrip(homeTripRecord.group.id, homeTripRecord.trip.id)}
+                style={styles.homeCoverAdd}
               />
             ) : null}
 
@@ -5417,7 +5531,10 @@ function AppContent() {
             ))}</GlassCard> : null}
             {/* 제목은 머리줄 제목 알약(headerContext '내 모임'), 설명은 유리 판 안(261221_29) */}
             <GlassSurface kind="panel" style={styles.statusPanel}><Text style={[styles.cardDescription, styles.statusPanelText]}>친구 모임을 나누어 여행과 지출을 관리해요.</Text></GlassSurface>
-            <PrimaryButton title="새 모임 만들기" onPress={startCreateGroup} />
+            {/* 261222_45: 초대 링크 입력 칸이 열려 있으면 그 안 "초대 확인"이 주, 새 모임 만들기는 작은 버튼 */}
+            {groupsListActions({ invitePasteOpen: invitationPasteDraft !== null }).createGroupSmall
+              ? <SmallAction label="새 모임 만들기" icon="plus" onPress={startCreateGroup} style={styles.groupsCreateSmall} />
+              : <PrimaryAction label="새 모임 만들기" icon="plus" onPress={startCreateGroup} />}
             <SectionTitle title="모임 목록" trailing={`${groups.length}개`} />
             {authUser && remoteGroupSnapshotState === 'loading' ? <GlassSurface kind="panel" style={styles.statusPanel} accessibilityRole="progressbar"><ActivityIndicator color={theme.primary} /><Text style={[styles.cardDescription, styles.statusPanelText]}>모임 멤버 정보를 확인하고 있어요.</Text></GlassSurface> : null}
             {authUser && remoteGroupSnapshotState === 'error' ? <GlassSurface kind="panel" style={styles.statusPanel}><Text style={[styles.cardDescription, styles.statusPanelText]}>모임 멤버 정보를 불러오지 못했어요. 인원수를 확인할 수 없습니다.</Text><SecondaryButton title="다시 시도" compact onPress={() => { if (authUser?.id) void refreshRemoteGroupData(authUser.id); }} /></GlassSurface> : null}
@@ -5702,9 +5819,7 @@ function AppContent() {
             {/* 모임 이름·수정 버튼은 유리 판 안(261221_29) */}
             <GlassSurface kind="panel" style={styles.statusPanel}>
               <Text style={[styles.pageTitle, styles.groupTitleText]}>{group.name}</Text>
-              {canEditGroup ? <Pressable onPress={startEditGroup} style={styles.editTripButton} accessibilityRole="button" accessibilityLabel="모임 수정">
-                <Text style={styles.editTripButtonText}>수정</Text>
-              </Pressable> : null}
+              {/* 261222_45: "수정"은 빠른 메뉴 "모임 수정"으로 */}
             </GlassSurface>
             {authUser && remoteGroupSnapshotState === 'loading' ? <GlassSurface kind="panel" style={styles.statusPanel} accessibilityRole="progressbar"><ActivityIndicator color={theme.primary} /><Text style={[styles.cardDescription, styles.statusPanelText]}>멤버 상태를 확인하고 있어요.</Text></GlassSurface> : null}
             {authUser && remoteGroupSnapshotState === 'error' ? <GlassSurface kind="panel" style={styles.statusPanel}><Text style={[styles.cardDescription, styles.statusPanelText]}>멤버 상태를 확인하지 못했어요. 수락 대기 여부와 인원수를 표시할 수 없습니다.</Text><SecondaryButton title="다시 시도" compact onPress={() => { if (authUser?.id) void refreshRemoteGroupData(authUser.id); }} /></GlassSurface> : null}
@@ -5723,20 +5838,22 @@ function AppContent() {
                 <View style={styles.memberChipFlow}>{group.members.filter((member) => remoteMemberStatuses[group.id]?.[member.id] === 'removed').map((member) => <GroupMemberChip key={member.id} member={member} status="removed" owner={member.id === ownerMemberId} registered={Boolean(remoteMemberAccounts[group.id]?.[member.id])} />)}</View>
               </View> : null}
             </GlassSurface> : null}
-            {isGroupOwner && selectedGroupDbId ? (
-              invitationIssueDraft?.groupId === group.id ? <>
+            {/* 261222_45: 주 버튼 = 새 여행 만들기. 초대 칸을 열면 칸 안 "링크 발급 및 공유"가 주, 새 여행 만들기는 작은 버튼(G-3).
+                초대 링크·모임 수정 = 빠른 메뉴(권한 없으면 숨김), 모임 삭제·탈퇴 = 머리줄 ⋯ 시트 */}
+            {groupButtons && groupButtons.primary === 'issueInvite' && invitationIssueDraft ? <>
                 <Field label="초대할 멤버 이름" value={invitationIssueDraft.name}
                   onChangeText={(name) => setInvitationIssueDraft({ groupId: group.id, name })}
                   placeholder="새 멤버의 이름" editable={!invitationIssuing} onSubmitEditing={() => { void shareInvitationLink(); }} />
                 <Text style={styles.memberHint}>링크는 7일 동안 한 번 사용할 수 있어요. 링크 초대가 수락되기 전에 같은 이름으로 다시 발급하면 이전 링크는 사용할 수 없어요.</Text>
-                <PrimaryButton title={invitationIssuing ? '링크 준비 중…' : '링크 발급 및 공유'} onPress={() => { void shareInvitationLink(); }}
-                  disabled={invitationIssuing || !invitationIssueDraft.name.trim()} />
+                <PrimaryAction label={invitationIssuing ? '링크 준비 중…' : '링크 발급 및 공유'} icon="share" onPress={() => { void shareInvitationLink(); }}
+                  busy={invitationIssuing} disabled={!invitationIssueDraft.name.trim()} />
                 <SecondaryButton title="닫기" onPress={() => setInvitationIssueDraft(null)} disabled={invitationIssuing} compact floating style={styles.groupActionGap} />
-              </> : <SecondaryButton title="일회용 초대 링크" onPress={() => setInvitationIssueDraft({ groupId: group.id, name: '' })} compact floating style={styles.groupActionGap} />
-            ) : null}
-            {isGroupOwner ? <SecondaryButton danger floating title={groupActionBusy ? '삭제 중…' : '모임 삭제'} onPress={() => Alert.alert('모임을 삭제할까요?', '모임과 여행 기록이 영구 삭제돼요.', [{ text: '취소', style: 'cancel' }, { text: '삭제', style: 'destructive', onPress: () => { void deleteGroup(); } }])} disabled={groupActionBusy} /> : isAccountMember ? <SecondaryButton danger floating title={groupActionBusy ? '처리 중…' : '모임 탈퇴'} onPress={() => Alert.alert('모임에서 나갈까요?', '모임에서 나가면 목록에서 사라져요.', [{ text: '취소', style: 'cancel' }, { text: '탈퇴', style: 'destructive', onPress: () => { void leaveGroup(); } }])} disabled={groupActionBusy} /> : null}
-            {/* 261222_42: 멤버 이름 줄 판(이름 · 이름 …)은 멤버 판 칩과 같은 내용이라 삭제 */}
-            <PrimaryButton title={group.trips.length === 0 ? "첫 여행 만들기" : "새 여행 만들기"} onPress={startCreateTrip} disabled={tripSaving || (Boolean(authUser) && remoteGroupSnapshotState !== 'ready')} />
+              </> : null}
+            {groupButtons?.createTripSmall
+              ? <SmallAction label={group.trips.length === 0 ? "첫 여행 만들기" : "새 여행 만들기"} icon="plus" onPress={startCreateTrip} disabled={tripSaving || (Boolean(authUser) && remoteGroupSnapshotState !== 'ready')} style={styles.groupsCreateSmall} />
+              : <PrimaryAction label={group.trips.length === 0 ? "첫 여행 만들기" : "새 여행 만들기"} icon="plus" onPress={startCreateTrip} disabled={tripSaving || (Boolean(authUser) && remoteGroupSnapshotState !== 'ready')} />}
+            <QuickActionRow items={groupQuickItems} />
+            {groupActionBusy ? <GlassSurface kind="panel" style={styles.statusPanel} accessibilityLiveRegion="polite"><ActivityIndicator color={theme.primary} /><Text style={[styles.cardDescription, styles.statusPanelText]}>{isGroupOwner ? '삭제 중…' : '처리 중…'}</Text></GlassSurface> : null}
             <SectionTitle title="여행" trailing={`${group.trips.length}개`} />
             {group.trips.length === 0 ? (
               <EmptyCard title="아직 여행이 없어요" description="날짜와 총무를 정해 첫 여행을 만들어 보세요." />
@@ -5989,39 +6106,16 @@ function AppContent() {
                 {getTripPhase(trip) === 'planned' && getTripDday(trip.dateRange, tripDateNow) !== null ? (
                   <View style={[styles.tripPhaseBadge, styles.tripPhaseBadgeInPanel, styles.tripPhasePlanned]}><Text variant={chipHalo} style={[styles.tripDdayChipText, styles.tripPhaseBadgeTextInPanel]} accessibilityRole="text">{formatTripDday(getTripDday(trip.dateRange, tripDateNow)!)}</Text></View>
                 ) : null}
-                <SettlementStatusBadge completed={Boolean(trip.settledAt)} />
+                <SettlementStatusBadge completed={Boolean(trip.settledAt)} dateLabel={trip.settledAt ? new Date(trip.settledAt).toLocaleDateString('ko-KR') : undefined} />
               </View>
+              {/* 261222_45: 정산 완료 안내 판 → 칩 아래 한 줄 받침(완료 날짜는 칩 안) */}
+              {trip.settledAt ? <View style={styles.settledLockLine}><Text style={styles.settledLockText}>정산이 끝나 지출은 잠겼어요. 고치려면 정산 결과에서 '정산 다시 열기'</Text></View> : null}
             </GlassSurface>
-            {getTripPhase(trip) === 'planned' ? (
-              authUser && isAccountMember && tripStartPrompt ? <PrimaryButton title={tripStartBusy ? '여행 시작 중' : '여행 시작 확인'} onPress={() => confirmStartTrip(tripStartPrompt.groupDbId, group.id, trip.id)} disabled={tripStartBusy || remoteGroupSnapshotState !== 'ready'} /> : null
-            ) : getTripPhase(trip) === 'ended' ? (
-              trip.settledAt
-                ? <SecondaryButton title="여행 종료" onPress={() => {}} disabled floating />
-                : <SecondaryButton title="여행 다시 진행" onPress={changeTripPhase} floating />
-            ) : (
-              <PrimaryButton title="여행 종료" onPress={changeTripPhase} />
-            )}
-            {/* 지출 추가는 아래 `지출 내역` 제목 줄(지출 없으면 빈 상태 안). 정산 완료면 잠김 */}
-            {/* 정산 완료 문구·완료 날짜는 사진 위 맨 글자 대신 유리 판 안에(261218_28) */}
-            {trip.settledAt ? (
-              <GlassSurface kind="panel" style={styles.settledNotePanel}>
-                <Text style={styles.expenseLockedNote}>정산 완료 · 지출 추가가 잠겨 있어요</Text>
-                <Text style={styles.settledDate}>완료 {new Date(trip.settledAt).toLocaleDateString('ko-KR')}</Text>
-              </GlassSurface>
-            ) : null}
-            {/* 지출 0개면 진짜 비활성: 눌러도 아무 일 없음(disabled + 핸들러 가드), 비활성 바탕·글자(261218_28) */}
-            <SecondaryButton
-              title="정산 결과 보기"
-              onPress={() => {
-                if (trip.expenses.length === 0) return;
-                setSettlementReturnScreen('trip');
-                setScreen('settlement');
-              }}
-              disabled={trip.expenses.length === 0}
-              floating
-            />
-            {/* 여행 내기(261222_33): 지출·정산과 무관, 어느 단계에서나 누를 수 있음 */}
-            <SecondaryButton title="내기 하기" onPress={() => { setTripBetTitle('내기 하기'); setScreen('trip-bet'); }} floating />
+            {/* 261222_45: 주 버튼 1개 + 빠른 메뉴(정산 보기·내기 하기·여행 종료 등). 규칙은 src/domain/screenActions.ts tripDetailActions.
+                여행 수정·여행 다시 진행·여행 삭제는 머리줄 ⋯ 시트. 지출 0건이면 정산은 진짜 비활성(토스트 없음, 261218_28) */}
+            {tripButtons ? renderTripPrimary(tripButtons.primary) : null}
+            <QuickActionRow items={tripQuickItems} />
+            {tripDeleteBusy ? <GlassSurface kind="panel" style={styles.statusPanel} accessibilityLiveRegion="polite"><ActivityIndicator color={theme.primary} /><Text style={[styles.cardDescription, styles.statusPanelText]}>여행 삭제 중…</Text></GlassSurface> : null}
             <TripPhotos
               key={`${authUser?.id}:${group.id}:${trip.id}`}
               accountId={authUser!.id}
@@ -6108,17 +6202,13 @@ function AppContent() {
               blurOff
               title="지출 내역"
               trailing={`${trip.expenses.length}건`}
-              action={trip.expenses.length > 0 && !trip.settledAt ? (
-                <GlassButton tone="primary" onPress={() => startAddExpense()} disabled={expenseDraftBusy} showDisabled={expenseDraftBusy} style={styles.sectionTitleActionButton} accessibilityLabel="지출 추가" accessibilityState={{ disabled: expenseDraftBusy }}>
-                  <GlassText style={styles.primaryButtonText}>+ 지출 추가</GlassText>
-                </GlassButton>
+              action={tripButtons?.showListAdd ? (
+                <SmallAction label="추가" icon="plus" onPress={() => startAddExpense()} disabled={expenseDraftBusy} floating={false} />
               ) : undefined}
             />
             {trip.expenses.length === 0 ? (
-              <EmptyCard title="첫 지출을 기록해 보세요" description="지출마다 비용을 나눌 멤버를 다르게 선택할 수 있어요.">
-                {/* 지출이 없을 때의 지출 추가. 정산 완료면 잠김 문구가 대신 */}
-                {trip.settledAt ? null : <PrimaryButton title="지출 추가" onPress={() => startAddExpense()} disabled={expenseDraftBusy} />}
-              </EmptyCard>
+              // 261222_45: 빈 카드 안 지출 추가 버튼 없앰(주 버튼이 대신)
+              <EmptyCard title="첫 지출을 기록해 보세요" description={trip.settledAt ? '지출마다 비용을 나눌 멤버를 다르게 선택할 수 있어요.' : "아직 지출이 없어요. 위 '지출 추가'로 첫 지출을 기록해요"} />
             ) : <GlassCard style={styles.listCard}>{trip.expenses.map((expense) => {
               const payer = group.members.find((member) => member.id === expense.payerId);
               const participants = group.members.filter((member) => expense.participantIds.includes(member.id));
@@ -6148,17 +6238,7 @@ function AppContent() {
                 </View>
               );
             })}</GlassCard>}
-            {remoteGroupSnapshotState === 'ready' && isGroupOwner && isAccountMember && remoteGroupDbIds[group.id] && supabase ? (
-              <View style={styles.dangerZone}>
-                <SecondaryButton
-                  title={tripDeleteBusy ? '여행 삭제 중…' : '여행 삭제'}
-                  onPress={requestDeleteTrip}
-                  disabled={tripDeleteBusy}
-                  danger
-                  floating
-                />
-              </View>
-            ) : null}
+            {/* 261222_45: 여행 삭제는 머리줄 ⋯ 시트(같은 조건일 때만 항목, 누르면 시트 닫고 requestDeleteTrip) */}
           </>
         )}
 
@@ -6323,6 +6403,8 @@ function AppContent() {
               return (
                 <>
                   <SectionTitle title="송금 방법" />
+                  <GlassCard style={styles.transferCard}>
+                  {/* 261222_45: "나는 … 보내요 · … 받아요"는 송금 방법 판 안 첫 줄(사진 위 맨 글자 금지) */}
                   {(() => {
                     // 표시만: 위에서 계산된 transfers 중 내가 낀 금액을 더해 한 줄로 보여 준다
                     if (!me) return null;
@@ -6337,7 +6419,6 @@ function AppContent() {
                       </Text>
                     );
                   })()}
-                  <GlassCard style={styles.transferCard}>
                     {transfers.length === 0 ? (
                       <Text style={styles.emptyTransfer}>서로 주고받을 금액이 없습니다.</Text>
                     ) : transfers.map((transfer, index) => {
@@ -6380,6 +6461,8 @@ function AppContent() {
                       );
                     })}
                   </GlassCard>
+                  {/* 261222_45: 안내 줄은 판 아래 안내 판 안(문구 그대로). "송금 요청 보내기"는 아래 버튼 줄로(settlementBarAction) */}
+                  <GlassSurface kind="panel" style={styles.settlementNotePanel}>
                   {settlementRequest && !serverPlanMatches ? <Text style={styles.settlementNote}>
                     서버에 요청된 송금 계획이 현재 기기의 정산 결과와 다릅니다. 최신 여행 정보를 동기화한 뒤 확인해 주세요.
                   </Text> : null}
@@ -6388,18 +6471,12 @@ function AppContent() {
                   </Text> : null}
                   {settlementRequestLoading ? <Text style={styles.settlementNote}>서버 정산 요청을 불러오는 중입니다.</Text> : null}
                   {settlementRequestLoadFailed ? <Text style={styles.settlementNote}>서버 정산 요청을 확인하지 못했습니다. 잠시 후 자동으로 다시 확인합니다.</Text> : null}
-                  {!settlementRequestLoading && !settlementRequestLoadFailed && !settlementRequest && transfers.length > 0 && !trip.settledAt && authUser && currentMemberIdForTrip(group.id, remoteMemberAccounts, authUser.id) === trip.treasurerId ? (
-                    <PrimaryButton
-                      title={settlementRequestBusy ? '요청 중…' : '송금 요청 보내기'}
-                      onPress={() => { void sendSettlementRequest(transfers.map(({ fromMemberId, toMemberId, amount }) => ({ fromMemberId, toMemberId, amount }))); }}
-                      disabled={settlementRequestBusy || !canSyncSelectedTrip()}
-                    />
-                  ) : null}
                   <Text style={styles.settlementNote}>
                     {trip.settledAt
                       ? '지출을 수정하려면 정산을 다시 열어 주세요.'
                       : '송금 횟수를 줄인 결과예요. 모든 송금이 끝나면 정산 완료로 표시할 수 있어요.'}
                   </Text>
+                  </GlassSurface>
                   <SectionTitle title="멤버별 정산" />
                   <GlassCard style={styles.balanceCard}>
                     {group.members.map((member, index) => {
@@ -6467,11 +6544,9 @@ function AppContent() {
                   </GlassPill>
                 ) : null}
                 <View style={styles.headerFlexSpacer} />
-                {screen === 'trip' && group && trip ? (
-                  <GlassButton tone="secondary" floating onPress={startEditTrip} style={styles.headerPill} accessibilityLabel="여행 정보 수정">
-                    <Text style={styles.headerPillText}>수정</Text>
-                  </GlassButton>
-                ) : floatingHeaderHasTrailing ? (
+                {/* 261222_45 원칙 9: 머리줄 오른쪽 = [⋯][내 정보]. 여행 "수정"은 ⋯ 시트 "여행 수정" */}
+                {moreSheetItems.length > 0 ? <MoreButton onPress={() => setMoreSheetOpen(true)} /> : null}
+                {floatingHeaderHasTrailing ? (
                   <GlassPill shape="circle" style={styles.headerGlassCircle}>{renderAccountAvatarButton(true)}</GlassPill>
                 ) : <View style={styles.floatingHeaderSpacer} />}
               </>
@@ -6491,6 +6566,8 @@ function AppContent() {
         </GlassSurface>
       ) : null}
       {screen === 'trip-bet' && tripBetStartBar ? <TripBetStartBar {...tripBetStartBar} /> : null}
+      <MoreSheet visible={moreSheetOpen && moreSheetItems.length > 0} items={moreSheetItems} onClose={() => setMoreSheetOpen(false)} />
+      <MoreSheet visible={homeGroupPickOpen && screen === 'home'} title="어느 모임의 여행인가요?" items={homeGroupPickItems} onClose={() => setHomeGroupPickOpen(false)} />
       {shouldShowBottomNavigation ? (
         <GlassSurface
           kind="panel"
@@ -7091,14 +7168,14 @@ function JournalStatusChip({ status }: { status: ReturnType<typeof getJournalTri
   return <View style={[styles.statusChip, chipStyle]}><Text variant={chipHalo} style={[styles.statusChipText, textStyle]} numberOfLines={1}>{status}</Text></View>;
 }
 
-function SettlementStatusBadge({ completed }: { completed: boolean }) {
+function SettlementStatusBadge({ completed, dateLabel }: { completed: boolean; dateLabel?: string }) {
   const styles = useAppStyles();
   const chipHalo = useChipHalo();
   return (
     <View style={[styles.settlementStatusBadge, completed ? styles.completedBadge : styles.openBadge]}>
       <View style={[styles.settlementStatusDot, completed ? styles.completedDot : styles.openDot]} />
       <Text variant={chipHalo} style={[styles.settlementStatusBadgeText, completed ? styles.completedBadgeText : styles.openBadgeText]}>
-        {completed ? '정산 완료' : '정산 미완료'}
+        {completed ? (dateLabel ? `정산 완료 ${dateLabel}` : '정산 완료') : '정산 미완료'}
       </Text>
     </View>
   );
@@ -7744,7 +7821,7 @@ const createAppStyles = (t: Theme) => StyleSheet.create({
   transferMineChip: { alignSelf: 'flex-start', minHeight: 24, justifyContent: 'center', borderRadius: 12, borderWidth: 1, borderColor: t.primary, paddingHorizontal: 8 },
   transferMineChipText: { color: t.ink, fontSize: 12, fontWeight: '700' },
   transferArrow: { color: t.ink },
-  mySettlementSummary: { color: t.ink, fontSize: 14, lineHeight: 21, marginBottom: 10 },
+  mySettlementSummary: { color: t.ink, fontSize: 15, fontWeight: '700', lineHeight: 22, paddingHorizontal: 12, paddingTop: 6, paddingBottom: 10, marginBottom: 4, borderBottomWidth: 1, borderBottomColor: t.line },
   mySettlementAmount: { fontWeight: '800' },
   transferNumber: { width: 25, height: 25, borderRadius: 13, backgroundColor: t.primaryPale, alignItems: 'center', justifyContent: 'center', marginRight: 10 },
   transferNumberText: { color: t.primaryPaleText, fontSize: 11, fontWeight: '800' },
@@ -7756,7 +7833,15 @@ const createAppStyles = (t: Theme) => StyleSheet.create({
   transferConfirmed: glassChip(t, t.glassChipDone),
   transferConfirmText: { color: t.successText, fontSize: 11, fontWeight: '700' },
   emptyTransfer: { color: t.ink, fontSize: 13, textAlign: 'center', paddingVertical: 20 },
-  settlementNote: { color: t.ink, fontSize: 11, lineHeight: 17, textAlign: 'center', marginBottom: 12 },
+  // 261222_45: 안내 줄은 안내 판 안 13/600, 줄 높이 19, 왼쪽 정렬
+  settlementNote: { color: t.ink, fontSize: 13, fontWeight: '600', lineHeight: 19, textAlign: 'left' },
+  settlementNotePanel: { paddingHorizontal: 16, paddingVertical: 12, gap: 6, marginBottom: 14 },
+  bottomBarStack: { alignItems: 'stretch', gap: 10 },
+  bottomBarPrimary: { marginBottom: 20 },
+  homeCoverAdd: { marginBottom: ACTION.quickGapBelow },
+  groupsCreateSmall: { marginBottom: ACTION.quickGapBelow },
+  settledLockLine: { marginTop: 10, paddingHorizontal: 12, paddingVertical: 8, borderRadius: 12, backgroundColor: t.successPale },
+  settledLockText: { color: t.successText, fontSize: 13, fontWeight: '700', lineHeight: 19 },
   storageGate: { flex: 1, justifyContent: 'center', alignItems: 'center', paddingHorizontal: 28 },
   storageGateTitle: { color: t.ink, fontSize: 17, fontWeight: '800', textAlign: 'center', marginTop: 16 },
   storageGateDescription: { color: t.ink, fontSize: 13, lineHeight: 20, textAlign: 'center', marginTop: 10, marginBottom: 12 },

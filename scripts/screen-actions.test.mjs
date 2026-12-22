@@ -1,0 +1,108 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { groupDetailActions, groupsListActions, homeActions, settlementBarActions, tripDetailActions } from '../src/domain/screenActions.ts';
+
+// 배경버튼_개편안.md §5 표 그대로 (작업지시 261222_45)
+const ids = (items) => items.map((item) => (item.disabled ? `${item.id}(off)` : item.id));
+const trip = (patch) => tripDetailActions({ phase: 'planned', settled: false, expenseCount: 3, canConfirmStart: false, canDeleteTrip: true, ...patch });
+
+test('여행 상세: §5 상태별 주 버튼·빠른 메뉴·⋯ 시트', () => {
+  const rows = [
+    // [이름, 입력, 주, 빠른 메뉴, 시트, 제목 줄 +추가]
+    ['예정', { phase: 'planned' }, 'addExpense', ['openSettlement', 'bet'], ['editTrip', 'deleteTrip'], false],
+    ['예정 0건', { phase: 'planned', expenseCount: 0 }, 'addExpense', ['openSettlement(off)', 'bet'], ['editTrip', 'deleteTrip'], false],
+    ['예정 + 시작 요청', { phase: 'planned', canConfirmStart: true }, 'startTrip', ['addExpense', 'openSettlement', 'bet'], ['editTrip', 'deleteTrip'], true],
+    ['예정 + 시작 요청 0건', { phase: 'planned', canConfirmStart: true, expenseCount: 0 }, 'startTrip', ['addExpense', 'openSettlement(off)', 'bet'], ['editTrip', 'deleteTrip'], false],
+    ['여행 중', { phase: 'inProgress' }, 'addExpense', ['openSettlement', 'bet', 'endTrip'], ['editTrip', 'deleteTrip'], false],
+    ['여행 중 0건', { phase: 'inProgress', expenseCount: 0 }, 'addExpense', ['openSettlement(off)', 'bet', 'endTrip'], ['editTrip', 'deleteTrip'], false],
+    ['끝남 n≥1', { phase: 'ended' }, 'openSettlement', ['bet'], ['editTrip', 'reopenTrip', 'deleteTrip'], true],
+    ['끝남 n=0', { phase: 'ended', expenseCount: 0 }, 'addExpense', ['openSettlement(off)', 'bet'], ['editTrip', 'reopenTrip', 'deleteTrip'], false],
+    ['정산 완료', { phase: 'ended', settled: true }, 'openSettlement', ['bet'], ['editTrip', 'deleteTrip'], false],
+  ];
+  for (const [name, input, primary, quick, sheet, listAdd] of rows) {
+    const result = trip(input);
+    assert.equal(result.primary.id, primary, `${name} 주`);
+    assert.deepEqual(ids(result.quick), quick, `${name} 빠른 메뉴`);
+    assert.deepEqual(result.sheet.map((item) => item.id), sheet, `${name} 시트`);
+    assert.equal(result.showListAdd, listAdd, `${name} +추가`);
+  }
+});
+
+test('여행 상세: 정산 완료 주 버튼은 초록, 그 밖은 기본', () => {
+  assert.equal(trip({ phase: 'ended', settled: true }).primary.tone, 'success');
+  assert.equal(trip({ phase: 'ended' }).primary.tone, 'primary');
+});
+
+test('여행 상세: 권한 없으면 삭제 숨김(비활성 아님), 위험 항목은 마지막', () => {
+  assert.deepEqual(trip({ canDeleteTrip: false }).sheet.map((item) => item.id), ['editTrip']);
+  const sheet = trip({ phase: 'ended' }).sheet;
+  assert.equal(sheet.at(-1).id, 'deleteTrip');
+  assert.equal(sheet.at(-1).danger, true);
+  assert.ok(sheet.slice(0, -1).every((item) => !item.danger));
+});
+
+test('여행 상세: 정산 완료 뒤 지출 추가 자리 없음, 진행 중이면 여행 종료는 남김(지금 코드 유지)', () => {
+  for (const phase of ['planned', 'inProgress', 'ended']) {
+    const result = trip({ phase, settled: true, canConfirmStart: true });
+    assert.notEqual(result.primary.id, 'addExpense');
+    assert.ok(!result.quick.some((item) => item.id === 'addExpense'));
+    assert.equal(result.showListAdd, false);
+  }
+  assert.deepEqual(ids(trip({ phase: 'inProgress', settled: true }).quick), ['bet', 'endTrip']);
+});
+
+test('모임 상세: 모임장·총무 아님·일반·비회원', () => {
+  const base = { canEditGroup: true, isGroupOwner: true, isServerGroup: true, isAccountMember: true, inviteOpen: false };
+  const owner = groupDetailActions(base);
+  assert.equal(owner.primary, 'createTrip');
+  assert.deepEqual(ids(owner.quick), ['inviteLink', 'editGroup']);
+  assert.deepEqual(owner.sheet, [{ id: 'deleteGroup', danger: true }]);
+
+  const inviting = groupDetailActions({ ...base, inviteOpen: true });
+  assert.equal(inviting.primary, 'issueInvite');
+  assert.equal(inviting.createTripSmall, true);
+
+  const member = groupDetailActions({ ...base, isGroupOwner: false, canEditGroup: false, inviteOpen: true });
+  assert.equal(member.primary, 'createTrip');
+  assert.deepEqual(member.quick, []);
+  assert.deepEqual(member.sheet, [{ id: 'leaveGroup', danger: true }]);
+
+  const guest = groupDetailActions({ ...base, isGroupOwner: false, canEditGroup: false, isAccountMember: false });
+  assert.deepEqual(guest.quick, []);
+  assert.deepEqual(guest.sheet, []);
+
+  const localOwner = groupDetailActions({ ...base, isServerGroup: false });
+  assert.deepEqual(ids(localOwner.quick), ['editGroup']);
+});
+
+test('홈: 모임 0·1·2개, 표지 사진 추가 조건', () => {
+  assert.deepEqual(homeActions({ groupCount: 0, hasHomeTrip: false, hasCover: false }), { primary: 'createFirstGroup', createTripTarget: 'none', showCoverAdd: false });
+  assert.equal(homeActions({ groupCount: 1, hasHomeTrip: true, hasCover: false }).createTripTarget, 'single');
+  assert.equal(homeActions({ groupCount: 1, hasHomeTrip: true, hasCover: false }).showCoverAdd, true);
+  assert.equal(homeActions({ groupCount: 3, hasHomeTrip: true, hasCover: true }).createTripTarget, 'pick');
+  assert.equal(homeActions({ groupCount: 3, hasHomeTrip: true, hasCover: true }).showCoverAdd, false);
+});
+
+test('모임 목록: 초대 입력 칸을 열면 초대 확인이 주', () => {
+  assert.deepEqual(groupsListActions({ invitePasteOpen: false }), { primary: 'createGroup', createGroupSmall: false });
+  assert.deepEqual(groupsListActions({ invitePasteOpen: true }), { primary: 'confirmInvite', createGroupSmall: true });
+});
+
+test('정산 결과: 단계 × 총무 여부', () => {
+  const base = { loading: false, loadFailed: false, busy: false, statusSyncOk: true, canSync: true, hasRequest: false, settled: false, isTreasurer: true, transferCount: 2 };
+  const bar = (patch) => settlementBarActions({ ...base, ...patch });
+  assert.deepEqual(bar({}), { primary: { id: 'sendRequest', disabled: false }, small: 'markComplete' });
+  assert.deepEqual(bar({ isTreasurer: false }), { primary: { id: 'markComplete' }, small: null });
+  assert.deepEqual(bar({ hasRequest: true }), { primary: null, small: null });
+  assert.deepEqual(bar({ hasRequest: true, settled: true }), { primary: null, small: 'reopen' });
+  assert.deepEqual(bar({ settled: true }), { primary: null, small: 'reopen' });
+  // 요청 중: 주 버튼은 남고(요청 중…), 정산 완료 처리는 숨김 — 지금 조건 그대로
+  assert.deepEqual(bar({ busy: true }), { primary: { id: 'sendRequest', disabled: true }, small: null });
+  // 송금 0건 총무 → 정산 완료 처리가 주
+  assert.deepEqual(bar({ transferCount: 0 }), { primary: { id: 'markComplete' }, small: null });
+  // 로딩·실패면 버튼 줄 없음
+  assert.deepEqual(bar({ loading: true }), { primary: null, small: null });
+  assert.deepEqual(bar({ loadFailed: true }), { primary: null, small: null });
+  // 동기화 불가: 송금 요청 비활성, 상태 버튼 숨김
+  assert.deepEqual(bar({ canSync: false, statusSyncOk: false }), { primary: { id: 'sendRequest', disabled: true }, small: null });
+});

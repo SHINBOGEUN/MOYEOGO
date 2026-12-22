@@ -11,10 +11,12 @@
 </head>
 <body>
 <nav class="bar" aria-label="시안 고르기">
-  <button data-v="A">A 여백</button><button data-v="B">B 밤</button><button data-v="C">C 가득</button>
-  <button class="tone" data-tone>사진 보정</button>
+  <button data-v="B">B 밤</button><button data-v="D">B 낮</button><button data-v="E">B 노을</button><button data-v="C">C 가득</button><button data-v="A">A 여백</button>
+  <button class="wide" data-v="X">밤낮 비교</button><button class="tone" data-tone>사진 보정</button>
+  <button class="etc" data-etc aria-label="보기 설정" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h.01M12 12h.01M19 12h.01"/></svg></button>
 </nav>
-<p class="lead" id="lead"></p>
+<div class="info"><p class="lead" id="lead"></p>
+  <div class="swap" id="swap" role="group" aria-label="홈 사진"><span>홈 사진</span><button data-h="own">낮 사진</button><button data-h="same">B 밤과 같은 사진</button></div></div>
 <main class="stage" id="stage"></main>
 <section class="tonebox" id="tone"></section>
 <script src="app.js"></script>

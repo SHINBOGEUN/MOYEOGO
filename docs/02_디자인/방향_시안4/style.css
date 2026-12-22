@@ -349,3 +349,59 @@ body{font-family:'Pretendard Variable',Pretendard,sans-serif;background:#e6e9ea;
 }
 .C .g button.h::after{background:linear-gradient(rgba(12,28,35,0) 48%,rgba(12,28,35,.5) 74%,rgba(12,28,35,.76))}
 .A{--sub:#5f6d73}
+
+/* ───────── B 낮, B 노을: 자리는 B 밤 그대로, 빛만 바꾼다 ───────── */
+.D{--bg:#e3ebea;--sky:linear-gradient(#c9dde6,#d9e6ea 45%,#e3ebea 88%);--ink:#12303d;--key:#f1ba58;--keyt:#1b2a30;--amt:#0c5570;--on:#fff;--line:#c5d5d8;--soft:#c9dde5}
+.E{--bg:#e5b9ac;--sky:linear-gradient(#f5d6b6,#f0c9af 45%,#e5b9ac 88%);--ink:#33232f;--key:#373453;--keyt:#ffe9d8;--amt:#7c2a1f;--on:#fdecdd;--line:#d2a296;--soft:#e6b998}
+.B.D{--sub:#3d5b67}
+.B.E{--sub:#5b3a45}
+.B:is(.D,.E){background:var(--sky);color:var(--ink)}
+.B:is(.D,.E) .long{background:var(--key);color:var(--keyt)}
+.B:is(.D,.E) :is(.nav,.foot.act){background:var(--bg);box-shadow:0 -1px var(--line)}
+.B:is(.D,.E) .nav{color:var(--sub)}
+.B:is(.D,.E) .nav [aria-current]{color:var(--amt);font-weight:600}
+.B:is(.D,.E) .sm{color:var(--ink);font-weight:500}
+.B:is(.D,.E) .menu{background:var(--on)}
+.B:is(.D,.E) .view{background:var(--sky)}
+.B:is(.D,.E) :is(h1,h2,.big){font-weight:400}
+.B:is(.D,.E) .key .amt b{font-weight:400}
+.B:is(.D,.E) .e .c{font-weight:500}
+.B:is(.D,.E) .e .m b{color:var(--amt);font-weight:600}
+.B:is(.D,.E) .roll li>:last-child{font-weight:500}
+.B:is(.D,.E) .roll li.me>:last-child{color:var(--amt);font-weight:600}
+.B:is(.D,.E) .key .what{font-weight:500}
+.B:is(.D,.E) .key .what::placeholder{color:var(--sub)}
+.B:is(.D,.E) .pick button{color:var(--sub)}
+.B:is(.D,.E) .pick [aria-pressed=true]{color:var(--ink);background:var(--on);font-weight:600}
+.B:is(.D,.E) .pad9 button{font-weight:400}
+.B:is(.D,.E) .pad9 button:active{background:var(--soft)}
+.B.D .sky{background:linear-gradient(#5f9dbb,#86b6cb 26%,#b3d2dc 50%,#e4eeec 65.9%,#4f8c9f 66.1%,#7fb0be 80%,rgba(180,210,220,.75) 92%,rgba(217,230,234,0))}
+.B.E .sky{background:linear-gradient(#7d86a6,#a694a8 22%,#d3a19c 42%,#eeb088 57%,#fbd09a 65.9%,#6d6a86 66.1%,#a07f8b 78%,rgba(214,168,152,.75) 91%,rgba(238,197,175,0))}
+
+.B .over.lit{color:#f0ebe0}
+
+/* 시안 고르는 막대 */
+.info{display:flex;align-items:flex-start;justify-content:space-between;gap:24px;padding-right:40px;min-height:62px}
+.swap{display:flex;align-items:center;gap:4px;flex:none;font-size:14px;color:#4d585d}
+.swap[hidden]{display:none}
+.swap span{margin-right:8px}
+.swap button{height:44px;padding:0 16px;border-radius:22px;font-weight:500}
+.swap button[aria-pressed=true]{background:#fff;color:#273136}
+.bar .wide{margin-left:auto}.bar .tone{margin-left:0}.bar .etc{display:none}
+.etc svg{width:24px;height:24px;display:block;margin:auto;fill:none;stroke:currentColor;stroke-width:2.6;stroke-linecap:round}
+.pair .stage{gap:44px}
+.pair .phone{zoom:.86}
+@media (max-width:900px) and (min-width:701px){.bar{padding:0 12px;gap:2px}.bar button{padding:0 11px}.info{flex-wrap:wrap;gap:0;padding:0 24px 12px}.lead{padding:10px 0 4px}.stage{padding:0 24px}}
+@media (max-width:700px){
+  .bar{gap:0;padding:0 4px}
+  .bar [data-v]{flex:1;padding:0;text-align:center;white-space:nowrap}
+  .bar .wide,.bar .tone{display:none}
+  .bar .etc{display:block;width:44px;padding:0;flex:none}
+  .info{display:block;padding:0;min-height:0}
+  .swap,.swap[hidden]{display:none}
+  .open .bar .tone{display:block;position:absolute;top:56px;right:8px;z-index:3;padding:0 18px;background:#fff;color:#273136;box-shadow:0 6px 24px rgba(10,20,26,.2)}
+  .open .swap:not([hidden]){display:flex;position:absolute;top:108px;right:8px;z-index:60;padding:4px 4px 4px 16px;border-radius:26px;background:#fff;box-shadow:0 6px 24px rgba(10,20,26,.2)}
+  .swap button{padding:0 12px}
+  .swap button[aria-pressed=true]{background:#273136;color:#fff}
+}
+@media (min-width:701px){body.light,body.light .bar{background:#cdd4d6}body.light :is(.bar button,.lead,.cell>p,.swap,.tonebox>p,.steps,.credit){color:#3c474c}body.light .bar [aria-pressed=true]{color:#fff}body.light .swap [aria-pressed=true]{color:#273136}}

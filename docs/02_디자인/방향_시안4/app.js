@@ -17,7 +17,7 @@ const DAYS = [
   { t: '셋째 날', d: '10월 18일 일요일', e: [
     { p: 'calm', c: '마지막 날은 다들 말이 없었다.' },
     { x: { n: '렌터카와 기름값', a: 110000, by: '준호', w: ALL } }] }];
-const POS = { train: '78% 50%', alley: '50% 60%', oyster: '55% 60%', bridge: '62% 50%', pine: '86% 60%', cafe: '62% 50%', octopus: '45% 60%', grill: '50% 45%', spark2: '50% 60%', calm: '70% 60%', pinksea: '50% 50%', sbeach: '50% 60%', aerial: '30% 40%', feet: '50% 80%', smount: '50% 60%' };
+const POS = { train: '78% 50%', alley: '50% 60%', oyster: '55% 60%', bridge: '62% 50%', pine: '86% 60%', cafe: '62% 50%', octopus: '45% 60%', grill: '50% 45%', spark2: '50% 60%', calm: '70% 60%', pinksea: '50% 50%', sbeach: '50% 60%', aerial: '30% 40%', feet: '50% 80%', pale: '50% 78%', smount: '50% 60%' };
 
 /* ── 계산 ── */
 const won = n => n.toLocaleString('ko-KR') + '원';
@@ -61,8 +61,13 @@ const I = {
   f: '<circle cx="12" cy="8.500" r="3.500"/><path d="M5 20c.6-4 3-6 7-6s6.400 2 7 6"/>' };
 const svg = k => `<svg viewBox="0 0 24 24" aria-hidden="true">${I[k]}</svg>`;
 const ib = (k, l, a = '') => `<button class="ib" aria-label="${l}" ${a}>${svg(k)}</button>`;
-let V = 'A', dir = 'a';
-const img = (p, alt = '') => `<img src="photos/${dir}/${p}.jpg" alt="${alt}" style="object-position:${POS[p] || '50% 50%'}">`;
+let V = 'D', dir = 'd', HOME = 'own';
+/* B 낮과 B 노을은 B 밤의 틀을 그대로 쓰고 사진만 바꾼다 */
+const SWAP = { D: { calm: 'pale', aerial: 'feet' }, E: { aerial: 'feet' } }, HERO = { B: 'b/bridge_t', D: 'd/aerial_t', E: 'e/pastel_t' }, HPOS = { bridge_t: '62% 50%', aerial_t: '50% 42%', pastel_t: '50% 40%' };
+const hero = () => { const f = HOME === 'same' ? HERO.B : HERO[V]; return `<img src="photos/${f}.jpg" alt="" style="object-position:${HPOS[f.slice(2)]}">`; };
+const swap = p => (SWAP[V] || {})[p] || p;
+const cls = v => v === 'D' || v === 'E' ? 'B ' + v : v;
+const img = (q, alt = '', p = swap(q)) => `<img src="photos/${dir}/${p}.jpg" alt="${alt}" style="object-position:${POS[p] || '50% 50%'}">`;
 const ph = (p, i) => i === undefined ? `<span class="ph">${img(p)}</span>` : `<button class="ph" data-see="${i}" aria-label="사진 크게 보기">${img(p)}</button>`;
 const nav = () => `<nav class="nav" aria-label="메뉴">${[['g', '모임'], ['t', '여행'], ['h', '홈'], ['m', '지도'], ['f', '친구']].map(([k, l]) =>
   `<button ${l === '홈' ? 'aria-current="page"' : ''} ${l === '지도' ? 'data-say="지도는 준비하고 있어요"' : l === '여행' ? 'data-go="trip"' : l === '홈' ? 'data-go="home"' : `data-say="${l} 화면은 시안에 없어요"`}>${svg(k)}${l}</button>`).join('')}</nav>`;
@@ -105,7 +110,7 @@ const S = {
       <div class="foot act"><button class="sm" data-say="초대 화면은 시안에 없어요">친구 초대</button><button class="long" data-go="add">지출 추가</button></div>`
   },
   B: {
-    home: () => `<div class="scroll"><div class="over">${head(1)}</div><button class="homep" data-go="trip" aria-label="여수 여행 열기"><span class="ph">${img('bridge_t')}</span></button>
+    home: () => `<div class="scroll"><div class="over${V !== 'B' && HOME === 'same' ? ' lit' : ''}">${head(1)}</div><button class="homep" data-go="trip" aria-label="여수 여행 열기"><span class="ph">${V === 'B' ? img('bridge_t') : hero()}</span></button>
       <div class="sub1"><h1>여수, 마지막 날</h1><p>사진 ${PHOTOS}장, <span class="num">${won(total())}</span></p><button class="long" data-go="add">지출 추가</button>
       <div class="acts"><button class="sm" data-go="settle">정산</button><button class="sm" data-say="사진 고르기는 시안에 없어요">사진 넣기</button><button class="sm" data-say="내기 게임은 시안에 없어요">커피 내기</button></div></div>
       <section class="past"><h2>지난 여행</h2><button data-say="부산 여행은 시안에 없어요">${ph('aerial')}<p>부산</p><p class="sub">2026년 8월</p></button><button data-say="속초 여행은 시안에 없어요">${ph('seorak')}<p>속초</p><p class="sub">2025년 11월</p></button>
@@ -142,10 +147,14 @@ const S = {
       <div class="foot act" style="background:none"><button class="long" data-go="add">지출 추가</button><button class="sm" data-say="초대 화면은 시안에 없어요">친구 초대</button></div>`
   }
 };
+S.D = S.E = S.B;
 let TAB = 'p';
 const LEAD = {
   A: '흰 여백에 사진을 비켜 걸고, 쓴 돈은 사진 아래 일기 한 줄로 남깁니다. 지출도 문장을 채우듯 적습니다.',
   B: '넓게 자른 사진이 영화 장면처럼 이어지고, 그날의 한마디와 쓴 돈이 자막처럼 가운데 놓입니다.',
+  D: 'B 밤과 같은 배치를 맑은 낮으로 옮겼습니다. 바탕은 옅은 하늘색, 등불색 버튼은 햇빛색이 되고 글자는 한 단계 굵습니다.',
+  E: '해 질 녘의 살구빛입니다. 밤보다 밝고 낮보다 따뜻하며, 버튼은 저녁 하늘의 남보라입니다.',
+  X: '같은 홈을 밤, 낮, 노을로 나란히 놓았습니다. 홈 사진을 같은 것으로 바꾸면 색과 글자의 차이만 볼 수 있습니다.',
   C: '사진 한 장이 화면을 다 씁니다. 바탕색은 그 여행의 사진에서 뽑아서 여행마다 앱의 색이 달라집니다.' };
 const NAMES = { home: '홈', trip: '여행 상세', add: '지출 입력', settle: '정산 결과', empty: '사진이 아직 없는 여행' };
 const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)];
@@ -163,12 +172,23 @@ const fit = i => { const s = getComputedStyle(i); cv.font = `${s.fontWeight} ${s
 document.fonts.ready.then(() => $$('[data-fit]').forEach(fit));
 function build(v) {
   V = v; dir = v.toLowerCase();
-  $('#stage').innerHTML = Object.keys(NAMES).map(k => `<div class="cell ${k === cur ? 'on' : ''}" data-c="${k}"><p>${NAMES[k]}</p><div class="phone ${v}" data-s="${k}"></div></div>`).join('');
-  Object.keys(NAMES).forEach(draw);
+  document.body.classList.toggle('pair', v === 'X');
+  document.body.classList.toggle('light', 'DEX'.includes(v));
+  if (v === 'X') {
+    $('#stage').innerHTML = [['B', 'B 밤'], ['D', 'B 낮'], ['E', 'B 노을']].map(([k, n]) => { V = k; dir = k.toLowerCase(); return `<div class="cell on"><p>${n}</p><div class="phone ${cls(k)}" data-in="${k}">${S.B.home()}<div class="toast" role="status"></div></div></div>`; }).join('');
+    V = 'X'; dir = 'd';
+  } else {
+    $('#stage').innerHTML = Object.keys(NAMES).map(k => `<div class="cell ${k === cur ? 'on' : ''}" data-c="${k}"><p>${NAMES[k]}</p><div class="phone ${cls(v)}" data-s="${k}"></div></div>`).join('');
+    Object.keys(NAMES).forEach(draw);
+  }
   $('#lead').textContent = LEAD[v];
   $$('.bar [data-v]').forEach(b => b.setAttribute('aria-pressed', b.dataset.v === v));
-  tone();
+  $('#swap').hidden = !'DEX'.includes(v);
+  $('[data-h="own"]').textContent = v === 'E' ? '노을 사진' : v === 'X' ? '각자 어울리는 사진' : '낮 사진';
+  $$('[data-h]').forEach(b => b.setAttribute('aria-pressed', b.dataset.h === HOME));
+  etc(false); tone();
 }
+function etc(on) { document.body.classList.toggle('open', on); $('[data-etc]').setAttribute('aria-expanded', on); }
 function go(k) {
   cur = k; $$('.cell').forEach(c => c.classList.toggle('on', c.dataset.c === k));
   if (!mobile()) { const p = $(`[data-s="${k}"]`); p.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'smooth' }); p.classList.add('ping'); setTimeout(() => p.classList.remove('ping'), 700); }
@@ -178,22 +198,25 @@ function sync(root) { const e = $('[data-each]', root); if (e) e.textContent = e
 
 function tone() {
   const T = [['sbeach', '속초 해변'], ['sbalcony', '숙소 베란다'], ['smount', '숙소에서 본 산']];
-  $('#tone').innerHTML = `<h2>평소 찍은 사진도 한 여행처럼 보이게</h2><p>아래 세 장은 속초를 여행한 사람이 찍은 스냅 사진입니다. 가운데 선을 옮겨 보세요. 사진을 넣으면 앱이 여행마다 같은 톤을 입히고, 원본은 그대로 둡니다. 지금은 ${V === 'A' ? 'A 여백' : V === 'B' ? 'B 밤' : 'C 가득'}의 톤입니다.</p>
+  $('#tone').innerHTML = `<h2>평소 찍은 사진도 한 여행처럼 보이게</h2><p>아래 세 장은 속초를 여행한 사람이 찍은 스냅 사진입니다. 가운데 선을 옮겨 보세요. 사진을 넣으면 앱이 여행마다 같은 톤을 입히고, 원본은 그대로 둡니다. 지금은 ${{ A: 'A 여백', B: 'B 밤', C: 'C 가득', E: 'B 노을' }[V] || 'B 낮'}의 톤입니다.</p>
   <div class="cmp">${T.map(([p, n]) => `<figure><img src="photos/0/${p}.jpg" alt="${n}, 원본"><img class="aft" src="photos/${dir}/${p}.jpg" alt="${n}, 보정한 사진"><i></i><span>원본</span><span>보정</span><input type="range" min="0" max="100" value="50" aria-label="${n} 원본과 보정 비교"></figure>`).join('')}</div>
   <div class="steps"><p>색을 맞춥니다. 진한 파랑과 형광색을 누르고, 어두운 곳은 살짝 띄우고, 밝기는 여행 평균 쪽으로 절반만 옮깁니다.</p><p>비율을 줄입니다. 안마다 정한 몇 가지 비율로만 잘라서, 제각각인 사진도 나란히 두면 가지런합니다.</p><p>고운 입자를 얹습니다. 휴대폰 사진 특유의 매끈함을 줄이고 흔들린 사진의 흠을 덜 보이게 합니다.</p></div>
   <p class="credit">사진: 속초 스냅 사진을 뺀 나머지는 Unsplash 작가들의 CC0 공개 사진이고 실제 촬영지는 이야기와 다를 수 있습니다. 속초 스냅 사진은 Sharon Hahn Darlin(Flickr, CC BY 2.0, 색을 보정하고 잘랐습니다). 자세한 출처는 설명.md에 있습니다. 이름, 여행, 금액은 모두 가상입니다.</p>`;
 }
 
 document.addEventListener('click', ev => {
-  const b = ev.target.closest('button'); if (!b) { $$('.menu').forEach(m => m.hidden = true); return; }
+  const b = ev.target.closest('button'); if (!b) { $$('.menu').forEach(m => m.hidden = true); if (!ev.target.closest('.swap')) etc(false); return; }
   const root = b.closest('.phone'), d = b.dataset;
   if (!('menu' in d)) $$('.menu').forEach(m => m.hidden = true);
   if (d.v) { document.body.classList.remove('showtone'); $('[data-tone]').setAttribute('aria-pressed', false); if (d.v !== V) build(d.v); location.hash = V; return; }
-  if ('tone' in d) { if (mobile()) { const on = document.body.classList.toggle('showtone'); b.setAttribute('aria-pressed', on); } else $('#tone').scrollIntoView({ behavior: 'smooth' }); return; }
+  if ('tone' in d) { etc(false); if (mobile()) { const on = document.body.classList.toggle('showtone'); b.setAttribute('aria-pressed', on); } else $('#tone').scrollIntoView({ behavior: 'smooth' }); return; }
+  if ('etc' in d) return etc(!document.body.classList.contains('open'));
+  if (d.h) { HOME = d.h; if (V !== 'X' && mobile()) cur = 'home'; document.body.classList.remove('showtone'); return build(V); }
+  if (d.go && root.dataset.in) { cur = d.go; build(root.dataset.in); location.hash = V; return; }
   if (d.go) return go(d.go);
   if (d.say) return say(root, d.say);
   if ('menu' in d) { const m = $('.menu', root); m.hidden = !m.hidden; return; }
-  if (d.see) { const e = flat()[+d.see], v = $('.view', root); v.innerHTML = `${ib('x', '닫기', 'data-close')}<img src="photos/${dir}/${e.p}.jpg" alt=""><div><p style="font-size:18px">${e.c || ''}</p>${e.x ? `<p style="font-size:15px;opacity:.8">${e.x.n} ${won(e.x.a)}, ${iga(e.x.by)} 냄</p>` : ''}</div>`; v.firstChild.classList.add('x'); v.classList.add('on'); return; }
+  if (d.see) { const e = flat()[+d.see], v = $('.view', root); v.innerHTML = `${ib('x', '닫기', 'data-close')}<img src="photos/${dir}/${swap(e.p)}.jpg" alt=""><div><p style="font-size:18px">${e.c || ''}</p>${e.x ? `<p style="font-size:15px;opacity:.8">${e.x.n} ${won(e.x.a)}, ${iga(e.x.by)} 냄</p>` : ''}</div>`; v.firstChild.classList.add('x'); v.classList.add('on'); return; }
   if ('close' in d) return b.closest('.view').classList.remove('on');
   if (d.tab) { TAB = d.tab; draw('trip'); return; }
   if (d.by) { F.by = d.by; $$('[data-by]', root).forEach(x => x.setAttribute('aria-pressed', x.dataset.by === F.by)); return; }
@@ -219,4 +242,4 @@ document.addEventListener('input', ev => {
   if ('a' in t.dataset) { F.a = +t.value.replace(/\D/g, '').slice(0, 8); t.value = F.a ? F.a.toLocaleString() : ''; if ('fit' in t.dataset) fit(t); sync(root); }
 });
 const h = location.hash.slice(1).split('-'); if (NAMES[h[1]]) cur = h[1];
-build(S[h[0]] ? h[0] : 'A');
+build(S[h[0]] ? h[0] : h[0] === 'X' && !mobile() ? 'X' : 'D');

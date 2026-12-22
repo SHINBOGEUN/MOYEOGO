@@ -352,9 +352,9 @@ body{font-family:'Pretendard Variable',Pretendard,sans-serif;background:#e6e9ea;
 
 /* ───────── B 낮, B 노을: 자리는 B 밤 그대로, 빛만 바꾼다 ───────── */
 .D{--bg:#e3ebea;--sky:linear-gradient(#c9dde6,#d9e6ea 45%,#e3ebea 88%);--ink:#12303d;--key:#f1ba58;--keyt:#1b2a30;--amt:#0c5570;--on:#fff;--line:#c5d5d8;--soft:#c9dde5}
-.E{--bg:#e5b9ac;--sky:linear-gradient(#f5d6b6,#f0c9af 45%,#e5b9ac 88%);--ink:#33232f;--key:#373453;--keyt:#ffe9d8;--amt:#7c2a1f;--on:#fdecdd;--line:#d2a296;--soft:#e6b998}
+.E{--bg:#bfc7d7;--sky:linear-gradient(#e9d7b0,#dcd3c1 34%,#c9cdd3 60%,#bfc7d7 90%);--ink:#232a3d;--key:#e0a243;--keyt:#241f1c;--amt:#2f3f74;--on:#f3f3f1;--line:#a6afc3;--soft:#b0b8cb}
 .B.D{--sub:#3d5b67}
-.B.E{--sub:#5b3a45}
+.B.E{--sub:#434a5b}
 .B:is(.D,.E){background:var(--sky);color:var(--ink)}
 .B:is(.D,.E) .long{background:var(--key);color:var(--keyt)}
 .B:is(.D,.E) :is(.nav,.foot.act){background:var(--bg);box-shadow:0 -1px var(--line)}
@@ -376,7 +376,7 @@ body{font-family:'Pretendard Variable',Pretendard,sans-serif;background:#e6e9ea;
 .B:is(.D,.E) .pad9 button{font-weight:400}
 .B:is(.D,.E) .pad9 button:active{background:var(--soft)}
 .B.D .sky{background:linear-gradient(#5f9dbb,#86b6cb 26%,#b3d2dc 50%,#e4eeec 65.9%,#4f8c9f 66.1%,#7fb0be 80%,rgba(180,210,220,.75) 92%,rgba(217,230,234,0))}
-.B.E .sky{background:linear-gradient(#7d86a6,#a694a8 22%,#d3a19c 42%,#eeb088 57%,#fbd09a 65.9%,#6d6a86 66.1%,#a07f8b 78%,rgba(214,168,152,.75) 91%,rgba(238,197,175,0))}
+.B.E .sky{background:linear-gradient(#8f9bb6,#a9b0bf 22%,#cdc5b3 42%,#e8c98a 57%,#f5dba0 65.9%,#56637f 66.1%,#8491ab 78%,rgba(172,180,197,.75) 91%,rgba(203,207,210,0))}
 
 .B .over.lit{color:#f0ebe0}
 

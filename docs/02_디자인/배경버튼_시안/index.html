@@ -1,0 +1,179 @@
+<!DOCTYPE html>
+<html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>배경·버튼 개편 시안 (261222)</title>
+<style>
+/* 시안 전용. 사진 = 저장소 docs/02_디자인/AI그림/시험/cover*.jpg (사용자 사진·캡처 아님) */
+*{box-sizing:border-box;margin:0;padding:0}
+:root{--ink:#0F2A3A;--muted:#1E3A48;--teal:#0A5D65;--rim:rgba(255,255,255,.62);--glass:rgba(255,255,255,.20);--bed:rgba(255,255,255,.46);--danger:#8E1E18;--f:"Pretendard","Malgun Gothic","Apple SD Gothic Neo",sans-serif}
+body{font-family:var(--f);background:#1b1f26;color:#fff}
+.ctl{position:sticky;top:0;z-index:99;background:#11151b;padding:10px 14px;display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center;font-size:13px}
+.ctl b{color:#9fb3c0;font-weight:700;margin-right:2px}
+.ctl button{font:700 13px var(--f);border:1px solid #3a4652;background:#1f2731;color:#dce6ee;border-radius:999px;padding:6px 12px;cursor:pointer}
+.ctl button.on{background:#0A5D65;border-color:#0A5D65;color:#fff}
+.ctl .rec{font-size:10px;background:#F3C94E;color:#3A2A00;border-radius:6px;padding:1px 4px;margin-left:4px}
+.note{padding:6px 14px 0;color:#9fb3c0;font-size:12px}
+.row{display:flex;gap:18px;padding:14px;flex-wrap:wrap;align-items:flex-start}
+.cap{font:700 12px var(--f);color:#9fb3c0;margin-bottom:6px}
+.phone{position:relative;width:390px;height:820px;border-radius:34px;overflow:hidden;background:#dfe9ee;color:var(--ink);box-shadow:0 20px 50px rgba(0,0,0,.45)}
+.phone.wide{width:760px}
+/* ── 배경 층 ── */
+.bg{position:absolute;inset:0;overflow:hidden}
+.bg img{position:absolute;left:50%;top:0;height:100%;transform:translateX(-50%);object-fit:cover}
+.bg .full{width:100%;height:100%;left:0;transform:none;object-fit:cover}
+.bg .veil{position:absolute;inset:0;background:rgba(255,255,255,.10)}
+.bg .wash{width:100%;height:100%;left:0;transform:scale(1.5);filter:blur(56px) saturate(1.35);object-fit:cover}
+.bg .washveil{position:absolute;inset:0;background:linear-gradient(180deg,rgba(255,255,255,.08),rgba(255,255,255,.30))}
+.bg .hero{width:100%;height:330px;left:0;transform:none;object-fit:cover;-webkit-mask-image:linear-gradient(180deg,#000 62%,transparent 100%);mask-image:linear-gradient(180deg,#000 62%,transparent 100%)}
+.bg .soft{width:100%;height:100%;left:0;transform:none;object-fit:cover;filter:blur(26px) saturate(1.15) contrast(.85) brightness(1.05);-webkit-mask-image:linear-gradient(180deg,transparent 18%,#000 55%);mask-image:linear-gradient(180deg,transparent 18%,#000 55%)}
+.bg .grad{position:absolute;inset:0}
+.bg .grain{position:absolute;inset:0;opacity:.18;background-image:radial-gradient(rgba(15,42,58,.35) .6px,transparent .7px);background-size:3px 3px;mix-blend-mode:soft-light}
+.dark .bg img{filter:brightness(.42) saturate(.9)}
+.dark .bg .wash{filter:blur(56px) saturate(1.2) brightness(.5)}
+.dark .bg .soft{filter:blur(26px) brightness(.45) contrast(.85)}
+/* ── 유리 ── */
+.scr{position:absolute;inset:0;overflow:hidden;padding:0 14px}
+.panel{position:relative;border-radius:22px;background:var(--glass);backdrop-filter:blur(26px) saturate(1.2);-webkit-backdrop-filter:blur(26px) saturate(1.2);border:1px solid var(--rim);box-shadow:0 12px 30px rgba(15,42,58,.16);padding:16px;margin-bottom:12px}
+.panel::before{content:"";position:absolute;inset:7px;border-radius:16px;background:var(--bed);z-index:0}
+.panel>*{position:relative;z-index:1}
+.hdr{display:flex;align-items:center;gap:8px;padding:44px 0 12px}
+.gbtn{position:relative;display:inline-flex;align-items:center;justify-content:center;border-radius:999px;border:1px solid var(--rim);background:linear-gradient(90deg,rgba(255,255,255,.22),rgba(255,255,255,.68) 26%,rgba(255,255,255,.68) 74%,rgba(255,255,255,.22));backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);box-shadow:0 6px 16px rgba(15,42,58,.16);color:var(--ink);font-weight:800;overflow:hidden}
+.gbtn::after{content:"";position:absolute;inset:0;border-radius:inherit;background:linear-gradient(180deg,rgba(255,255,255,.28),transparent 45%);pointer-events:none}
+.circ{width:44px;height:44px;font-size:18px;background:rgba(255,255,255,.68)}
+.tpill{height:44px;padding:0 16px;font-size:16px}
+.sp{flex:1}
+.primary{display:flex;width:100%;height:54px;border-radius:999px;align-items:center;justify-content:center;gap:8px;font:800 16px var(--f);color:#fff;background:linear-gradient(90deg,rgba(10,93,101,.30),rgba(10,93,101,.86) 26%,rgba(10,93,101,.86) 74%,rgba(10,93,101,.30));border:1px solid rgba(255,255,255,.6);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);box-shadow:0 8px 20px rgba(10,60,70,.28);position:relative;overflow:hidden;margin:4px 0 14px}
+.primary::after{content:"";position:absolute;inset:0;background:linear-gradient(180deg,rgba(255,255,255,.28),transparent 45%)}
+.primary.ok{background:linear-gradient(90deg,rgba(27,94,62,.3),rgba(27,94,62,.88) 26%,rgba(27,94,62,.88) 74%,rgba(27,94,62,.3))}
+.secw{display:flex;width:100%;height:50px;border-radius:999px;align-items:center;justify-content:center;font:800 15px var(--f);margin-bottom:10px}
+.secw.dg{color:#8E1E18}
+/* 빠른 메뉴: 아이콘 유리 원 + 짧은 글자 (칸 최소 72×80, 누름 영역 = 칸 전체) */
+.quick{display:flex;gap:8px;justify-content:space-between;margin:0 0 14px}
+.qt{flex:1;min-width:68px;max-width:96px;display:flex;flex-direction:column;align-items:center;gap:6px;padding:4px 0;border-radius:18px}
+.qt .ic{width:54px;height:54px;border-radius:20px}
+.qt .ic svg{width:24px;height:24px;stroke:var(--ink);fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.qt span{word-break:keep-all;font:800 12.5px var(--f);color:var(--ink);text-align:center;line-height:1.25;padding:2px 8px;border-radius:999px;background:rgba(255,255,255,.62)}
+.qt.off{opacity:.45}
+.h1{font:800 26px var(--f)}
+.h2{font:800 17px var(--f)}
+.sub{font:700 12px var(--f);color:var(--muted);margin-top:4px}
+.lab{font:700 11.5px var(--f);color:var(--muted)}
+.val{font:800 20px var(--f)}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
+.chip{display:inline-flex;align-items:center;gap:5px;height:28px;padding:0 10px;border-radius:14px;background:rgba(255,255,255,.30);border:1px solid rgba(15,42,58,.16);font:700 12px var(--f)}
+.chip.w{background:rgba(248,230,214,.9);color:#8A4612}
+.chip.ok{background:rgba(220,238,227,.9);color:#1B5E3E}
+.pillT{display:inline-flex;align-items:center;gap:8px;height:34px;padding:0 14px;border-radius:17px;font:800 15px var(--f);margin:2px 0 10px}
+.pillT small{font:700 12px var(--f)}
+.list .it{display:flex;align-items:center;gap:10px;padding:11px 4px;border-bottom:1px solid rgba(15,42,58,.10)}
+.list .it:last-child{border-bottom:0}
+.list .it b{font:800 14px var(--f)}.list .it i{font-style:normal;font:700 12px var(--f);color:var(--muted)}
+.list .amt{margin-left:auto;font:800 14px var(--f)}
+.ava{width:34px;height:34px;border-radius:17px;display:flex;align-items:center;justify-content:center;font:800 12px var(--f);color:#fff;flex:none}
+.tab{position:absolute;left:12px;right:12px;bottom:14px;height:66px;border-radius:33px;display:flex;align-items:center;justify-content:space-around;background:rgba(255,255,255,.30);backdrop-filter:blur(24px);-webkit-backdrop-filter:blur(24px);border:1px solid var(--rim);box-shadow:0 10px 26px rgba(15,42,58,.2);font:800 11px var(--f);color:var(--ink);z-index:5}
+.tab div{display:flex;flex-direction:column;align-items:center;gap:2px;padding:6px 12px;border-radius:24px}
+.tab .on{background:rgba(255,255,255,.72)}
+.tab .dis{opacity:.4}
+.tab svg{width:22px;height:22px;stroke:var(--ink);fill:none;stroke-width:2}
+.cover{width:100%;aspect-ratio:16/9;border-radius:18px;object-fit:cover;display:block;border:1px solid var(--rim);box-shadow:0 10px 24px rgba(15,42,58,.2);margin-bottom:12px}
+.nocover{width:100%;aspect-ratio:16/9;border-radius:18px;margin-bottom:12px;display:flex;align-items:center;justify-content:center;font:800 13px var(--f);color:var(--muted);border:1.5px dashed rgba(15,42,58,.25)}
+.sheet{position:absolute;left:10px;right:10px;bottom:10px;z-index:20;border-radius:28px;padding:8px 8px 10px;background:rgba(255,255,255,.66);backdrop-filter:blur(30px);-webkit-backdrop-filter:blur(30px);border:1px solid var(--rim);box-shadow:0 -10px 40px rgba(0,0,0,.25)}
+.sheet .grab{width:40px;height:5px;border-radius:3px;background:rgba(15,42,58,.25);margin:4px auto 8px}
+.sheet .mi{display:flex;align-items:center;gap:12px;height:52px;padding:0 14px;border-radius:16px;font:800 15px var(--f)}
+.sheet .mi svg{width:22px;height:22px;stroke:currentColor;fill:none;stroke-width:2}
+.sheet .sep{height:1px;background:rgba(15,42,58,.14);margin:6px 10px}
+.sheet .mi.dg{color:#8E1E18}
+.dim{position:absolute;inset:0;background:rgba(10,20,30,.35);z-index:19}
+.tag{position:absolute;left:50%;top:10px;transform:translateX(-50%);z-index:30;font:800 11px var(--f);background:rgba(0,0,0,.62);color:#fff;padding:3px 10px;border-radius:999px;white-space:nowrap}
+.seg{display:flex;gap:4px;margin:0 0 10px}
+.seg span{flex:1;text-align:center;font:800 11.5px var(--f);padding:6px 0;border-radius:999px;background:rgba(255,255,255,.4);cursor:pointer}
+.seg span.on{background:var(--teal);color:#fff}
+.big .qt span,.big .chip,.big .lab,.big .sub{font-size:15px}.big .h1{font-size:31px}.big .primary{font-size:19px;height:60px}.big .qt{min-width:72px}
+.big .qt span{white-space:normal}
+</style></head><body>
+<div class="ctl" id="ctl"></div>
+<div class="note" id="note"></div>
+<div class="row" id="row"></div>
+<script>
+const PHOTOS={forest:{src:'../AI그림/시험/cover5_forest.jpg',name:'숲(잔무늬)',pal:['#C5CBC4','#D4D7CF','#E7E2D3']},
+  coast:{src:'../AI그림/시험/cover2_coast.jpg',name:'해안(밝음)',pal:['#C7D9E5','#BDD3DF','#E9EEF0']},
+  dark:{src:'../AI그림/시험/cover4_river.jpg',name:'어두운 사진',pal:['#6E7F86','#8A9893','#A9B3AC'],dark:true},
+  none:{src:null,name:'사진 없음',pal:['#CFE7EA','#E6F2EF','#F5EEDF']}};
+const BGS={now:'지금(전체 선명 사진)',ga:'(가) 사진 머리 + 번진 색 바탕',na:'(나) 색 그라데이션 + 사진 카드',da:'(다) 점점 흐림 전체 사진'};
+const q=new URLSearchParams(location.hash.slice(1));
+const S={bg:q.get('bg')||'ga',ph:q.get('ph')||'forest',btn:q.get('btn')||'new',st:q.get('st')||'live',menu:q.get('menu')==='1',big:q.get('big')==='1',wide:q.get('wide')==='1',only:q.get('only')||''};
+const IC={plus:'<path d="M12 5v14M5 12h14"/>',calc:'<rect x="5" y="3" width="14" height="18" rx="3"/><path d="M8 7h8M8 12h2M14 12h2M8 16h2M14 16h2"/>',dice:'<rect x="4" y="4" width="16" height="16" rx="4"/><circle cx="9" cy="9" r="1.2"/><circle cx="15" cy="15" r="1.2"/><circle cx="15" cy="9" r="1.2"/><circle cx="9" cy="15" r="1.2"/>',
+ photo:'<rect x="3" y="6" width="18" height="14" rx="3"/><circle cx="12" cy="13" r="3.5"/><path d="M8 6l1.5-2h5L16 6"/>',flag:'<path d="M6 21V4M6 4h11l-2 4 2 4H6"/>',link:'<path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/>',
+ edit:'<path d="M4 20h4L19 9l-4-4L4 16z"/>',trash:'<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/>',more:'<circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/>',
+ replay:'<path d="M4 12a8 8 0 1 0 3-6.2"/><path d="M4 4v5h5"/>',share:'<path d="M12 3v12M7 8l5-5 5 5"/><path d="M5 13v6h14v-6"/>',home:'<path d="M4 11l8-7 8 7v9H4z"/>',group:'<circle cx="9" cy="8" r="3"/><path d="M3 20c0-3 3-5 6-5s6 2 6 5"/><circle cx="17" cy="9" r="2.4"/>',trip:'<path d="M3 17l6-10 4 6 3-4 5 8z"/>',map:'<path d="M12 21s-6-6-6-11a6 6 0 0 1 12 0c0 5-6 11-6 11z"/><circle cx="12" cy="10" r="2"/>',friend:'<circle cx="10" cy="8" r="3.4"/><path d="M3 20c0-3.5 3-6 7-6"/><path d="M18 13v6M15 16h6"/>'};
+const svg=k=>`<svg viewBox="0 0 24 24">${IC[k]}</svg>`;
+function bgHTML(){const p=PHOTOS[S.ph],b=S.bg;
+  if(!p.src||b==='na'){const g=p.pal;return `<div class="bg"><div class="grad" style="background:radial-gradient(120% 70% at 15% 0%,${g[0]} 0%,transparent 60%),radial-gradient(120% 80% at 100% 45%,${g[1]} 0%,transparent 65%),linear-gradient(180deg,${g[2]},${g[0]})"></div><div class="grain"></div></div>`}
+  if(b==='now')return `<div class="bg"><img class="full" src="${p.src}"><div class="veil"></div></div>`;
+  if(b==='ga')return `<div class="bg"><img class="wash" src="${p.src}"><div class="washveil"></div><div class="grain"></div><img class="hero" src="${p.src}"></div>`;
+  if(b==='da')return `<div class="bg"><img class="full" src="${p.src}"><img class="soft" src="${p.src}"><div class="veil"></div></div>`}
+function tabbar(on){return `<div class="tab">${[['group','모임'],['trip','여행'],['home','홈'],['map','지도'],['friend','친구']].map(([k,n])=>`<div class="${n===on?'on':''} ${k==='map'?'dis':''}">${svg(k)}${n}</div>`).join('')}</div>`}
+const qt=(ic,t,off)=>`<div class="qt${off?' off':''}"><div class="gbtn ic">${svg(ic)}</div><span>${t}</span></div>`;
+const hdr=(title,right)=>`<div class="hdr"><div class="gbtn circ">‹</div><div class="gbtn tpill">${title}</div><div class="sp"></div>${right||''}</div>`;
+const moreBtn=`<div class="gbtn circ" aria-label="더 보기">${svg('more').replace('<svg','<svg style="width:22px;height:22px;stroke:#0F2A3A;fill:#0F2A3A"')}</div>`;
+const heroGap=()=>S.bg==='ga'&&PHOTOS[S.ph].src?'<div style="height:96px"></div>':'';
+const coverCard=()=>S.bg==='na'?(PHOTOS[S.ph].src?`<img class="cover" src="${PHOTOS[S.ph].src}">`:`<div class="nocover">대표 사진 추가</div>`):'';
+const AV=['#0A5D65','#B8442A','#2F4E73','#8A6A1E','#1B5E3E','#6B3C7A'];
+const MEM=['나','김민준','이서연','박지호','최유나','정하늘'];
+function home(){const n=S.btn==='new';return `${hdr('모여Go',`<div class="gbtn circ">🔔</div>`).replace('<div class="gbtn circ">‹</div>','')}
+ ${heroGap()}${coverCard()}
+ <div class="panel"><div class="lab">다가오는 여행 · D-8</div><div class="h1" style="margin-top:4px">1회차 모임</div><div class="sub">대학교 동기 · 12. 30 – 12. 31 · 6명</div></div>
+ ${n?`<div class="primary">${svg('plus').replace('<svg','<svg style="width:20px;height:20px;stroke:#fff;fill:none;stroke-width:2.4"')} 새 여행 만들기</div>
+   <div style="display:flex;justify-content:flex-end;margin:-4px 0 12px"><div class="gbtn" style="height:44px;padding:0 16px;font-size:14px;gap:6px">${svg('photo').replace('<svg','<svg style="width:18px;height:18px;stroke:#0F2A3A;fill:none;stroke-width:2"')}사진 추가</div></div>`
+  :`<div class="primary">새 여행 만들기</div><div class="gbtn secw">사진 추가</div>`}
+ <div class="gbtn pillT">내 여행 <small>3개</small></div>
+ <div class="panel list">${[['1회차 모임','대학교 동기 · 여행 예정','0원'],['제주 2박','회사 동기 · 정산 완료','482,000원'],['강릉 당일','고향 친구 · 여행 종료','96,500원']].map((r,i)=>`<div class="it"><div class="ava" style="background:${AV[i]}">${r[0][0]}</div><div><b>${r[0]}</b><br><i>${r[1]}</i></div><div class="amt">${r[2]}</div></div>`).join('')}</div>
+ ${tabbar('홈')}`}
+function group(){const n=S.btn==='new';return `${hdr('모임',n?moreBtn:`<div class="gbtn circ">w</div>`)}
+ ${heroGap()}${coverCard()}
+ <div class="panel"><div style="display:flex;align-items:center"><div class="h1">대학교 동기</div><div class="sp"></div>${n?'':'<div class="gbtn" style="height:44px;padding:0 14px;font-size:13px">수정</div>'}</div>
+  <div style="display:flex;align-items:baseline;gap:8px;margin:12px 0 2px;padding-top:10px;border-top:1px solid rgba(15,42,58,.12)"><b style="font:800 15px var(--f)">참여 중</b><small style="font:700 12px var(--f)">6명</small></div>
+  <div class="chips">${MEM.map((m,i)=>`<span class="chip">${m}${i===0?'<small style="color:#084A50;font:800 11px var(--f)">모임장</small>':''}<small style="font:700 11px var(--f);color:var(--muted)">${i===0?'회원':'비회원'}</small></span>`).join('')}</div></div>
+ ${n?`<div class="primary">${svg('plus').replace('<svg','<svg style="width:20px;height:20px;stroke:#fff;fill:none;stroke-width:2.4"')} 새 여행 만들기</div>
+   <div class="quick" style="justify-content:flex-start;gap:18px">${qt('link','초대 링크')}${qt('edit','모임 수정')}</div>`
+  :`<div class="gbtn secw">일회용 초대 링크</div><div class="gbtn secw dg">ⓘ 모임 삭제</div><div class="primary">새 여행 만들기</div>`}
+ <div class="gbtn pillT">여행 <small>1개</small></div>
+ <div class="panel list"><div class="it"><div class="ava" style="background:#0A5D65">1</div><div><b>1회차 모임</b><br><i>D-8 · 여행 예정</i></div><div class="amt">›</div></div></div>
+ ${n&&S.menu?`<div class="dim"></div><div class="sheet"><div class="grab"></div><div class="mi" style="color:var(--muted);font-size:13px;height:36px">모임장이 아니면 이 자리에 “모임 나가기…”</div><div class="sep"></div><div class="mi dg">${svg('trash')}모임 삭제…</div></div>`:''}
+ ${tabbar('모임')}`}
+const ST={plan:'여행 예정',live:'여행 중',end:'여행 끝남',done:'정산 완료'};
+function trip(){const n=S.btn==='new',st=S.st;
+ const chips={plan:'<span class="chip">여행 예정</span><span class="chip">D-8</span><span class="chip w">● 정산 미완료</span>',live:'<span class="chip">여행 중 · 2일째</span><span class="chip w">● 정산 미완료</span>',end:'<span class="chip">여행 끝남</span><span class="chip w">● 정산 미완료</span>',done:'<span class="chip ok">✓ 정산 완료 12. 31</span>'}[st];
+ const P={plan:['plus','지출 추가',''],live:['plus','지출 추가',''],end:['calc','정산하기',''],done:['calc','정산 결과 보기','ok']}[st];
+ const Q={plan:[['calc','정산 보기',true],['dice','내기 하기'],['photo','사진 추가']],live:[['calc','정산 보기'],['dice','내기 하기'],['photo','사진 추가'],['flag','여행 끝내기']],end:[['plus','지출 추가'],['dice','내기 하기'],['photo','사진 추가']],done:[['dice','내기 하기'],['photo','사진 추가'],['share','결과 공유',true]]}[st].filter(x=>!(x[0]==='share'));
+ const old=`${st==='live'?'<div class="primary">여행 종료</div>':st==='end'?'<div class="gbtn secw">여행 다시 진행</div>':''}<div class="gbtn secw">정산 결과 보기</div><div class="gbtn secw">내기 하기</div>`;
+ return `${hdr('대학교 동기',n?moreBtn:`<div class="gbtn tpill" style="font-size:14px">수정</div>`)}
+ ${n?`<div class="seg">${Object.entries(ST).map(([k,v])=>`<span class="${k===st?'on':''}" onclick="S.st='${k}';draw()">${v}</span>`).join('')}</div>`:''}
+ ${heroGap()}${coverCard()}
+ <div class="panel"><div class="h1">1회차 모임</div><div class="sub">대구 남구 · 12. 30 – 12. 31 · 총무 나</div>
+  <div style="display:flex;gap:26px;margin-top:12px"><div><div class="lab">총 지출</div><div class="val">${st==='plan'?'0원':'318,400원'}</div></div><div><div class="lab">1인 평균</div><div class="val">${st==='plan'?'0원':'53,066원'}</div></div></div>
+  <div class="chips">${chips}</div></div>
+ ${n?`<div class="primary ${P[2]}">${svg(P[0]).replace('<svg','<svg style="width:20px;height:20px;stroke:#fff;fill:none;stroke-width:2.2"')} ${P[1]}</div>
+   <div class="quick">${Q.map(x=>qt(x[0],x[1],x[2])).join('')}</div>`:old}
+ <div class="gbtn pillT">지출 내역 <small>${st==='plan'?'0건':'5건'}</small></div>
+ <div class="panel list">${st==='plan'?'<div class="it"><i>첫 지출을 기록해 보세요</i></div>':[['숙소','나 결제 · 6명','180,000원'],['저녁 고기','김민준 결제 · 6명','96,000원'],['편의점','이서연 결제 · 4명','42,400원']].map((r,i)=>`<div class="it"><div class="ava" style="background:${AV[i+1]}">${r[0][0]}</div><div><b>${r[0]}</b><br><i>${r[1]}</i></div><div class="amt">${r[2]}</div></div>`).join('')}</div>
+ ${n&&S.menu?`<div class="dim"></div><div class="sheet"><div class="grab"></div><div class="mi">${svg('edit')}여행 수정</div>${st==='end'?`<div class="mi">${svg('replay')}여행 다시 진행</div>`:''}${st==='live'?`<div class="mi">${svg('flag')}여행 끝내기</div>`:''}<div class="sep"></div><div class="mi dg">${svg('trash')}여행 삭제…</div></div>`:''}
+ ${tabbar('여행')}`}
+function settle(){const n=S.btn==='new';return `${hdr('정산','')}
+ ${heroGap()}
+ <div class="panel"><div class="lab">1회차 모임 · 6명 · 지출 5건</div><div style="display:flex;gap:26px;margin-top:8px"><div><div class="lab">총 지출</div><div class="val">318,400원</div></div><div><div class="lab">송금</div><div class="val">3건</div></div></div><div class="sub" style="margin-top:8px">송금 횟수를 줄인 결과예요.</div></div>
+ <div class="gbtn pillT">보낼 돈 <small>3건</small></div>
+ <div class="panel list">${[['김민준','나','42,067원'],['이서연','나','11,666원'],['박지호','김민준','53,066원']].map((r,i)=>`<div class="it"><div class="ava" style="background:${AV[i+1]}">${r[0][0]}</div><div><b>${r[0]} → ${r[1]}</b><br><i>${i===0?'보냄 확인됨':'아직'}</i></div><div class="amt">${r[2]}</div></div>`).join('')}</div>
+ <div class="primary">${n?svg('share').replace('<svg','<svg style="width:20px;height:20px;stroke:#fff;fill:none;stroke-width:2.2"'):''} 송금 요청 보내기</div>
+ <div class="sub" style="text-align:center;background:rgba(255,255,255,.55);border-radius:999px;padding:6px 10px">모든 송금이 끝나면 정산 완료로 표시할 수 있어요</div>
+ ${tabbar('여행')}`}
+const SCREENS={home:['홈',home],group:['모임 상세',group],trip:['여행 상세',trip],settle:['정산 결과',settle]};
+function ctl(){const b=(grp,k,v,label,rec)=>`<button class="${S[grp]===v?'on':''}" onclick="S.${grp}='${v}';draw()">${label}${rec?'<span class="rec">추천</span>':''}</button>`;
+ return `<b>배경</b>${Object.entries(BGS).map(([k,v])=>b('bg',k,k,v,k==='ga')).join('')}
+ <b>사진</b>${Object.entries(PHOTOS).map(([k,v])=>b('ph',k,k,v.name)).join('')}
+ <b>버튼</b>${b('btn','','old','지금')}${b('btn','','new','개편',1)}
+ <b>보기</b><button class="${S.menu?'on':''}" onclick="S.menu=!S.menu;draw()">⋯ 메뉴 열기</button><button class="${S.big?'on':''}" onclick="S.big=!S.big;draw()">큰 글자 1.3배</button><button class="${S.wide?'on':''}" onclick="S.wide=!S.wide;draw()">폴드 펼침</button>`}
+function draw(){document.getElementById('ctl').innerHTML=ctl();
+ const p=PHOTOS[S.ph];document.getElementById('note').textContent=`배경: ${BGS[S.bg]} · 사진: ${p.name}${p.dark?' (시험용으로 어둡게 처리)':''} · 버튼: ${S.btn==='new'?'개편':'지금'}${S.btn==='new'?' · 여행 상태는 여행 상세 위 칸에서 바꿔 보기':''}`;
+ document.getElementById('row').innerHTML=Object.entries(SCREENS).filter(([k])=>!S.only||S.only.split(',').includes(k)).map(([k,[name,fn]])=>`<div><div class="cap">${name}</div><div class="phone${S.wide?' wide':''}${p.dark?' dark':''}${S.big?' big':''}">${bgHTML()}<div class="scr" style="${S.wide?'padding:0 110px':''}">${fn()}</div></div></div>`).join('')}
+draw();
+</script></body></html>

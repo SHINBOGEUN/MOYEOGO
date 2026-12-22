@@ -14,6 +14,7 @@ import {
   buildRaceView,
   createRaceScript,
   createRaceWarp,
+  raceEndingTalk,
   raceEvents,
   raceFinalFace,
   type RaceFace,
@@ -41,7 +42,7 @@ const VIGNETTE_PX = 256;
 type Stage = 'ready' | 'countdown' | 'running' | 'finished';
 
 /**
- * 달리기 v2(구성안 §4-2): 세로 100m 트랙 + 따라가는 화면 + 동물 친구들. 도착 순서는 plan.finishOrder(맨 뒤 k명 = 사는 사람) 그대로.
+ * 달리기 v3(구성안 §4-2): 세로 100m 트랙 + 따라가는 화면 + 동물 친구들. 도착 순서는 plan.finishOrder(맨 뒤 k명 = 사는 사람) 그대로.
  * 움직임 = 시계 하나(Animated 네이티브 드라이버, 실제 초)를 미리 계산한 표본(buildRaceView)으로 interpolate:
  * 거리 층·줄무늬 띠(modulo)·캐릭터 translateY·뒤처짐 크기·다리 동작 opacity·막판 확대(두 명 온전히)·비네트·이름줄 흐림.
  * 표정·남은 거리·뒤처짐 꼬리표·머리 위 이름표만 프레임 루프에서 바뀔 때만 state로. 해설·등수·진동은 사건 목록 타이머.
@@ -79,7 +80,6 @@ export function RaceGame({ participants, winnerIds, plan, reduceMotion, skip, on
   const [stage, setStage] = useState<Stage>('ready');
   const [count, setCount] = useState<string | null>(null);
   const [ranks, setRanks] = useState<Record<string, number>>({});
-  const [slow, setSlow] = useState(false);
   const [faces, setFaces] = useState<Record<string, RaceFace>>({});
   const [gaps, setGaps] = useState<Record<string, number>>({});
   const [remaining, setRemaining] = useState(RACE_TRACK_METERS);
@@ -108,7 +108,6 @@ export function RaceGame({ participants, winnerIds, plan, reduceMotion, skip, on
   const showEndState = () => {
     clock.setValue(warp.realEnd);
     setCount(null);
-    setSlow(false);
     setDuelTags(false);
     setGaps({});
     setRemaining(0);
@@ -198,23 +197,24 @@ export function RaceGame({ participants, winnerIds, plan, reduceMotion, skip, on
             say(`${ANIMAL_LABEL[kindOf.get(event.id) ?? 'raccoon']} ${name(event.id, 5)} 역전! 선두로`);
             haptics.tick(15);
           }
-        } else if (event.type === 'battle') {
-          say(`꼴찌 싸움: ${script.bottomIds.map((id) => name(id, 4)).join(' · ')}`, true);
+        } else if (event.type === 'late') {
+          say('막판! 아직 아무도 몰라요');
         } else if (event.type === 'slow') {
-          setSlow(true);
+          // v3: 트랙 테두리·붉은 덮개 없음(누가 사는지 미리 알리지 않음)
           say('결승선 앞! 슬로모션', true);
         } else if (event.type === 'duel') {
           say(`${name(event.ids[0], 4)} vs ${name(event.ids[1], 4)} — 누가 먼저?`, true);
+        } else if (event.type === 'ahead') {
+          say(`${name(event.id, 4)} 앞으로!`, true);
+          haptics.tick(12);
+        } else if (event.type === 'ending') {
+          say(raceEndingTalk(event.ending, event.gapM), true);
         } else if (event.type === 'finish') {
           setRanks((current) => ({ ...current, [event.id]: event.rank }));
           if (event.buyer) {
             callbacks.current.onBuyer?.(event.id);
             haptics.confirm(60);
           } else haptics.tick(8);
-          if (event.rank === script.finishOrder.length) {
-            setSlow(false);
-            say('꼴찌 확정!', true);
-          }
         } else if (event.type === 'done') {
           if (finished.current) return;
           finished.current = true;
@@ -310,7 +310,7 @@ export function RaceGame({ participants, winnerIds, plan, reduceMotion, skip, on
   const vignetteScale = useMemo(() => (anim ? Animated.multiply(anim.vignetteScale, vigBase) : null), [anim, vigBase]);
 
   return (
-    <View style={[styles.track, { height: H }, slow && styles.trackSlow]} onLayout={onTrackLayout}>
+    <View style={[styles.track, { height: H }]} onLayout={onTrackLayout}>
       {anim && view ? (
         <Animated.View style={[StyleSheet.absoluteFill, { transform: [{ translateX: anim.zoomX }, { translateY: anim.zoomY }, { scale: anim.zoom }] }]} pointerEvents="none">
           {trackLayer}
@@ -369,7 +369,6 @@ export function RaceGame({ participants, winnerIds, plan, reduceMotion, skip, on
           </Svg>
         </Animated.View>
       ) : null}
-      {slow ? <View style={styles.slowEdge} pointerEvents="none" /> : null}
       <View style={styles.hud} pointerEvents="none">
         <Text style={styles.hudText}>{remaining > 0 ? `남은 거리 ${remaining}m` : '결승!'}</Text>
       </View>
@@ -470,8 +469,6 @@ const useStyles = makeStyleHook((t: Theme) => StyleSheet.create({
     borderWidth: 1,
     borderColor: t.betCardEdge,
   },
-  trackSlow: { borderWidth: 3, borderColor: t.betBuyEdge },
-  slowEdge: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, backgroundColor: t.betBuyBg },
   band: { position: 'absolute', left: 0, right: 0, top: 0 },
   stripe: { position: 'absolute', left: 0, right: 0, height: 2, backgroundColor: t.betTrackStripe },
   laneLine: { position: 'absolute', top: 0, bottom: 0, width: 2, backgroundColor: t.betTrackLine },

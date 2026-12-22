@@ -7,7 +7,6 @@ import {
   createRaceWarp,
   monotoneCurve,
   raceEvents,
-  raceProgressAt,
   sampleRaceFrames,
 } from '../src/domain/tripBetRace.ts';
 import { duelTagLeft, duelZoom } from '../src/domain/tripBetRaceZoom.ts';
@@ -37,7 +36,8 @@ function makeRace(n, k, seed) {
 /** 결승(진행률 1)을 넘는 실제 순서를 곡선 표본으로 다시 잰다 */
 function crossingOrder(script) {
   const cross = script.finishOrder.map((id) => {
-    for (let t = 0; t <= script.endAt + 0.01; t += 0.002) if (raceProgressAt(script.tracks[id], t) >= 1 - 1e-9) return { id, t };
+    const curve = monotoneCurve(script.tracks[id].times, script.tracks[id].values);
+    for (let t = 0; t <= script.endAt + 0.01; t += 0.002) if (curve(t) >= 1 - 1e-9) return { id, t };
     return { id, t: Infinity };
   });
   return cross.sort((a, b) => a.t - b.t).map(({ id }) => id);
@@ -80,21 +80,135 @@ test('달리기: 역전(선두 바뀜)이 2명부터 항상 1번 이상', () => 
   }
 });
 
-test('달리기: 꼴찌 싸움 무리 = 사는 사람 k + 1명, 총 시간 약 19.6초(8명·2명 사요, 카운트다운·확정·발표 포함)', () => {
-  const { script, winners } = makeRace(8, 2, 7);
-  assert.equal(script.bottomIds.length, 3);
-  for (const id of winners) assert.ok(script.bottomIds.includes(id));
+test('달리기 v3: 총 시간 약 19.6초(8명·2명 사요, 카운트다운·확정·발표 포함), 두 명 = 경계(n−k등·n−k+1등), 끝맺음 해설 뒤 결과', () => {
+  for (let seed = 1; seed <= 30; seed += 1) {
+    const { script } = makeRace(8, 2, seed);
+    const events = raceEvents(script);
+    const done = events[events.length - 1];
+    assert.equal(done.type, 'done');
+    const lastFinish = Math.max(...events.filter((event) => event.type === 'finish').map((event) => event.atMs));
+    assert.equal(done.atMs, lastFinish + TRIP_BET_TIMING.race.resultDelayMs);
+    const countdown = 3 * TRIP_BET_TIMING.race.countdownStepMs + TRIP_BET_TIMING.race.countdownGoMs;
+    const total = countdown + done.atMs + 700; // 발표 0.7초
+    assert.ok(total > 19000 && total < 20200, `${total}`);
+    const duel = events.find((event) => event.type === 'duel');
+    const n = script.finishOrder.length;
+    assert.deepEqual(duel.ids, [script.finishOrder[n - 3], script.finishOrder[n - 2]]);
+    const ending = events.find((event) => event.type === 'ending');
+    assert.equal(ending.ending, script.ending);
+    assert.ok(ending.atMs > lastFinish - 1 && ending.atMs < done.atMs);
+  }
+});
+
+test('달리기 v3: 미리 알리는 사건 없음(꼴찌 싸움 사건 없음), 막판 해설은 8초', () => {
+  const { script } = makeRace(8, 2, 3);
   const events = raceEvents(script);
-  const done = events[events.length - 1];
-  assert.equal(done.type, 'done');
-  const lastFinish = Math.max(...events.filter((event) => event.type === 'finish').map((event) => event.atMs));
-  assert.equal(done.atMs, lastFinish + TRIP_BET_TIMING.race.resultDelayMs);
-  const countdown = 3 * TRIP_BET_TIMING.race.countdownStepMs + TRIP_BET_TIMING.race.countdownGoMs;
-  const total = countdown + done.atMs + 700; // 발표 0.7초
-  assert.ok(total > 19000 && total < 20200, `${total}`);
-  const duel = events.find((event) => event.type === 'duel');
-  const n = script.finishOrder.length;
-  assert.deepEqual(duel.ids, [script.finishOrder[n - 3], script.finishOrder[n - 2]]);
+  assert.ok(!events.some((event) => event.type === 'battle'));
+  const late = events.find((event) => event.type === 'late');
+  assert.equal(late.atMs, Math.round(createRaceWarp(script).toReal(TRIP_BET_TIMING.race.lateTalkSec) * 1000));
+});
+
+/** 시험용 큰 표본: 2~8명, 사요 1~n−1명 */
+function sampleMany(count, minPeople = 2) {
+  const out = [];
+  for (let seed = 1; seed <= count; seed += 1) {
+    const rng = seeded(seed * 7919);
+    const n = minPeople + Math.floor(rng() * (9 - minPeople));
+    const k = 1 + Math.floor(rng() * (n - 1));
+    const people = ids(n);
+    const winners = pickWinners(people, k, rng);
+    const plan = createRacePlan(people, winners, rng);
+    out.push({ n, k, winners, plan, script: createRaceScript(plan.finishOrder, k, rng) });
+  }
+  return out;
+}
+const pace = 1 / TRIP_BET_TIMING.race.paceSec;
+const curveOf = (script, id) => monotoneCurve(script.tracks[id].times, script.tracks[id].values);
+
+test('달리기 v3: 사는 사람 = 시작 때 뽑은 사람(결승 통과 순서로 다시 잼), 아무도 뒤로 안 감, 막판 속도 급변 없음', () => {
+  let spMin = Infinity;
+  let spMax = 0;
+  for (const { n, k, winners, plan, script } of sampleMany(300)) {
+    const cross = {};
+    for (const id of script.finishOrder) {
+      const curve = curveOf(script, id);
+      let prev = curve(0);
+      for (let t = 0.004; t <= script.endAt + 0.01; t += 0.004) {
+        const y = curve(t);
+        assert.ok(y >= prev - 1e-9, `뒤로 감 ${id} t=${t}`);
+        // 막판(뭉침 이후) 속도: 기준 페이스의 일정 배 안(순간이동·급가속 없음)
+        if (t > TRIP_BET_TIMING.race.bunchSec && y < 1) {
+          const sp = (y - prev) / 0.004 / pace;
+          spMin = Math.min(spMin, sp);
+          spMax = Math.max(spMax, sp);
+        }
+        if (cross[id] === undefined && y >= 1 - 1e-9) cross[id] = t;
+        prev = y;
+      }
+    }
+    const order = [...script.finishOrder].sort((a, b) => cross[a] - cross[b]);
+    assert.deepEqual(order, plan.finishOrder);
+    assert.deepEqual(new Set(order.slice(n - k)), new Set(winners));
+  }
+  assert.ok(spMin > 0.5 && spMax < 1.6, `속도 ${spMin}~${spMax}`);
+});
+
+test('달리기 v3: 두 명이 드러날 때(확대 절반) 앞선 쪽이 빠져나갈 확률 45~55%, 통과 차이 0.32~0.61m', () => {
+  const runs = sampleMany(2000);
+  let aheadWins = 0;
+  let gapMin = Infinity;
+  let gapMax = 0;
+  for (const { script } of runs) {
+    const warp = createRaceWarp(script);
+    const [a, b] = script.pairIds;
+    assert.ok(Math.abs(warp.rateAt(warp.revealSec) - 0.35) < 1e-9);
+    if (curveOf(script, a)(warp.revealSec) > curveOf(script, b)(warp.revealSec)) aheadWins += 1;
+    const gap = (script.finishAt[b] - script.finishAt[a]) * pace * 100;
+    gapMin = Math.min(gapMin, gap);
+    gapMax = Math.max(gapMax, gap);
+    assert.ok(Math.abs(gap - script.finishGapM) < 1e-9);
+  }
+  const ratio = aheadWins / runs.length;
+  assert.ok(ratio >= 0.45 && ratio <= 0.55, `앞선 쪽 승률 ${ratio}`);
+  assert.ok(gapMin >= 0.32 - 1e-9 && gapMax <= 0.61, `통과 차이 ${gapMin}~${gapMax}`);
+});
+
+test('달리기 v3: 끝맺음 비율 막판 역전 45 / 다시 뒤집힘 22 / 겨우 버팀 23 / 셋 엉킴 10(3명 이상, ±3%p)', () => {
+  const runs = sampleMany(3000, 3);
+  const count = { comeback: 0, reflip: 0, hold: 0, tangle: 0 };
+  for (const { script } of runs) count[script.ending] += 1;
+  const want = { comeback: 0.45, reflip: 0.22, hold: 0.23, tangle: 0.1 };
+  for (const key of Object.keys(want)) {
+    const ratio = count[key] / runs.length;
+    assert.ok(Math.abs(ratio - want[key]) <= 0.03, `${key} ${ratio}`);
+  }
+});
+
+test('달리기 v3: 셋 엉킴은 세 명이 0.15초 안에 통과, 2명(1명 사요)은 셋 엉킴 없음', () => {
+  let tangles = 0;
+  for (const { script } of sampleMany(1500)) {
+    if (script.ending !== 'tangle') continue;
+    tangles += 1;
+    const [a, b] = script.pairIds;
+    const ts = [a, b, script.tangleId].map((id) => script.finishAt[id]);
+    assert.ok(Math.max(...ts) - Math.min(...ts) <= 0.15, `${ts}`);
+  }
+  assert.ok(tangles > 50);
+  for (let seed = 1; seed <= 200; seed += 1) assert.notEqual(makeRace(2, 1, seed).script.ending, 'tangle');
+});
+
+test('달리기 v3: 끝맺음 강제(캡처용)도 결과를 바꾸지 않음', () => {
+  for (const ending of ['comeback', 'reflip', 'hold', 'tangle']) {
+    for (let seed = 1; seed <= 20; seed += 1) {
+      const rng = seeded(seed);
+      const people = ids(8);
+      const winners = pickWinners(people, 2, rng);
+      const plan = createRacePlan(people, winners, rng);
+      const script = createRaceScript(plan.finishOrder, 2, rng, { ending });
+      assert.equal(script.ending, ending);
+      assert.deepEqual(crossingOrder(script), plan.finishOrder);
+    }
+  }
 });
 
 test('달리기 막판 배속: 1 → 0.5 → 0.2(약 3초) → 1, 실제 시간은 단조이고 서로 역함수', () => {
@@ -102,8 +216,9 @@ test('달리기 막판 배속: 1 → 0.5 → 0.2(약 3초) → 1, 실제 시간�
   const warp = createRaceWarp(script);
   const T = TRIP_BET_TIMING.race;
   const n = script.finishOrder.length;
-  const te = script.finishAt[script.finishOrder[n - 3]];
-  const tp = script.finishAt[script.finishOrder[n - 2]];
+  const te = script.teSec;
+  const tp = script.tpSec;
+  assert.equal(te, script.finishAt[script.finishOrder[n - 3]]);
   assert.equal(warp.rateAt(5), 1);
   assert.ok(Math.abs(warp.rateAt(10.6) - 0.5) < 1e-9);
   assert.ok(Math.abs(warp.rateAt((te - 0.5 + tp + 0.04) / 2) - 0.2) < 1e-9);

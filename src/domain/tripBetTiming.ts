@@ -111,14 +111,55 @@ export const TRIP_BET_TIMING = {
     endDelayMs: 800,
   },
   race: {
-    /** 구성안 v2 §4-2(세로 100m 트랙 + 동물 친구들, 막판 배속 표). 카운트다운 3·2·1(각 500) + 출발!(350) */
+    /** 구성안 v3 §4-2(세로 100m 트랙 + 동물 친구들, 막판 배속 표). 카운트다운 3·2·1(각 500) + 출발!(350) */
     countdownStepMs: 500,
     countdownGoMs: 350,
-    /** 순위 지점(경주 시간, 초). 1~4번째 = 혼전, 그 뒤 = 꼴찌 싸움, 마지막 값 = 진행률 기준 끝 */
-    checkpointSec: [0, 1.6, 3.2, 4.8, 6.4, 8.0, 9.4, 10.6, 11.6] as const,
-    mixedCheckpoints: 4,
-    /** 꼴찌 싸움 해설·트랙 표시 시작(경주 시간, 초) */
-    battleFromSec: 6.4,
+    /**
+     * 구성안 v3 §4-2. 혼전 순위 지점(경주 시간, 초): 지점마다 전원 무작위 순위(꼴찌 무리 따로 없음),
+     * 순위 간격(진행률, 1 = 100m) 7% → 6% → 4.5%
+     */
+    mixWaypointSec: [1.6, 3.2, 4.8, 6.4, 8.0] as const,
+    mixSpread: [0.07, 0.07, 0.07, 0.06, 0.045] as const,
+    /** `막판! 아직 아무도 몰라요` 해설(경주 시간, 초) */
+    lateTalkSec: 8.0,
+    /** 지친 표정(지금 뒤 두 명, 결과와 무관) 시작(경주 시간, 초) */
+    tiredFromSec: 6.4,
+    /**
+     * 뭉침 지점: 두 명(경계 A·B)·세 번째 말고는 무리 평균 ± bunchJitter(진행률) 무작위 자리,
+     * 두 명은 무리 가운데에서 자기 자리 쪽으로 bunchPairPull만큼(± bunchPairJitter)
+     */
+    bunchSec: 9.4,
+    bunchJitter: 0.015,
+    bunchPairPull: 0.25,
+    bunchPairJitter: 0.003,
+    /** 기준 페이스(100m를 paceSec초) · 빠져나갈 1명 A(최종 n−k등)의 결승 시각 Te */
+    paceSec: 11.4,
+    escapeFinishSec: 11.6,
+    /** 앞 사람들 = Te − frontGapSec − frontStepSec씩, 뒤 사는 사람들 = Tp + backGapSec + backStepSec씩 */
+    frontGapSec: 0.16,
+    frontStepSec: 0.06,
+    backGapSec: 0.16,
+    backStepSec: 0.1,
+    /**
+     * 막판 승부 끝맺음(결과는 먼저 뽑고 연출만 고름). 비율(셋 엉킴은 세 번째가 있을 때만, 없으면 다음으로 넘어감)
+     * 프로필 = [결승 기준 경주 시각(초), A − B 거리(m)], 마지막 점(0초)의 거리는 통과 차이 dE(gapM 범위 무작위)
+     * 중간 거리는 × profileJitter 범위 무작위. 셋 엉킴: 두 명은 역전·다시 뒤집힘 반반 + 세 번째가 tangleGapM 차이로 통과
+     */
+    endingWeights: { tangle: 0.1, comeback: 0.45, reflip: 0.22, hold: 0.23 },
+    endingProfiles: {
+      comeback: [[-1.2, -0.8], [-0.7, -0.7], [-0.42, -0.42], [-0.2, 0]],
+      reflip: [[-1.2, 0.7], [-0.7, 0.55], [-0.5, 0], [-0.34, -0.3], [-0.18, 0]],
+      hold: [[-1.2, 1.0], [-0.7, 0.85], [-0.35, 0.55], [-0.12, 0.32]],
+    } as Record<'comeback' | 'reflip' | 'hold', readonly (readonly [number, number])[]>,
+    endingGapM: { comeback: [0.36, 0.6], reflip: [0.36, 0.5], hold: [0.32, 0.38] } as Record<'comeback' | 'reflip' | 'hold', readonly [number, number]>,
+    profileJitter: [0.85, 1.15] as const,
+    tangleGapM: [0.25, 0.4] as const,
+    /** 셋 엉킴 세 번째의 상대 자리(m): 안전 쪽(A 기준) / 사요 쪽(B 기준), [결승 기준 경주 시각, 거리] */
+    tangleSafeOffsets: [[-1.2, -0.8], [-0.7, -0.45], [-0.35, 0], [-0.15, 0.22]] as const,
+    tangleBuyOffsets: [[-1.2, 0.7], [-0.7, 0.45], [-0.35, 0.1], [-0.15, -0.12]] as const,
+    /** 뭉침 지점에서 세 번째 자리(진행률): 안전 쪽은 A보다 뒤, 사요 쪽은 B보다 앞 */
+    tangleBunchSafe: -0.008,
+    tangleBunchBuy: 0.007,
     /**
      * 막판 배속(§4-2 표). rate(x) = 1 − (1−slowRate)·S(slowFromSec, +slowRampSec)
      *   − (slowRate−finalSlowRate)·S(Te − finalSlowLeadSec, +finalSlowRampSec)
@@ -161,20 +202,21 @@ export const TRIP_BET_TIMING = {
     bobPx: 3,
     /** 역전 표정 유지(경주 시간, 초) */
     pushFaceSec: 0.8,
-    /** 카메라: 0~cameraShiftFromSec 선두 두 명 평균을 아래에서 70% 지점 → cameraShiftSec 동안 → 꼴찌 싸움 무리 평균을 아래에서 30% 지점 */
-    cameraShiftFromSec: 6,
-    cameraShiftSec: 2,
+    /**
+     * 카메라(v3): 0.2배 직전까지 무리 전체 = min(선두 두 명 평균 − cameraLeadFrac·16m, 전원 평균 − cameraMeanFrac·16m),
+     * (Te − cameraPairLeadSec)부터 cameraPairShiftSec 동안 → 경계 두 명 평균을 아래에서 cameraPairFrac 지점
+     */
+    cameraLeadFrac: 0.62,
+    cameraMeanFrac: 0.45,
+    cameraPairFrac: 0.3,
+    cameraPairLeadSec: 1.1,
+    cameraPairShiftSec: 0.4,
     /** 화면 이동 표본 간격(실제 ms, 네이티브 interpolate 입력) */
     frameStepMs: 1000 / 30,
-    /** 결승 통과(경주 시간): 첫 도착 + 앞 무리 간격 / 빠져나갈 1명 간격 / 뒤 무리 간격 */
-    finishStartSec: 10.8,
-    frontFinishGapSec: 0.16,
-    escapeGapSec: 0.1,
-    backFinishGapSec: 0.12,
     /** 결승 뒤 조금 더 달려 멈춤 */
     afterFinishSec: 0.5,
-    /** 마지막 도착 → `꼴찌 확정!` → 결과 */
-    resultDelayMs: 900,
+    /** 마지막 도착 → 끝맺음 해설(`막판 역전! 차이 0.4m`) → 결과 */
+    resultDelayMs: 1300,
   },
   common: {
     /** "바로 결과 보기 ›": 시작 2초 뒤 0.4초 서서히, 투명도 .7 */

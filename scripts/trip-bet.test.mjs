@@ -225,7 +225,8 @@ test('연출 시간표는 한 곳에 설계 값', () => {
   const first = TRIP_BET_TIMING.roulette.first;
   assert.equal(first.windupMs + first.accelMs + first.cruiseMs + first.decelMs, 10400);
   assert.equal(TRIP_BET_TIMING.ladder.walkMs, 2200);
-  assert.equal(TRIP_BET_TIMING.race.slowFromSec, 10.2);
+  assert.equal(TRIP_BET_TIMING.race.slowFromSec, 10.0);
+  assert.equal(TRIP_BET_TIMING.race.finalSlowRate, 0.2);
   assert.equal(TRIP_BET_TIMING.draw.flipMs, 350);
   // 움직임 줄이기(§6): 끝 상태 → 0.3~0.7초 → 결과. 네 게임 모두 common 한 값
   const reduced = TRIP_BET_TIMING.common.reducedMotionResultDelayMs;

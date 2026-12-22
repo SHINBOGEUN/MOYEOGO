@@ -2,14 +2,15 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createRacePlan, pickWinners } from '../src/domain/tripBet.ts';
 import {
+  buildRaceView,
   createRaceScript,
+  createRaceWarp,
   monotoneCurve,
   raceEvents,
   raceProgressAt,
-  raceSecFromReal,
-  realSecFromRace,
   sampleRaceFrames,
 } from '../src/domain/tripBetRace.ts';
+import { duelTagLeft, duelZoom } from '../src/domain/tripBetRaceZoom.ts';
 import { TRIP_BET_TIMING } from '../src/domain/tripBetTiming.ts';
 
 function seeded(seed) {
@@ -79,23 +80,123 @@ test('달리기: 역전(선두 바뀜)이 2명부터 항상 1번 이상', () => 
   }
 });
 
-test('달리기: 꼴찌 싸움 무리 = 사는 사람 k + 1명, 시간표 약 17초(8명·2명 사요)', () => {
+test('달리기: 꼴찌 싸움 무리 = 사는 사람 k + 1명, 총 시간 약 19.6초(8명·2명 사요, 카운트다운·확정·발표 포함)', () => {
   const { script, winners } = makeRace(8, 2, 7);
   assert.equal(script.bottomIds.length, 3);
   for (const id of winners) assert.ok(script.bottomIds.includes(id));
   const events = raceEvents(script);
-  const lastFinish = Math.max(...events.filter((event) => event.type === 'finish').map((event) => event.atMs));
-  assert.ok(Math.abs(lastFinish - 13680) <= 1, `${lastFinish}`);
   const done = events[events.length - 1];
   assert.equal(done.type, 'done');
+  const lastFinish = Math.max(...events.filter((event) => event.type === 'finish').map((event) => event.atMs));
   assert.equal(done.atMs, lastFinish + TRIP_BET_TIMING.race.resultDelayMs);
   const countdown = 3 * TRIP_BET_TIMING.race.countdownStepMs + TRIP_BET_TIMING.race.countdownGoMs;
-  assert.ok(countdown + done.atMs > 15000 && countdown + done.atMs < 18000);
+  const total = countdown + done.atMs + 700; // 발표 0.7초
+  assert.ok(total > 19000 && total < 20200, `${total}`);
+  const duel = events.find((event) => event.type === 'duel');
+  const n = script.finishOrder.length;
+  assert.deepEqual(duel.ids, [script.finishOrder[n - 3], script.finishOrder[n - 2]]);
 });
 
-test('달리기: 슬로모션 시간 변환은 서로 역함수', () => {
-  for (const sec of [0, 5, 10.2, 11, 12.4]) assert.ok(Math.abs(raceSecFromReal(realSecFromRace(sec)) - sec) < 1e-9);
-  assert.equal(realSecFromRace(11.2), 12.2);
+test('달리기 막판 배속: 1 → 0.5 → 0.2(약 3초) → 1, 실제 시간은 단조이고 서로 역함수', () => {
+  const { script } = makeRace(8, 2, 11);
+  const warp = createRaceWarp(script);
+  const T = TRIP_BET_TIMING.race;
+  const n = script.finishOrder.length;
+  const te = script.finishAt[script.finishOrder[n - 3]];
+  const tp = script.finishAt[script.finishOrder[n - 2]];
+  assert.equal(warp.rateAt(5), 1);
+  assert.ok(Math.abs(warp.rateAt(10.6) - 0.5) < 1e-9);
+  assert.ok(Math.abs(warp.rateAt((te - 0.5 + tp + 0.04) / 2) - 0.2) < 1e-9);
+  assert.ok(Math.abs(warp.rateAt(tp + 0.5) - 1) < 1e-9);
+  const slowReal = warp.toReal(tp + T.recoverAfterSec) - warp.toReal(te - T.finalSlowLeadSec + T.finalSlowRampSec);
+  assert.ok(slowReal > 2.5 && slowReal < 3.6, `${slowReal}`);
+  assert.ok(Math.abs(warp.toReal(9.5) - 9.5) < 1e-6);
+  let prev = -1;
+  for (let real = 0; real <= warp.realEnd; real += 0.01) {
+    const x = warp.toRace(real);
+    assert.ok(x > prev);
+    prev = x;
+    assert.ok(Math.abs(warp.toReal(x) - real) < 1e-6);
+  }
+});
+
+test('달리기: 슬로모션(0.2배) 구간을 지나도 실제 화면 도착 순서 = finishOrder, 꼴찌 k명 = 뽑힌 사람', () => {
+  for (let seed = 1; seed <= 60; seed += 1) {
+    const n = 2 + (seed % 7);
+    const k = 1 + (seed % (n - 1));
+    const { winners, plan, script } = makeRace(n, k, seed);
+    const frames = sampleRaceFrames(script);
+    const cross = plan.finishOrder.map((id) => ({ id, i: frames.progress[id].findIndex((value) => value >= 1 - 1e-9) }));
+    for (let a = 0; a < cross.length; a += 1) for (let b = a + 1; b < cross.length; b += 1) assert.ok(cross[a].i <= cross[b].i, `seed ${seed}`);
+    const realOrder = raceEvents(script).filter((event) => event.type === 'finish').map((event) => event.id);
+    assert.deepEqual(realOrder, plan.finishOrder);
+    assert.deepEqual(new Set(realOrder.slice(n - k)), new Set(winners));
+  }
+});
+
+test('달리기 화면: 캐릭터 표본은 끝에서 1등 웃음·사는 사람 눈물, 다리 동작 계단은 시간 순', () => {
+  const { script } = makeRace(8, 2, 5);
+  const lanes = [...script.finishOrder].reverse();
+  const view = buildRaceView(script, lanes, { heightPx: 440, widthPx: 312, charW: 33, charH: 38, tagW: 80 });
+  const last = view.realTimes.length - 1;
+  assert.equal(view.faces[script.finishOrder[0]][last], 'first');
+  for (const id of script.finishOrder.slice(6)) assert.equal(view.faces[id][last], 'last');
+  for (const id of lanes) {
+    const { times, values } = view.pose[id];
+    for (let i = 1; i < times.length; i += 1) assert.ok(times[i] > times[i - 1]);
+    assert.equal(values[values.length - 1], 0);
+  }
+  assert.ok(Math.max(...view.vignette) > 0.99);
+});
+
+/** 두 명 상자가 확대 뒤에도 무대 안(이름줄 위)에 온전히 있는지 */
+function assertDuelVisible(z, input) {
+  const { stageW: W, stageH: H, nameRowH } = input;
+  const x0 = z.scale * z.box.x0 + z.tx;
+  const x1 = z.scale * z.box.x1 + z.tx;
+  const y0 = z.scale * z.box.y0 + z.ty;
+  const y1 = z.scale * z.box.y1 + z.ty;
+  assert.ok(x0 >= -1e-6 && x1 <= W + 1e-6, `x ${x0}..${x1}`);
+  assert.ok(y0 >= -1e-6 && y1 <= H - nameRowH + 1e-6, `y ${y0}..${y1}`);
+}
+
+test('달리기 확대 제한: 레인 1·8 / 1·2 / 7·8 / 4·5 — 두 명은 늘 온전히, 양 끝이면 확대 없음', () => {
+  for (const [laneCount, W] of [[8, 312], [8, 640], [5, 312], [3, 312]]) {
+    const laneW = W / laneCount;
+    const charW = Math.min(36, laneW - 6);
+    const charH = (charW * 46) / 40;
+    const last = laneCount - 1;
+    const pairs = [[0, last], [0, 1], [last - 1, last], [Math.floor(laneCount / 2) - 1, Math.floor(laneCount / 2)]];
+    for (const [laneA, laneB] of pairs) {
+      for (const [topA, topB] of [[180, 190], [30, 320], [360, 370], [10, 12]]) {
+        for (const focus of [0, 0.3, 1]) {
+          const input = { stageW: W, stageH: 440, nameRowH: 24, laneCount, laneA, laneB, topA, topB, charW, charH, tagW: 80, focus };
+          const z = duelZoom(input);
+          assert.ok(z.scale >= 1 && z.scale <= TRIP_BET_TIMING.race.zoomMax + 1e-9);
+          if (focus === 0) assert.ok(z.scale === 1 && Math.abs(z.tx) < 1e-9 && Math.abs(z.ty) < 1e-9);
+          // 확대 전부터 무대 안이던 상자는 확대 뒤에도 무대 안
+          const inside = z.box.y0 >= 0 && z.box.y1 <= 440 - 24;
+          if (inside) assertDuelVisible(z, input);
+        }
+      }
+    }
+    // 8명 양 끝 레인: 확대 없이 어둡게만 / 붙은 레인: 확대
+    if (laneCount === 8 && W === 312) {
+      const base = { stageW: W, stageH: 440, nameRowH: 24, laneCount, topA: 180, topB: 190, charW, charH, tagW: 80, focus: 1 };
+      assert.equal(duelZoom({ ...base, laneA: 0, laneB: 7 }).scale, 1);
+      assert.ok(duelZoom({ ...base, laneA: 3, laneB: 4 }).scale > 1.1);
+      assert.ok(duelZoom({ ...base, laneA: 6, laneB: 7 }).scale > 1.04);
+    }
+  }
+});
+
+test('달리기 머리 위 이름표: 1번 레인은 왼쪽 끝, 마지막 레인은 오른쪽 끝(무대 밖으로 안 나감)', () => {
+  const W = 312;
+  const laneW = W / 8;
+  assert.equal(duelTagLeft(0, 8, W, 80) + 0 * laneW, 0);
+  assert.equal(duelTagLeft(7, 8, W, 80) + 7 * laneW + 80, W);
+  const mid = duelTagLeft(3, 8, W, 80) + 3 * laneW;
+  assert.ok(Math.abs(mid + 40 - 3.5 * laneW) < 1e-9);
 });
 
 test('단조 곡선: 지점을 지나고 사이에서 넘치지 않음', () => {

@@ -87,7 +87,7 @@ export const TRIP_BET_TIMING = {
     endDelayMs: 800,
   },
   race: {
-    /** 구성안 v2 §4-2. 카운트다운 3·2·1(각 500) + 출발!(350) */
+    /** 구성안 v2 §4-2(세로 100m 트랙 + 동물 친구들, 막판 배속 표). 카운트다운 3·2·1(각 500) + 출발!(350) */
     countdownStepMs: 500,
     countdownGoMs: 350,
     /** 순위 지점(경주 시간, 초). 1~4번째 = 혼전, 그 뒤 = 꼴찌 싸움, 마지막 값 = 진행률 기준 끝 */
@@ -95,9 +95,53 @@ export const TRIP_BET_TIMING = {
     mixedCheckpoints: 4,
     /** 꼴찌 싸움 해설·트랙 표시 시작(경주 시간, 초) */
     battleFromSec: 6.4,
-    /** 슬로모션: 이 경주 시간부터 실제 시간이 1/slowRate 배로 늘어남 */
-    slowFromSec: 10.2,
+    /**
+     * 막판 배속(§4-2 표). rate(x) = 1 − (1−slowRate)·S(slowFromSec, +slowRampSec)
+     *   − (slowRate−finalSlowRate)·S(Te − finalSlowLeadSec, +finalSlowRampSec)
+     *   + (1−finalSlowRate)·S(Tp + recoverAfterSec, +recoverRampSec)   (S = smoothstep)
+     * Te = 빠져나갈 1명(n−k등) 결승 시각, Tp = 첫 사는 사람(n−k+1등) 결승 시각. 실제 시간 = rate를 warpStepSec씩 적분.
+     * 결과·도착 순서는 경주 시간 곡선이 정하므로 이 값들과 무관. 막판 느낌을 바꿀 때는 여기만 바꾼다
+     */
+    slowFromSec: 10.0,
+    slowRampSec: 0.5,
     slowRate: 0.5,
+    finalSlowLeadSec: 0.8,
+    finalSlowRampSec: 0.3,
+    finalSlowRate: 0.2,
+    recoverAfterSec: 0.04,
+    recoverRampSec: 0.36,
+    warpStepSec: 1 / 240,
+    /**
+     * 결정적 0.2배 확대 제한(§4-2): 초점 fo = clamp((slowRate − rate)/(slowRate − finalSlowRate)).
+     * 두 명 상자 = 각자 [레인 중심 ± max(캐릭터 폭 + zoomBoxSidePx, 이름표 폭)/2] × [머리 위 zoomTagAbovePx ~ 발 + zoomFootPx].
+     * smax = min(zoomMax, (폭 − 2·zoomPadPx)/상자 폭, (높이 − 이름줄 − 2·zoomPadPx)/상자 높이), zoomMinUseful 미만이면 확대 없이 어둡게만
+     */
+    zoomMax: 1.16,
+    zoomMinUseful: 1.04,
+    zoomPadPx: 6,
+    zoomBoxSidePx: 8,
+    zoomTagAbovePx: 22,
+    zoomFootPx: 6,
+    /** 주변 어둡게: 반지름 max(vignetteInnerPx, 확대된 상자 폭/2 + vignetteBoxMarginPx) 투명 → + vignetteFadePx에서 진하게 */
+    vignetteInnerPx: 70,
+    vignetteBoxMarginPx: 20,
+    vignetteFadePx: 120,
+    /** fo가 이보다 크면 두 명 머리 위 이름표, 아래 이름줄 opacity = 1 − nameRowDim·fo */
+    duelTagFromFocus: 0.05,
+    nameRowDim: 0.8,
+    /** 다리·팔 2동작 교대(1초당 번수): 보통(경주 시간) / 슬로모션(실제 시간 — 0.2배에도 멈춰 보이지 않게) */
+    strideHz: 8,
+    slowStrideHz: 5,
+    /** 통통 튀기: sin(시간 × bobHz) 크기 px. 슬로모션부터는 실제 시간 */
+    bobHz: 9,
+    bobPx: 3,
+    /** 역전 표정 유지(경주 시간, 초) */
+    pushFaceSec: 0.8,
+    /** 카메라: 0~cameraShiftFromSec 선두 두 명 평균을 아래에서 70% 지점 → cameraShiftSec 동안 → 꼴찌 싸움 무리 평균을 아래에서 30% 지점 */
+    cameraShiftFromSec: 6,
+    cameraShiftSec: 2,
+    /** 화면 이동 표본 간격(실제 ms, 네이티브 interpolate 입력) */
+    frameStepMs: 1000 / 30,
     /** 결승 통과(경주 시간): 첫 도착 + 앞 무리 간격 / 빠져나갈 1명 간격 / 뒤 무리 간격 */
     finishStartSec: 10.8,
     frontFinishGapSec: 0.16,

@@ -2,6 +2,8 @@ import { memo } from 'react';
 import Svg, { Circle, G, Path, Rect, Text as SvgText } from 'react-native-svg';
 import { useTheme } from '../../theme/ThemeContext';
 import type { BetGame } from '../../domain/tripBet';
+import { View } from 'react-native';
+import { AnimalCharacter, type AnimalKind } from '../characters/AnimalCharacter';
 
 /** 로비 게임 카드 그림(구성안 v2 §2, 높이 70 안). 꺼진 카드는 카드 쪽에서 투명도로 흐린다 */
 export const TripBetGameArt = memo(function TripBetGameArt({ game }: { game: BetGame }) {
@@ -33,16 +35,25 @@ export const TripBetGameArt = memo(function TripBetGameArt({ game }: { game: Bet
     );
   }
   if (game === 'race') {
+    // 흙길 3레인 + 결승선 + 캐릭터 3(너구리·여우·곰), §4-2
+    const runners: { kind: AnimalKind; x: number; y: number; color: string; face: 'first' | 'push' | 'normal' }[] = [
+      { kind: 'raccoon', x: 6, y: 22, color: c[0], face: 'normal' },
+      { kind: 'fox', x: 42, y: 12, color: c[2], face: 'first' },
+      { kind: 'bear', x: 78, y: 28, color: c[4], face: 'push' },
+    ];
     return (
-      <Svg width={110} height={64} viewBox="0 0 110 64">
-        {[0, 1, 2].map((i) => (
-          <G key={i}>
-            <Rect x={2} y={4 + i * 20} width={104} height={16} rx={8} fill={theme.betCardOn} />
-            <Circle cx={[78, 52, 30][i]} cy={12 + i * 20} r={7} fill={c[[0, 2, 4][i]]} stroke={theme.betWhite} strokeWidth={1.5} />
-          </G>
+      <View style={{ width: 112, height: 70 }}>
+        <Svg width={112} height={70} viewBox="0 0 112 70" style={{ position: 'absolute' }}>
+          <Rect x={2} y={2} width={108} height={66} rx={10} fill={theme.betTrack} />
+          <Path d="M38 2v66M74 2v66" stroke={theme.betTrackLine} strokeWidth={2} />
+          <Path d="M2 10h108" stroke={theme.betInk} strokeWidth={4} strokeDasharray="4 4" />
+        </Svg>
+        {runners.map((r) => (
+          <View key={r.kind} style={{ position: 'absolute', left: r.x, top: r.y }}>
+            <AnimalCharacter kind={r.kind} size={26} color={r.color} face={r.face} />
+          </View>
         ))}
-        <Path d="M94 2v60" stroke={theme.betInk} strokeWidth={2} strokeDasharray="3 3" />
-      </Svg>
+      </View>
     );
   }
   if (game === 'ladder') {

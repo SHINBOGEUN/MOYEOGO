@@ -3,7 +3,7 @@ import test from 'node:test';
 import {
   expenseSplitLine, homeHeadline, memberPaidUsed, perPersonLine, settledOnLine, settlementNoteLine,
   remainderLine, transferProgressLine, tripBarSlots, tripPeopleLine, tripPlanLine, withSubject,
-  tripCountLine, tripStatusWord, migrationProgress, statusBarStyleFor,
+  tripCountLine, tripStatusWord, migrationProgress, statusBarStyleFor, keepKoreanWords,
 } from '../src/domain/bScreens.ts';
 import { calculateBalances } from '../src/domain/settlement.ts';
 import { tripDetailActions } from '../src/domain/screenActions.ts';
@@ -101,4 +101,13 @@ test('상태바 글자색: 사진이 상태바 밑 전체면 밝게, 아니면 �
   assert.equal(statusBarStyleFor('dark', 'none'), 'dark');
   assert.equal(statusBarStyleFor('light', 'none'), 'light');
   assert.equal(statusBarStyleFor('dark', 'left'), 'dark');
+});
+
+test('한글 낱말 안에서는 줄이 바뀌지 않게 이음표, 띄어쓰기는 그대로 (261223_55)', () => {
+  const J = '\u2060';
+  assert.equal(keepKoreanWords('6자리 번호'), `6${J}자${J}리 번${J}호`);
+  assert.equal(keepKoreanWords('정리돼요.'), `정${J}리${J}돼${J}요${J}.`);
+  assert.equal(keepKoreanWords('abc 123'), 'abc 123');
+  assert.equal(keepKoreanWords(keepKoreanWords('여러 명')), keepKoreanWords('여러 명'));
+  assert.equal(keepKoreanWords('여러 명').replaceAll(J, ''), '여러 명');
 });

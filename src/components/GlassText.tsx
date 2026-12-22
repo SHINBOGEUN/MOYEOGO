@@ -1,5 +1,6 @@
-import { createContext, useContext } from 'react';
-import { StyleSheet, Text, View, type TextProps, type TextStyle, type ViewStyle } from 'react-native';
+import { Children, createContext, useContext, type ReactNode } from 'react';
+import { Platform, StyleSheet, Text, View, type TextProps, type TextStyle, type ViewStyle } from 'react-native';
+import { keepKoreanWords } from '../domain/bScreens';
 import { useAppFontsReady } from '../theme/AppFonts';
 import { luminance, withAlpha } from '../theme/color';
 import { plexFontStyle } from '../theme/fonts';
@@ -37,12 +38,20 @@ type GlassTextProps = TextProps & {
   color?: string;
 };
 
+// 261223_55 (점검 2): 한글 낱말 중간에서 줄이 바뀌지 않게(안드로이드 = 보이지 않는 이음표, iOS = hangul-word)
+const wrapWords = (children: ReactNode): ReactNode => (Platform.OS === 'android'
+  ? Children.map(children, (child) => (typeof child === 'string' ? keepKoreanWords(child) : child))
+  : children);
+const IOS_WORD_BREAK = Platform.OS === 'ios' ? { lineBreakStrategyIOS: 'hangul-word' as const } : {};
+
 function isClear(color: string): boolean {
   const m = /^rgba\(\s*[\d.]+\s*,\s*[\d.]+\s*,\s*[\d.]+\s*,\s*([\d.]+)\s*\)$/i.exec(color.trim());
   return m !== null && Number(m[1]) === 0;
 }
 
-export function GlassText({ variant = 'none', color: colorProp, style, children, ...textProps }: GlassTextProps) {
+export function GlassText({ variant = 'none', color: colorProp, style, children: rawChildren, ...rawTextProps }: GlassTextProps) {
+  const children = wrapWords(rawChildren);
+  const textProps = { ...IOS_WORD_BREAK, ...rawTextProps };
   const { theme } = useTheme();
   const { reduced } = useGlassPrefs();
   const button = useContext(GlassButtonLabelContext);

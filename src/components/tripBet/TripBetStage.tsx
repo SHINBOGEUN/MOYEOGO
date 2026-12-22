@@ -3,7 +3,7 @@ import { Animated, Easing, Pressable, StyleSheet, View } from 'react-native';
 import Svg, { Defs, RadialGradient, Rect, Stop } from 'react-native-svg';
 import { makeStyleHook, useTheme } from '../../theme/ThemeContext';
 import { svgStop } from '../../theme/color';
-import type { Theme } from '../../theme/themes';
+import { BET_PLATE, type Theme } from '../../theme/themes';
 import { GlassText as Text } from '../GlassText';
 import { BET, LAYOUT, SPACE, typeStyle } from '../../theme/typography';
 import { TRIP_BET_TIMING } from '../../domain/tripBetTiming';
@@ -18,7 +18,9 @@ export type BetTalk = { text: string; hot: boolean } | null;
  * 진행 화면 공통 무대(구성안 v2 §4-0): 위 줄 [게임 알약 · n명 중 k명] → 질문 → 해설 말풍선 → 게임(가운데 빛) → 사요 칩 줄 → 바로 결과 보기.
  * dim은 발표 순간 어두운 막(0→1).
  */
-export function TripBetStage({ gameLabel, countText, question, talk, buyerNames, reduceMotion, wide, dim, onSkip, skipDisabled, children }: {
+export function TripBetStage({ gameLabel, countText, question, talk, buyerNames, reduceMotion, wide, dim, onSkip, skipDisabled, plate = false, children }: {
+  /** 사다리·제비: 밤에는 무대 뒤에 불투명 판(점검 1-5) */
+  plate?: boolean;
   gameLabel: string;
   countText: string;
   question: string;
@@ -64,7 +66,7 @@ export function TripBetStage({ gameLabel, countText, question, talk, buyerNames,
           </View>
         ) : null}
       </View>
-      <View style={styles.stage}>
+      <View style={[styles.stage, plate && theme.isDark && styles.stagePlate]}>
         <Svg style={StyleSheet.absoluteFill} pointerEvents="none">
           <Defs>
             <RadialGradient id="betStageLight" cx="50%" cy="50%" rx="50%" ry="50%">
@@ -124,6 +126,7 @@ const useStyles = makeStyleHook((t: Theme) => StyleSheet.create({
   talkText: { color: t.betInk, fontSize: 14, fontWeight: '800', textAlign: 'center' },
   talkHotText: { color: t.betBuyText },
   stage: { marginTop: 8, paddingVertical: 12, alignItems: 'center', justifyContent: 'center', borderRadius: 16, overflow: 'hidden' },
+  stagePlate: { backgroundColor: BET_PLATE, borderRadius: BET.plateRadius, paddingHorizontal: BET.platePad },
   dim: { backgroundColor: t.betDim },
   tray: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, minHeight: 34, marginTop: 10 },
   buyChip: { borderRadius: 999, backgroundColor: t.betTalk, maxWidth: '100%', overflow: 'hidden' },

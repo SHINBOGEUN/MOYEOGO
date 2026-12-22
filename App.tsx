@@ -3272,7 +3272,8 @@ function AppContent() {
       <View style={[styles.bCol, styles.bPageLead]}>
         <Text style={styles.bTitle} accessibilityRole="header">알림</Text>
       </View>
-      {allEmpty ? <BEmpty title="아직 알림이 없어요" meta="친구 요청이나 모임 소식이 오면 여기에 표시돼요." /> : <>
+      {/* 261223_55 (점검 2): 제목 아래 36 */}
+      {allEmpty ? <View style={styles.bAfterTitle}><BEmpty title="아직 알림이 없어요" meta="친구 요청이나 모임 소식이 오면 여기에 표시돼요." /></View> : <>
       <View style={styles.bSection}>
         <View style={styles.bCol}><BSectionHead title="모임 알림" count={groupNotifications.length ? `${groupNotifications.length}개` : undefined} onRefresh={() => { void refreshGroupNotifications(); }} /></View>
         {groupNotificationState === 'loading' ? <View style={styles.bCol}><BSkeleton accessibilityLabel="모임 알림 불러오는 중" /></View> : null}
@@ -5878,9 +5879,9 @@ function AppContent() {
                   accessibilityLabel={`${item.name}, ${line}`}
                 >
                   <PhotoOrSky uri={latestGroupCoverUri(item)} style={styles.bRowPhoto} />
-                  <View style={[groupsColumn, styles.bRowText]}>
-                    <Text style={styles.bRowName} numberOfLines={2}>{item.name}</Text>
-                    <Text style={styles.bRowSmall}>{line}</Text>
+                  <View style={[groupsColumn, styles.bRowText, styles.bRowTextCenter]}>
+                    <Text style={[styles.bRowName, styles.bTextCenter]} numberOfLines={2}>{item.name}</Text>
+                    <Text style={[styles.bRowSmall, styles.bTextCenter]}>{line}</Text>
                   </View>
                 </Pressable>
               );
@@ -5989,10 +5990,10 @@ function AppContent() {
                 accessibilityLabel={`${item.name}, ${where}, ${status}, 지출 ${money(total)}`}
               >
                 <PhotoOrSky uri={cover?.uri} style={styles.bRowPhoto} />
-                <View style={[column, styles.bRowText]}>
-                  <Text style={styles.bRowName} numberOfLines={2}>{item.name}</Text>
-                  <Text style={styles.bRowSmall}>{where}</Text>
-                  <View style={styles.bRowLine}>
+                <View style={[column, styles.bRowText, styles.bRowTextCenter]}>
+                  <Text style={[styles.bRowName, styles.bTextCenter]} numberOfLines={2}>{item.name}</Text>
+                  <Text style={[styles.bRowSmall, styles.bTextCenter]}>{where}</Text>
+                  <View style={[styles.bRowLine, styles.bRowLineCenter]}>
                     <Text style={[styles.bRowSmall, item.settledAt ? styles.bSuccessText : null]}>{status}</Text>
                     <Text style={styles.bRowAmount}>{money(total)}</Text>
                   </View>
@@ -6172,10 +6173,10 @@ function AppContent() {
                       accessibilityLabel={`${recordTrip.name}, ${where}, ${status}, ${money(total)}`}
                     >
                       <PhotoOrSky uri={cover?.uri} style={index === 0 ? styles.bScenePhoto : styles.bRowPhoto} />
-                      <View style={[bColumn, styles.bRowText]}>
-                        <Text style={styles.bRowName} numberOfLines={2}>{recordTrip.name}</Text>
-                        <Text style={styles.bRowSmall}>{where}</Text>
-                        <View style={styles.bRowLine}>
+                      <View style={[bColumn, styles.bRowText, styles.bRowTextCenter]}>
+                        <Text style={[styles.bRowName, styles.bTextCenter]} numberOfLines={2}>{recordTrip.name}</Text>
+                        <Text style={[styles.bRowSmall, styles.bTextCenter]}>{where}</Text>
+                        <View style={[styles.bRowLine, styles.bRowLineCenter]}>
                           <Text style={[styles.bRowSmall, recordTrip.settledAt ? styles.bSuccessText : null]}>{status}</Text>
                           <Text style={styles.bRowAmount}>{money(total)}</Text>
                         </View>
@@ -6843,7 +6844,8 @@ function AppContent() {
               {expenseInactiveSelected.length ? (
                 <Text style={[styles.bSmallCenter, styles.bDangerText]}>{draftInactiveMembersMessage(expenseInactiveSelected.map(({ name }) => name))}</Text>
               ) : null}
-              <Text style={[styles.bSmallCenter, expenseFit && styles.bHintFit]}>선택한 사람끼리 균등 분할해요. 남는 1원은 모임 멤버 순서로 배분합니다.</Text>
+              {/* 261223_55 (점검 2): 안내는 짧게, 남는 돈 설명은 나누어떨어지지 않을 때만(계산은 그대로 calculateExpenseShares) */}
+              <Text style={[styles.bSmallCenter, expenseFit && styles.bHintFit]}>{['똑같이 나눠요', Number(expenseAmount) > 0 ? remainderLine(Number(expenseAmount), participantIds, group.members) : null].filter(Boolean).join('\n')}</Text>
             </View>
             {twoColumn ? null : expenseKeypad}
             {/* 저장 버튼은 아래 버튼 줄(chrome) 안 — expenseBarAction */}
@@ -6985,7 +6987,7 @@ function AppContent() {
       ) : null}
       {/* 사진·하늘 위에서는 상태바 글자도 밝게(머리줄과 같음). 사진이 지나가면 루트 상태바(테마)로 돌아간다 */}
       <StatusBarPhotoSync under={headerOnPhoto ? 'full' : twoColumn && (screen === 'home' || screen === 'trip') ? 'left' : 'none'} />
-      <GlassHeaderBand scrollY={headerBand.scrollY} topInset={HEADER_STATUS_TOP} fadeStart={photoFadeStart} />
+      <GlassHeaderBand scrollY={headerBand.scrollY} topInset={HEADER_STATUS_TOP} fadeStart={photoFadeStart} left={twoColumn && (screen === 'home' || screen === 'trip') ? leftPaneWidth : 0} />
       <ThemeOverride theme={headerOnPhoto ? photoChromeTheme(theme) : theme}>
       <WithAppStyles render={(hs) => (
       <View style={[hs.headerBar, (isPrimaryTab || groupsTwoColumn) && hs.headerBarPrimary, wideInset > 0 && !bScreen && { left: wideInset, right: wideInset }]}>
@@ -7199,22 +7201,8 @@ function ScreenBackButton({ onPress, disabled = false, bare = false }: { onPress
   }, []);
 
   if (bare) {
-    // v4d H3: 머리줄 뒤로 = 떠 있는 보조 유리 원 44
-    return (
-      <GlassButton
-        tone="secondary"
-        shape="circle"
-        floating
-        onPress={onPress}
-        disabled={disabled}
-        showDisabled={false}
-        style={[styles.backButtonBare, disabled && styles.backButtonDisabled]}
-        accessibilityLabel="뒤로"
-        accessibilityState={{ disabled }}
-      >
-        <Text style={styles.backText}>‹</Text>
-      </GlassButton>
-    );
+    // 261223_55 (점검 1-7): 머리줄 뒤로도 사진·비밀번호 화면과 같은 44 아이콘 버튼(아이콘 24, 선 1.5). 머리줄 좌우 16 → 버튼 왼쪽 12
+    return <View style={styles.backButtonBare}><BIconButton icon="back" label="뒤로" onPress={onPress} disabled={disabled} /></View>;
   }
   // 261222_54c B안 규격 4-1: 로그인·비밀번호 찾기의 왼쪽 위 뒤로 = 44 아이콘 버튼(바탕 없음)
   return <BIconButton icon="back" label="뒤로" onPress={onPress} disabled={disabled} />;
@@ -7898,7 +7886,7 @@ const createAppStyles = (t: Theme) => StyleSheet.create({
   brandTagline: { color: t.glassMuted, fontSize: 8, lineHeight: 12, fontWeight: '700', letterSpacing: 1.05 },
   headerContext: { color: t.ink, fontSize: 14, fontWeight: '700', marginLeft: 10, maxWidth: '55%' },
   backButton: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center', borderRadius: 22, backgroundColor: t.secondaryBg },
-  backButtonBare: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center', borderRadius: 22 },
+  backButtonBare: { marginLeft: LAYOUT.backLeft - 16 },
   backButtonDisabled: { opacity: 0.45 },
   // ---- 위쪽 유리 요약 판 (v4c 시안: 배경 사진이 비치는 빈 공간 + 유리 판) ----
   photoGap: { height: 18 },
@@ -8420,7 +8408,7 @@ const createAppStyles = (t: Theme) => StyleSheet.create({
   bAmountBlock: { alignItems: 'center', marginTop: SPACE.titleTop },
   bAmountRow: { flexDirection: 'row', alignItems: 'baseline', justifyContent: 'center' },
   bAmountInput: { color: t.ink, padding: 0, textAlign: 'right', minWidth: 30, fontVariant: ['tabular-nums'] },
-  bAmountUnit: { ...typeStyle('amountXL', t.isDark), color: t.muted },
+  bAmountUnit: { ...typeStyle('amountXL', t.isDark), color: t.ink },
   bPickLabel: { ...typeStyle('small', t.isDark), color: t.muted, textAlign: 'center', marginTop: SPACE.titleTop, marginBottom: SPACE.smallGap },
   bPillWrap: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', gap: SPACE.smallGap },
   bKeypad: { marginTop: SPACE.titleTop },
@@ -8467,9 +8455,14 @@ const createAppStyles = (t: Theme) => StyleSheet.create({
   bColPane: { maxWidth: undefined },
   bRowCol: { width: '100%', maxWidth: LAYOUT.columnMax, alignSelf: 'center' },
   bRowText: { paddingTop: SPACE.rowTextTop },
+  // 261223_55 (점검 2): 모임·여행 목록 사진 아래 글자 가운데(규격). 상태·금액 줄도 가운데로 모아 사이 16
+  bRowTextCenter: { alignItems: 'center' },
+  bAfterTitle: { marginTop: SPACE.descToContent },
+  bTextCenter: { textAlign: 'center' },
+  bRowLineCenter: { justifyContent: 'center', gap: SPACE.smallGap * 2 },
   bRowLine: { flexDirection: 'row', alignItems: 'baseline', justifyContent: 'space-between', gap: SPACE.smallGap },
   bScenePhoto: { width: '100%', aspectRatio: PHOTO.sceneAspect },
-  bGroupSelected: { backgroundColor: t.selected, borderRadius: ROW.selectedRadius, marginHorizontal: ROW.selectedInset, overflow: 'hidden' },
+  bGroupSelected: { backgroundColor: t.selected, borderRadius: ROW.selectedRadius, marginHorizontal: ROW.selectedInset, overflow: 'hidden', paddingBottom: 16 },
   bCreateBlock: { marginTop: SPACE.descToContent - SPACE.listRowGap, alignItems: 'center', paddingHorizontal: SPACE.side },
   bSkeletonRow: { height: ROW.min, borderRadius: B_RADIUS.band, backgroundColor: t.skeleton },
   bWarnText: { color: t.warnText },

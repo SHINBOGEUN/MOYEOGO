@@ -169,6 +169,8 @@ export function TripPhotos({ accountId, groupId, tripId, photos, coverPhotoId, s
   const { width, height } = useWindowDimensions();
   const [viewerIndex, setViewerIndex] = useState<number | null>(null);
   const [moreOpen, setMoreOpen] = useState(false);
+  // 261223_55: 크게 보기 비율은 불러온 이미지의 실제 크기(높이/폭)로 다시 정한다. 저장된 width·height는 바꾸지 않음
+  const [loadedRatio, setLoadedRatio] = useState<Record<string, number>>({});
   const columns = width >= LAYOUT.twoColumnMinWidth ? PHOTO.gridColsWide : PHOTO.gridCols;
   const cell = Math.floor((width - PHOTO.gridGap * (columns - 1)) / columns);
   const viewerPhoto = viewerIndex !== null ? photos[Math.min(viewerIndex, photos.length - 1)] : undefined;
@@ -246,10 +248,22 @@ export function TripPhotos({ accountId, groupId, tripId, photos, coverPhotoId, s
       >
         {photos.map((photo) => {
           const maxHeight = Math.round(height * PHOTO.viewerMaxRatio);
-          const natural = photo.width && photo.height ? Math.round(width * (photo.height / photo.width)) : maxHeight;
+          const ratio = loadedRatio[photo.id] ?? (photo.width && photo.height ? photo.height / photo.width : undefined);
+          const natural = ratio ? Math.round(width * ratio) : maxHeight;
           return (
             <View key={photo.id} style={{ width }}>
-              {photo.uri ? <Image source={{ uri: photo.uri }} style={{ width, height: Math.min(maxHeight, natural) }} resizeMode="contain" accessibilityIgnoresInvertColors />
+              {photo.uri ? <Image
+                source={{ uri: photo.uri }}
+                style={{ width, height: Math.min(maxHeight, natural) }}
+                resizeMode="contain"
+                accessibilityIgnoresInvertColors
+                onLoad={(event) => {
+                  const { width: w, height: h } = event.nativeEvent.source;
+                  if (!w || !h) return;
+                  const next = h / w;
+                  setLoadedRatio((current) => (current[photo.id] !== undefined && Math.abs(current[photo.id] - next) < 0.001 ? current : { ...current, [photo.id]: next }));
+                }}
+              />
                 : <View style={[styles.skeleton, styles.cellWait, { width, height: maxHeight }]}><Text style={styles.small}>사진 다운로드 대기 중</Text></View>}
               <Text style={[styles.meta, styles.col, styles.viewerMeta]}>{photoStatusLine(photo, shared)}</Text>
             </View>

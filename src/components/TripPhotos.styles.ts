@@ -1,12 +1,12 @@
 import { StyleSheet } from 'react-native';
 import { makeStyleHook } from '../theme/ThemeContext';
-import type { Theme } from '../theme/themes';
+import { PHOTO_BADGE_TEXT, type Theme } from '../theme/themes';
 import { LAYOUT, PHOTO, SPACE, typeStyle } from '../theme/typography';
 
 // B안 규격 8-3 사진 모두 보기·크게 보기 (작업지시 261222_54b). 판·테두리 없음, 사진은 화면 끝까지. 크기는 typography.ts만
 export const useTripPhotosStyles = makeStyleHook((t: Theme) => StyleSheet.create({
   screen: { flex: 1, backgroundColor: t.bg },
-  header: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: SPACE.smallGap / 2, minHeight: LAYOUT.headerBar },
+  header: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: LAYOUT.backLeft, minHeight: LAYOUT.headerBar },
   headerSpacer: { flex: 1 },
   body: { paddingTop: SPACE.titleTop - 14 },
   col: { width: '100%', maxWidth: LAYOUT.columnMax, alignSelf: 'center', paddingHorizontal: SPACE.side, alignItems: 'center' },
@@ -19,7 +19,7 @@ export const useTripPhotosStyles = makeStyleHook((t: Theme) => StyleSheet.create
   cellImage: { width: '100%', height: '100%', backgroundColor: t.skeleton },
   cellWait: { alignItems: 'center', justifyContent: 'center', padding: SPACE.smallGap },
   skeleton: { backgroundColor: t.skeleton },
-  badge: { ...typeStyle('small', t.isDark), color: t.photoText, position: 'absolute', left: SPACE.smallGap, bottom: SPACE.smallGap / 2 },
+  badge: { ...typeStyle('small', t.isDark), color: PHOTO_BADGE_TEXT, position: 'absolute', left: SPACE.smallGap, bottom: SPACE.smallGap / 2 },
   viewer: { flex: 1, justifyContent: 'space-between' },
   viewerMeta: { marginTop: SPACE.smallGap * 2 },
   bar: { alignItems: 'center', paddingTop: LAYOUT.barTop, backgroundColor: t.bg },

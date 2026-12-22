@@ -9,6 +9,7 @@ import { GlassToggle } from './GlassButton';
 import { GlassText } from './GlassText';
 import { SkyBand, useInputFont } from './BParts';
 import { ActionIcon, type ActionIconName } from './ScreenActions';
+import { SHEET_MODAL_PROPS, useSheetBottomInset } from './sheetInsets';
 
 // B안 나머지 화면 부품 (작업지시 261222_54a, 규격 docs/02_디자인/B안_규격.md §4-3·4-4·4-8·4-11).
 // 색은 테마 토큰만, 크기는 src/theme/typography.ts(ROW·SPACE·LAYOUT)만. 판·테두리·그림자 없음(시트만 그림자).
@@ -179,13 +180,14 @@ export function BSheet({ visible, title, onClose, children, footer, closeDisable
 }) {
   const styles = useStyles();
   const { height } = useWindowDimensions();
+  const bottomInset = useSheetBottomInset();
   const close = () => { if (!closeDisabled) onClose(); };
   return (
-    <Modal visible={visible} transparent animationType="slide" onRequestClose={close}>
+    <Modal visible={visible} transparent animationType="slide" onRequestClose={close} {...SHEET_MODAL_PROPS}>
       <ModalGlassScope>
         <View style={styles.backdrop}>
           <Pressable style={StyleSheet.absoluteFill} onPress={close} importantForAccessibility="no" accessibilityElementsHidden />
-          <View style={[styles.sheet, { maxHeight: Math.round(height * 0.88) }]} accessibilityViewIsModal>
+          <View style={[styles.sheet, { maxHeight: Math.round(height * 0.88), paddingBottom: bottomInset }]} accessibilityViewIsModal>
             <Pressable onPress={close} hitSlop={{ top: 10, bottom: 10, left: 40, right: 40 }} style={styles.handleHit} accessibilityRole="button" accessibilityLabel="닫기">
               <View style={styles.handle} />
             </Pressable>

@@ -784,7 +784,12 @@ export const photoCardThemes: Record<ThemeId, Theme> = themes;
 /** B안 규격 §5: 사진(또는 하늘) 위 머리줄이 읽히게 위쪽에 까는 그늘 (검정 .42 → 0). 사진 위 고정 색 */
 export const PHOTO_TOP_SHADE: ThemeGradient = { colors: ['rgba(0,0,0,0.42)', 'rgba(0,0,0,0)'], locations: [0, 1] };
 /** B안 규격 8-3: 사진 모아보기 칸의 "대표"·"나만 보기" 글자 뒤 아래쪽 그늘 (검정 0 → .5, 위→아래) */
-export const PHOTO_BADGE_SHADE: ThemeGradient = { colors: ['rgba(0,0,0,0)', 'rgba(0,0,0,0.5)'], locations: [0, 1] };
+/** 261223_55 (점검 1-4): 칸 아래 40%에 검정 0 → .72 — 밝은 사진 위 "나만 보기"도 4.5 이상 */
+export const PHOTO_BADGE_SHADE: ThemeGradient = { colors: ['rgba(0,0,0,0)', 'rgba(0,0,0,0.72)'], locations: [0, 1] };
+/** 261223_55 (점검 1-5): 밤 내기 그림 뒤 판. 그림 선(betLadderLine 등)이 세 테마 공용이라 밤에만 깐다 */
+export const BET_PLATE = '#C9D2D5';
+/** 사진 칸 배지 글자(그늘 위) */
+export const PHOTO_BADGE_TEXT = '#FFFFFF';
 
 const photoChromeCache = new WeakMap<Theme, Theme>();
 /**

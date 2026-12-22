@@ -780,3 +780,20 @@ export const photoOverlay = { bg: 'rgba(0,0,0,0.55)', text: '#FFFFFF' } as const
  * B안(규격 8-15)은 같은 바탕 그라데이션 위 보통 글자라 고른 테마를 그대로 쓴다. 키는 사용처 호환으로 남김.
  */
 export const photoCardThemes: Record<ThemeId, Theme> = themes;
+
+/** B안 규격 §5: 사진(또는 하늘) 위 머리줄이 읽히게 위쪽에 까는 그늘 (검정 .42 → 0). 사진 위 고정 색 */
+export const PHOTO_TOP_SHADE: ThemeGradient = { colors: ['rgba(0,0,0,0.42)', 'rgba(0,0,0,0)'], locations: [0, 1] };
+
+const photoChromeCache = new WeakMap<Theme, Theme>();
+/**
+ * 사진 위 머리줄(로고·종·뒤로·⋯)용 테마: 글자·아이콘을 photoText로 (규격 1-1, 세 테마 모두 #f0ebe0).
+ * 테마마다 한 객체만 만들어 makeStyleHook 캐시가 그대로 듣게 한다.
+ */
+export function photoChromeTheme(t: Theme): Theme {
+  let derived = photoChromeCache.get(t);
+  if (!derived) {
+    derived = { ...t, ink: t.photoText, onSecondaryGlass: t.photoText, statusBar: 'light' };
+    photoChromeCache.set(t, derived);
+  }
+  return derived;
+}

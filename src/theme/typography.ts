@@ -1,0 +1,114 @@
+// B안 글자·간격·배치 토큰 (작업지시 261222_53). 정본 docs/02_디자인/B안_규격.md §2(글자) §3(간격) §5(사진) §7(접음·펼침).
+// 화면 코드는 크기를 직접 쓰지 않고 여기 이름만 쓴다. 색은 themes.ts.
+// React Native import 금지 — node 단위 테스트에서 직접 읽는다.
+
+export type TypeName = 'title' | 'section' | 'amountXL' | 'amountL' | 'body' | 'list' | 'meta' | 'metaStrong' | 'small' | 'button' | 'buttonSm' | 'tab';
+
+type Weight = '300' | '400' | '500' | '600';
+type TypeSpec = { size: number; line: number; track: number; night: Weight; light: Weight };
+
+/** 규격 §2 표 그대로. night = 밤, light = 낮·노을(한 단계 굵게) */
+export const TYPE: Record<TypeName, TypeSpec> = {
+  title: { size: 30, line: 40, track: -0.9, night: '300', light: '400' },
+  section: { size: 21, line: 30, track: -0.4, night: '300', light: '400' },
+  amountXL: { size: 52, line: 62, track: -2.3, night: '300', light: '400' },
+  amountL: { size: 46, line: 58, track: -1.8, night: '300', light: '400' },
+  body: { size: 17, line: 27, track: 0, night: '400', light: '500' },
+  list: { size: 18, line: 27, track: 0, night: '400', light: '500' },
+  meta: { size: 15, line: 25, track: 0, night: '400', light: '400' },
+  metaStrong: { size: 15, line: 25, track: 0, night: '500', light: '600' },
+  small: { size: 14, line: 21, track: 0, night: '400', light: '400' },
+  button: { size: 17, line: 24, track: 0, night: '600', light: '600' },
+  buttonSm: { size: 15, line: 22, track: 0, night: '400', light: '500' },
+  tab: { size: 12, line: 16, track: 0, night: '400', light: '400' },
+};
+
+/** 글자 스타일 (색 없음). isDark = 밤 */
+export function typeStyle(name: TypeName, isDark: boolean): { fontSize: number; lineHeight: number; letterSpacing: number; fontWeight: Weight } {
+  const spec = TYPE[name];
+  return { fontSize: spec.size, lineHeight: spec.line, letterSpacing: spec.track, fontWeight: isDark ? spec.night : spec.light };
+}
+
+/** 금액이 좁을 때 줄이는 최소 크기 (규격 §2) */
+export const AMOUNT_MIN_SIZE = 30;
+
+/** 규격 §3 간격 */
+export const SPACE = {
+  side: 24,
+  titleTop: 26,
+  titleToDesc: 6,
+  descToContent: 36,
+  section: 56,
+  scene: 44,
+  listRowGap: 34,
+  endWithTabs: 100,
+  endWithBar: 120,
+  smallGap: 8,
+  sectionTitleBelow: 22,
+  rowTextTop: 12,
+} as const;
+
+/** 규격 §3 모서리 (사진 0, 작은 사진 4, 알약 23, 알림 띠 14) */
+export const B_RADIUS = { smallPhoto: 4, pill: 23, band: 14, padKey: 29 } as const;
+
+/** 규격 §5 사진 비율·크기 */
+export const PHOTO = {
+  /** 홈 대표: 화면 높이의 59%, 250~520 */
+  heroRatio: 0.59,
+  heroMin: 250,
+  heroMax: 520,
+  /** 사진 없는 여행 하늘: 59%, 240~500 */
+  skyMin: 240,
+  skyMax: 500,
+  /** 여행 상세 장면 1.85:1, 세로 사진 1:1 */
+  sceneAspect: 1.85,
+  /** 여행 줄·정산 위 2.2:1 */
+  rowAspect: 2.2,
+  /** 펼친 화면 정산 위 사진 최대 높이(화면 비율) */
+  settleMaxRatio: 0.32,
+  /** 사진 위 머리줄 그늘 높이 */
+  shadeHeight: 120,
+} as const;
+
+/** 규격 §4-2·4-3·지출 입력 */
+export const FORM = {
+  pillHeight: 46,
+  pillMinWidth: 58,
+  pillPadX: 16,
+  chipHeight: 44,
+  whatHeight: 48,
+  whatSize: 19,
+  padKey: 58,
+  padKeyWide: 64,
+  padKeyShort: 44,
+  padKeySize: 26,
+  padKeySizeShort: 22,
+  padIcon: 26,
+  /** 이 높이보다 낮으면 금액 더하기 줄을 숨긴다 (규격 8-8) */
+  quickAmountMinHeight: 760,
+  /** 이 높이 이하 폰은 숫자판 44·금액 40 */
+  shortPhoneHeight: 640,
+  amountShort: 40,
+} as const;
+
+/** 규격 §7 펼친 화면 */
+export const LAYOUT = {
+  /** 이 폭부터 홈·여행 상세·지출 입력은 두 칸 */
+  twoColumnMinWidth: 680,
+  leftRatio: 0.48,
+  rightPadX: 32,
+  /** 한 줄 화면 가운데 최대 폭(좌우 24 포함 전 내용 폭) */
+  columnMax: 540,
+  /** 긴 버튼 최대 폭 (두 칸 화면 아래 버튼 줄은 320) */
+  longMax: 420,
+  longMaxTwoColumn: 320,
+  /** 아래 버튼 줄 패딩 12 8 22 */
+  barTop: 12,
+  barSide: 8,
+  barBottom: 22,
+  /** 폭 360 근처에서 긴 버튼이 잘리면 양옆 여백 16→10 */
+  barNarrowWidth: 380,
+  /** 여행 상세 펼침 작은 사진 3칸 사이 4 */
+  thumbGap: 4,
+  selectedEdge: 2,
+} as const;

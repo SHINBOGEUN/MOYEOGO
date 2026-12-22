@@ -5,6 +5,7 @@ import { makeStyleHook, useTheme } from '../theme/ThemeContext';
 import type { Theme } from '../theme/themes';
 import { wideColumnInset } from '../domain/screenActions';
 import { ACTION } from './actionTokens';
+import { LAYOUT } from '../theme/typography';
 import { GlassButton, GlassPill, useGlassButtonTextColor } from './GlassButton';
 import { GLASS_SHEET_RADIUS, GlassSurface, ModalGlassScope } from './GlassSurface';
 import { GlassText } from './GlassText';
@@ -86,8 +87,10 @@ export function PrimaryAction({ label, icon, onPress, tone = 'primary', disabled
 }
 
 // ── 작은 유리 버튼 (높이 44, 아이콘+글자, 원칙 5) ──
-export function SmallAction({ label, icon, onPress, disabled = false, danger = false, floating = true, accessibilityLabel, accessibilityHint, style }: {
+export function SmallAction({ label, icon, onPress, disabled = false, danger = false, accent = false, floating = true, accessibilityLabel, accessibilityHint, style }: {
   label: string;
+  /** 261222_53 B안: 이어지는 글자 버튼·할 일 버튼(송금 완료 등) = 글자 accent */
+  accent?: boolean;
   /** 보이는 글자가 짧을 때 스크린리더 이름(예: "추가" → "지출 추가") */
   accessibilityLabel?: string;
   icon?: ActionIconName;
@@ -102,7 +105,7 @@ export function SmallAction({ label, icon, onPress, disabled = false, danger = f
   const styles = useStyles();
   const { theme } = useTheme();
   const base = useGlassButtonTextColor('secondary');
-  const color = disabled ? theme.disabledText : danger ? (floating ? theme.dangerOnGlass : theme.dangerText) : base;
+  const color = disabled ? theme.disabledText : danger ? (floating ? theme.dangerOnGlass : theme.dangerText) : accent ? theme.accent : base;
   return (
     <GlassButton
       tone="secondary"
@@ -288,7 +291,8 @@ export function MoreSheet({ visible, title, items, onClose }: {
 
 const useStyles = makeStyleHook((t: Theme) => StyleSheet.create({
   row: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8 },
-  primary: { alignSelf: 'stretch', minHeight: ACTION.primaryHeight, paddingHorizontal: 18, marginTop: 4, marginBottom: ACTION.primaryGapBelow },
+  // B안 규격 4-1: 긴 버튼 폭은 좌우 24 남기고 전체, 최대 420 (261222_53)
+  primary: { alignSelf: 'center', width: '100%', maxWidth: LAYOUT.longMax, minHeight: ACTION.primaryHeight, paddingHorizontal: 18, marginTop: 4, marginBottom: ACTION.primaryGapBelow },
   primaryText: { fontSize: ACTION.primaryFontSize, fontWeight: '800' },
   small: { alignSelf: 'center', minHeight: ACTION.smallHeight, paddingHorizontal: 16 },
   smallText: { fontSize: ACTION.smallFontSize, fontWeight: '800' },

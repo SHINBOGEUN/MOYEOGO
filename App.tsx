@@ -63,7 +63,8 @@ import { createExpense, nextExpenseFormAfterSave } from './src/domain/expenseCre
 import { createSingleFlight } from './src/domain/singleFlight';
 import { getExpenseCreatorName } from './src/domain/expenseAttribution';
 import { makeStyleHook, ThemeOverride, ThemeProvider, useTheme } from './src/theme/ThemeContext';
-import { photoCardThemes, THEME_ORDER, themes, type Theme, type ThemeId } from './src/theme/themes';
+import { photoCardThemes, THEME_MODE_LABEL, THEME_MODE_ORDER, themes, type Theme, type ThemeMode } from './src/theme/themes';
+import { AppFontsProvider } from './src/theme/AppFonts';
 import { getTripPhase } from './src/domain/tripLifecycle';
 import { DEFAULT_EXPENSE_REMINDER_SETTINGS, EXPENSE_REMINDER_KIND, expenseReminderDay, planExpenseReminders, shouldOfferReminderPrompt, type ExpenseReminderSettings } from './src/domain/expenseReminder';
 import { ensureExpenseReminderPermission, getExpenseReminderPermissionState, loadExpenseReminderSettings, resetExpenseReminderSync, saveExpenseReminderSettings, syncExpenseReminders } from './src/data/expenseReminder';
@@ -150,11 +151,11 @@ WebBrowser.maybeCompleteAuthSession();
 const ENABLE_MAP_TAB = false;
 const ENABLE_MAP_POC = false;
 
-// 떠 있는 하단 탭 알약 (v3 구성안 §4): 좌우 16 · 아래 20 · 높이 62
-const BOTTOM_NAV_SIDE = 16;
+// 하단 탭 막대 (261222_52 B안 .nav): 화면 폭 전체, 높이 64 + 아래 여백 20(제스처 막대 자리, 막대 바탕이 채움), 위 1px 선
+const BOTTOM_NAV_SIDE = 0;
 const BOTTOM_NAV_GAP = 20;
-const BOTTOM_NAV_HEIGHT = 62;
-// 목록 끝 여백 = 탭 높이 + 18 + 16 (마지막 항목도 탭 위에서 끝까지 보임)
+const BOTTOM_NAV_HEIGHT = 64;
+// 목록 끝 여백 = 탭 높이 + 아래 여백 + 16 (마지막 항목도 탭 위에서 끝까지 보임)
 const BOTTOM_NAV_CONTENT_PADDING = BOTTOM_NAV_HEIGHT + BOTTOM_NAV_GAP + 16;
 // 내기 시작 막대(높이 약 74 + 아래 14) 뒤로 내용이 숨지 않게
 const TRIP_BET_BAR_SPACE = 110;
@@ -2744,7 +2745,7 @@ function AppContent() {
   const unreadNotificationCount = friendNotifications.filter((notification) => !notification.read_at).length + groupNotifications.filter((notification) => !notification.readAt).length;
   const renderBellButton = (atIntro = false) => <Pressable onPress={openNotifications} style={[styles.headerBellButton, atIntro && styles.introBellButton]} accessibilityRole="button" accessibilityLabel={`알림${unreadNotificationCount ? `, 읽지 않은 알림 ${unreadNotificationCount}개` : ''}`} accessibilityState={{ selected: screen === 'notifications' }}>
     <View style={styles.bellIcon}><View style={styles.bellBody} /><View style={styles.bellClapper} /></View>
-    {unreadNotificationCount ? <View style={styles.headerBellBadge}><Text style={styles.headerBellBadgeText}>{Math.min(99, unreadNotificationCount)}</Text></View> : null}
+    {unreadNotificationCount ? <View style={styles.headerBellBadge} /> : null}
   </Pressable>;
 
   const openFriendNotification = (notification: FriendNotification) => {
@@ -3175,7 +3176,7 @@ function AppContent() {
 
       <SectionHeadingPill style={styles.accountSectionHeadingPill}><Text style={styles.accountSectionHeading} accessibilityRole="header">화면 테마</Text></SectionHeadingPill>
       <ThemePickerCard />
-      <GlassReduceToggleCard />
+      {/* 261222_52 B안: 유리 효과가 없어 "유리 효과 줄이기" 카드는 숨김(GlassReduceToggleCard는 남김) */}
 
       {legacyMigration === 'error' || legacyMigration?.groups.length ? (
         <SecondaryButton title="이 휴대폰 기록 이전" onPress={openLocalMigration} />
@@ -6837,12 +6838,9 @@ function AppContent() {
       <MoreSheet visible={moreSheetOpen && moreSheetItems.length > 0} items={moreSheetItems} onClose={() => setMoreSheetOpen(false)} />
       <MoreSheet visible={homeGroupPickOpen && screen === 'home'} title="어느 모임의 여행인가요?" items={homeGroupPickItems} onClose={() => setHomeGroupPickOpen(false)} />
       {shouldShowBottomNavigation ? (
-        <GlassSurface
-          kind="panel"
-          radius={BOTTOM_NAV_HEIGHT / 2}
-          style={styles.bottomNavigation}
-          accessibilityRole="tablist"
-        >
+        <View style={styles.bottomNavigation}>
+          {/* B안 규격 §6: 바탕은 폭 전체, 다섯 칸은 가운데 최대 520 */}
+          <View style={styles.bottomNavigationRow} accessibilityRole="tablist">
           {primaryTabs.map((tab) => {
             const selected = activeTab === tab.id;
             // 지도 탭은 개발 전까지 보이되 이동하지 않는다 (ENABLE_MAP_TAB). 누르면 토스트, 접근성 상태는 disabled
@@ -6863,7 +6861,6 @@ function AppContent() {
                 accessibilityLabel={tabDisabled ? `${tab.label}, 준비 중` : tab.label}
                 accessibilityState={tabDisabled ? { selected: false, disabled: true } : { selected }}
               >
-                {showCapsule ? <View style={styles.tabSelectedCapsule} pointerEvents="none" /> : null}
                 <View style={[styles.tabIconWrap, tabDisabled && styles.tabIconDisabled]}>
                   <NavigationIcon tab={tab.id} active={showCapsule} />
                   {tab.id === 'friends' && (socialData?.requests ?? []).some((request) => request.direction === 'incoming') ? <View style={styles.navFriendBadge} /> : null}
@@ -6878,7 +6875,8 @@ function AppContent() {
               </Pressable>
             );
           })}
-        </GlassSurface>
+          </View>
+        </View>
       ) : null}
       <ExpenseReminderPromptSheet
         visible={expenseReminderPromptOpen}
@@ -7457,36 +7455,42 @@ function TripPhaseBadge({ phase, inPanel = false }: { phase: 'planned' | 'inProg
   return <View style={[styles.tripPhaseBadge, inPanel && styles.tripPhaseBadgeInPanel, phaseStyle]}><Text variant={chipHalo} style={[styles.tripPhaseBadgeText, inPanel && styles.tripPhaseBadgeTextInPanel]}>{label}</Text></View>;
 }
 
-// 설정 > 화면 테마. 미리보기는 현재 테마와 무관하게 각 테마 자기 토큰으로 그린다.
+// 설정 > 화면 테마 (261222_52 B안): 휴대폰 따라가기(기본)·낮·노을·밤. 미리보기는 현재 테마와 무관하게 각 테마 자기 토큰으로 그린다.
 function ThemePickerCard() {
   const styles = useAppStyles();
-  const { themeId, setThemeId } = useTheme();
+  const { themeMode, setThemeMode } = useTheme();
+  const preview = (option: Theme) => (
+    <View style={[styles.themePreview, { backgroundColor: option.bgGradient.colors[0] }]}>
+      <View style={[styles.themePreviewTitleBar, { backgroundColor: option.ink }]} />
+      <View style={[styles.themePreviewTextBar, { backgroundColor: option.muted }]} />
+      <View style={[styles.themePreviewButton, { backgroundColor: option.primary }]} />
+    </View>
+  );
   return (
     <GlassCard style={styles.accountSettingsCard}>
       <Text style={styles.accountRowDescription}>누르면 바로 바뀌어요. 이 휴대폰에만 저장돼요.</Text>
       <View style={styles.themeOptions} accessibilityRole="radiogroup">
-        {THEME_ORDER.map((id) => {
-          const option = themes[id];
-          const checked = id === themeId;
-          const note = option.default ? '기본' : option.isDark ? '다크' : '';
+        {THEME_MODE_ORDER.map((mode: ThemeMode) => {
+          const checked = mode === themeMode;
+          const name = THEME_MODE_LABEL[mode];
+          const note = mode === 'system' ? '기본 · 밝으면 낮, 어두우면 밤' : '';
           return (
             <Pressable
-              key={id}
-              onPress={() => setThemeId(id)}
+              key={mode}
+              onPress={() => setThemeMode(mode)}
               style={[styles.themeOption, checked && styles.themeOptionSelected]}
               accessibilityRole="radio"
               accessibilityState={{ checked }}
-              accessibilityLabel={`화면 테마 ${option.name}${note ? `, ${note}` : ''}`}
+              accessibilityLabel={`화면 테마 ${name}${note ? `, ${note}` : ''}`}
             >
-              <View style={[styles.themePreview, { backgroundColor: option.bg }]}>
-                <View style={[styles.themePreviewCard, { backgroundColor: option.surface, borderColor: option.surfaceEdge }]}>
-                  <View style={[styles.themePreviewTitleBar, { backgroundColor: option.ink }]} />
-                  <View style={[styles.themePreviewTextBar, { backgroundColor: option.muted }]} />
+              {mode === 'system' ? (
+                <View style={styles.themePreviewSplit}>
+                  <View style={styles.themePreviewHalf}>{preview(themes.day)}</View>
+                  <View style={styles.themePreviewHalf}>{preview(themes.night)}</View>
                 </View>
-                <View style={[styles.themePreviewButton, { backgroundColor: option.primary }]} />
-              </View>
-              <Text style={styles.themeOptionName} maxFontSizeMultiplier={1.3}>{option.name}</Text>
-              <Text style={styles.themeOptionNote} maxFontSizeMultiplier={1.3}>{note}</Text>
+              ) : preview(themes[mode])}
+              <Text style={styles.themeOptionName} maxFontSizeMultiplier={1.3}>{name}</Text>
+              {note ? <Text style={styles.themeOptionNote} maxFontSizeMultiplier={1.3}>{note}</Text> : null}
               {checked ? <View style={styles.themeOptionCheck}><Text style={styles.themeOptionCheckMark}>✓</Text></View> : null}
             </Pressable>
           );
@@ -7535,10 +7539,13 @@ function ThemedRoot() {
 }
 
 export default function App() {
+  // B안 글꼴(IBM Plex Sans KR)을 읽은 뒤 그린다. 실패·2.5초 초과 → 시스템 글꼴로 연다
   return (
     <ThemeProvider>
       <GlassPrefsProvider>
-        <ThemedRoot />
+        <AppFontsProvider>
+          <ThemedRoot />
+        </AppFontsProvider>
       </GlassPrefsProvider>
     </ThemeProvider>
   );
@@ -7564,18 +7571,19 @@ const glassChip = (t: Theme, fill: string): ViewStyle => ({
 });
 
 const createAppStyles = (t: Theme) => StyleSheet.create({
-  themeOptions: { flexDirection: 'row', gap: 10, marginTop: 12 },
-  themeOption: { flex: 1, minHeight: 150, borderRadius: 16, borderWidth: 2.5, borderColor: 'transparent', padding: 4, paddingBottom: 8 },
-  themeOptionSelected: { borderColor: t.primary },
-  themePreview: { height: 96, borderRadius: 12, overflow: 'hidden', padding: 8, justifyContent: 'space-between' },
-  themePreviewCard: { borderRadius: 8, borderWidth: 1, padding: 6, gap: 4 },
-  themePreviewTitleBar: { width: '70%', height: 6, borderRadius: 3 },
-  themePreviewTextBar: { width: '45%', height: 4, borderRadius: 2, opacity: 0.8 },
-  themePreviewButton: { height: 12, borderRadius: 6 },
-  themeOptionName: { color: t.ink, fontSize: 14, fontWeight: '700', marginTop: 8, marginHorizontal: 2 },
-  themeOptionNote: { color: t.glassMuted, fontWeight: '700', fontSize: 12, minHeight: 16, marginTop: 2, marginHorizontal: 2 },
-  themeOptionCheck: { position: 'absolute', top: -8, right: -8, width: 24, height: 24, borderRadius: 12, backgroundColor: t.primary, alignItems: 'center', justifyContent: 'center' },
-  themeOptionCheckMark: { color: t.onPrimary, fontSize: 13, fontWeight: '800' },
+  themeOptions: { flexDirection: 'row', flexWrap: 'wrap', gap: 10, marginTop: 12 },
+  themeOption: { flexBasis: '46%', flexGrow: 1, borderRadius: 16, borderWidth: 2, borderColor: t.line, padding: 4, paddingBottom: 10 },
+  themeOptionSelected: { borderColor: t.amount },
+  themePreview: { height: 72, borderRadius: 12, overflow: 'hidden', padding: 10, justifyContent: 'center', alignItems: 'center', gap: 6 },
+  themePreviewSplit: { flexDirection: 'row', borderRadius: 12, overflow: 'hidden' },
+  themePreviewHalf: { flex: 1 },
+  themePreviewTitleBar: { width: '60%', height: 6, borderRadius: 3 },
+  themePreviewTextBar: { width: '40%', height: 4, borderRadius: 2, opacity: 0.8 },
+  themePreviewButton: { width: '80%', height: 12, borderRadius: 6 },
+  themeOptionName: { color: t.ink, fontSize: 15, fontWeight: '500', marginTop: 8, marginHorizontal: 4 },
+  themeOptionNote: { color: t.glassMuted, fontSize: 12, marginTop: 2, marginHorizontal: 4 },
+  themeOptionCheck: { position: 'absolute', top: -8, right: -8, width: 24, height: 24, borderRadius: 12, backgroundColor: t.amount, alignItems: 'center', justifyContent: 'center' },
+  themeOptionCheckMark: { color: t.bg, fontSize: 13, fontWeight: '600' },
   safeArea: {
     flex: 1,
     backgroundColor: 'transparent',
@@ -7593,7 +7601,8 @@ const createAppStyles = (t: Theme) => StyleSheet.create({
   headerBarTitle: { minWidth: 0, flexShrink: 1, color: t.ink, fontSize: 16, fontWeight: '800' },
   headerFlexSpacer: { flex: 1 },
   headerGlassCircle: { width: FLOATING_HEADER_SIZE, height: FLOATING_HEADER_SIZE, borderRadius: FLOATING_HEADER_SIZE / 2 },
-  bottomActionBar: { position: 'absolute', left: 0, right: 0, bottom: 0, borderBottomLeftRadius: 0, borderBottomRightRadius: 0, paddingHorizontal: 16, paddingTop: 8 },
+  // B안 규격 4-7: bg 바탕, 위 12 좌우 8 (아래 22 + 안전 영역은 기존 계산 유지)
+  bottomActionBar: { position: 'absolute', left: 0, right: 0, bottom: 0, borderRadius: 0, backgroundColor: t.bg, paddingHorizontal: 8, paddingTop: 12 },
   floatingHeaderCirclePress: { width: FLOATING_HEADER_SIZE, height: FLOATING_HEADER_SIZE, borderRadius: FLOATING_HEADER_SIZE / 2, alignItems: 'center', justifyContent: 'center' },
   floatingHeaderSpacer: { width: FLOATING_HEADER_SIZE, height: FLOATING_HEADER_SIZE },
   authGateHeader: { height: 64, flexDirection: 'row', alignItems: 'center', paddingHorizontal: 26 },
@@ -7609,11 +7618,13 @@ const createAppStyles = (t: Theme) => StyleSheet.create({
   authWordmark: { color: t.ink, fontFamily: Platform.select({ ios: 'AvenirNext-DemiBold', android: 'sans-serif-condensed', default: 'sans-serif' }), fontSize: 32, lineHeight: 40, fontWeight: '800', letterSpacing: -1 },
   authCard: { padding: 18, paddingBottom: 0, marginBottom: 6 },
   authPhotoRoot: { flex: 1 },
-  authPhotoScrim: { ...StyleSheet.absoluteFill, backgroundColor: t.photoScrimBottom },
+  // 261222_52 B안: 로그인도 바탕 그라데이션 위 보통 글자라 어둡게 덮지 않는다(veil = 투명)
+  authPhotoScrim: { ...StyleSheet.absoluteFill, backgroundColor: t.veil },
   headerAccountButton: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
   headerBellButton: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
   introBellButton: { marginLeft: 'auto' },
-  headerBellBadge: { position: 'absolute', top: 2, right: 0, minWidth: 17, height: 17, paddingHorizontal: 3, borderRadius: 9, backgroundColor: t.danger, alignItems: 'center', justifyContent: 'center' },
+  // B안 규격 4-5: 읽지 않은 알림 = 종 오른쪽 위 8 점 accent (숫자는 읽어 주는 이름에만)
+  headerBellBadge: { position: 'absolute', top: 8, right: 8, width: 8, height: 8, borderRadius: 4, backgroundColor: t.accent },
   headerBellBadgeText: { color: t.onDanger, fontSize: 10, fontWeight: '800' },
   headerAvatar: { width: 36, height: 36, borderRadius: 18, overflow: 'hidden', backgroundColor: t.primaryPale, alignItems: 'center', justifyContent: 'center' },
   headerAvatarImage: { width: 36, height: 36 },
@@ -7835,18 +7846,17 @@ const createAppStyles = (t: Theme) => StyleSheet.create({
   journalTripAmountBlock: { alignItems: 'flex-end' },
   journalTripAmount: { color: t.ink, fontFamily: t.headingFamily, fontSize: 12, fontWeight: '800' },
   journalTripPeople: { color: t.glassMuted, fontWeight: '700', fontSize: 10, marginTop: 2 },
-  bottomNavigation: { position: 'absolute', left: BOTTOM_NAV_SIDE, right: BOTTOM_NAV_SIDE, bottom: BOTTOM_NAV_GAP, height: BOTTOM_NAV_HEIGHT, flexDirection: 'row', alignItems: 'center', paddingHorizontal: 6, paddingVertical: 5 },
+  bottomNavigation: { position: 'absolute', left: BOTTOM_NAV_SIDE, right: BOTTOM_NAV_SIDE, bottom: 0, height: BOTTOM_NAV_HEIGHT + BOTTOM_NAV_GAP, paddingBottom: BOTTOM_NAV_GAP, alignItems: 'center', paddingHorizontal: 6, backgroundColor: t.chrome, borderTopWidth: t.isDark ? 0 : 1, borderTopColor: t.chromeHair },
+  bottomNavigationRow: { flex: 1, width: '100%', maxWidth: 520, flexDirection: 'row', alignItems: 'center' },
   tabItem: { flex: 1, minWidth: 0, alignSelf: 'stretch', alignItems: 'center', justifyContent: 'center' },
-  // 선택 = 안쪽 tabSelected 알약 + tabIconOn 글자 800 (v3 구성안 §4)
-  // 고른 탭 = 밝은 유리 캡슐 (v4c §1·§10, 렌즈 없음)
-  tabSelectedCapsule: { ...StyleSheet.absoluteFill, borderRadius: 999, ...glassChip(t, t.glassTabSelected) },
+  // 고른 탭 = 글자·아이콘 색만 tabIconOn(낮·노을 금액색, 밤 등불색) + 600 (B안 .nav [aria-current], 캡슐 없음)
   tabIconWrap: { width: 26, height: 24, alignItems: 'center', justifyContent: 'center' },
   tabIconDisabled: { opacity: 0.5 },
-  navIcon: { width: 22, height: 22, tintColor: t.tabIcon },
+  navIcon: { width: 24, height: 24, tintColor: t.tabIcon },
   activeNavIcon: { tintColor: t.tabIconOn },
   navFriendBadge: { position: 'absolute', width: 8, height: 8, borderRadius: 4, top: -1, right: -1, backgroundColor: t.navSelectedDot, borderWidth: 1, borderColor: t.surface },
-  tabLabel: { color: t.tabIcon, fontSize: 12, fontWeight: '700', marginTop: 2, paddingHorizontal: 2 },
-  activeTabLabel: { color: t.glassTabOn, fontWeight: '800' },
+  tabLabel: { color: t.tabIcon, fontSize: 12, fontWeight: '400', marginTop: 3, paddingHorizontal: 2 },
+  activeTabLabel: { color: t.glassTabOn, fontWeight: '600' },
   tabLabelDisabled: { color: t.disabledText },
   // 맨 배경(유리 밖) 위 작은 글자: ink만 (디자인가이드, 261216_11). 유리 위에서도 쓰는 스타일에 덧씌움
   onBareInk: { color: t.ink },

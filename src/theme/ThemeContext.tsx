@@ -1,41 +1,64 @@
 import Storage from 'expo-sqlite/kv-store';
 import { createContext, useCallback, useContext, useMemo, useState, type ReactNode } from 'react';
-import { DEFAULT_THEME_ID, THEME_STORAGE_KEY, parseThemeId, themes, type Theme, type ThemeId } from './themes';
+import { useColorScheme } from 'react-native';
+import {
+  DEFAULT_THEME_ID,
+  DEFAULT_THEME_MODE,
+  THEME_STORAGE_KEY,
+  migrateStoredThemeMode,
+  resolveThemeId,
+  themes,
+  type Theme,
+  type ThemeId,
+  type ThemeMode,
+} from './themes';
 
 type ThemeContextValue = {
   theme: Theme;
+  /** 지금 그리는 테마(휴대폰 따라가기면 낮·밤 중 하나) */
   themeId: ThemeId;
+  /** 설정에서 고른 값 (system·day·dusk·night) */
+  themeMode: ThemeMode;
+  setThemeMode: (mode: ThemeMode) => void;
+  /** 옛 이름 호환: 특정 테마로 고정 */
   setThemeId: (id: ThemeId) => void;
 };
 
 const ThemeContext = createContext<ThemeContextValue>({
   theme: themes[DEFAULT_THEME_ID],
   themeId: DEFAULT_THEME_ID,
+  themeMode: DEFAULT_THEME_MODE,
+  setThemeMode: () => undefined,
   setThemeId: () => undefined,
 });
 
-function readStoredThemeId(): ThemeId {
+function readStoredThemeMode(): ThemeMode {
   try {
-    return parseThemeId(Storage.getItemSync(THEME_STORAGE_KEY));
+    const stored = Storage.getItemSync(THEME_STORAGE_KEY);
+    const { mode, rewrite } = migrateStoredThemeMode(stored);
+    // 옛 값(A·B·C)·깨진 값은 새 이름으로 한 번 다시 저장한다. 실패해도 읽은 값으로 계속
+    if (rewrite) Storage.setItem(THEME_STORAGE_KEY, mode).catch(() => undefined);
+    return mode;
   } catch {
-    return DEFAULT_THEME_ID;
+    return DEFAULT_THEME_MODE;
   }
 }
 
 export function ThemeProvider({ children }: { children: ReactNode }) {
   // 시작 시 동기로 읽어 첫 화면부터 저장된 테마 → 깜빡임 없음
-  const [themeId, setThemeIdState] = useState<ThemeId>(readStoredThemeId);
+  const [themeMode, setThemeModeState] = useState<ThemeMode>(readStoredThemeMode);
+  const colorScheme = useColorScheme();
+  const themeId = resolveThemeId(themeMode, colorScheme);
 
-  const setThemeId = useCallback(
-    (next: ThemeId) => {
-      if (next === themeId) return;
-      setThemeIdState(next);
-      Storage.setItem(THEME_STORAGE_KEY, next).catch(() => undefined);
-    },
-    [themeId],
+  const setThemeMode = useCallback((next: ThemeMode) => {
+    setThemeModeState(next);
+    Storage.setItem(THEME_STORAGE_KEY, next).catch(() => undefined);
+  }, []);
+
+  const value = useMemo(
+    () => ({ theme: themes[themeId], themeId, themeMode, setThemeMode, setThemeId: setThemeMode }),
+    [themeId, themeMode, setThemeMode],
   );
-
-  const value = useMemo(() => ({ theme: themes[themeId], themeId, setThemeId }), [themeId, setThemeId]);
 
   return <ThemeContext.Provider value={value}>{children}</ThemeContext.Provider>;
 }

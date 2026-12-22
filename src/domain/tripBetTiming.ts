@@ -1,0 +1,155 @@
+// 여행 내기 연출 시간표 한 곳. 화면 코드에 숫자를 흩지 않고 여기 값만 쓴다(단위 ms, 각도는 도).
+// 정본: docs/02_디자인/여행내기_구성안.md v2 §4(연출 시간표)·§5·§6. 시연 뒤 다듬을 때도 여기만 바꾼다.
+
+/** 룰렛 한 판의 구간 시간(구성안 §4-1 v3 표). 판은 한 방향·감속만(되감기·되돌기·기어가기 없음) */
+export type RouletteSpinTiming = {
+  accelMs: number;
+  cruiseMs: number;
+  decelMs: number;
+  /** 감속 곡선 v = 최고 × (1 − q)^decelPower → 0 */
+  decelPower: number;
+  /** 최고 속도 목표(도/초). 바퀴 수는 이 속도에 맞춰 자동 */
+  topSpeedDegPerSec: number;
+  minTurns: number;
+};
+
+export const TRIP_BET_TIMING = {
+  roulette: {
+    first: { accelMs: 600, cruiseMs: 1600, decelMs: 7600, decelPower: 2.2, topSpeedDegPerSec: 820, minTurns: 6 } as RouletteSpinTiming,
+    next: { accelMs: 350, cruiseMs: 500, decelMs: 3800, decelPower: 2.0, topSpeedDegPerSec: 620, minTurns: 3 } as RouletteSpinTiming,
+    /** 네이티브 회전·바늘 키프레임 간격(60fps) */
+    keyframeStepMs: 1000 / 60,
+    /** 해설·이름표가 켜지는 시점(판 끝까지 남은 시간) */
+    slowTalkBeforeEndMs: 4600,
+    nowLabelBeforeEndMs: 3200,
+    finalTalkBeforeEndMs: 1800,
+    /** 핀 진동(Android): 이 속도(도/초)보다 느릴 때 핀마다 짧게 / 더 느리면 조금 길게 */
+    tickBelowDegPerSec: 320,
+    tickMs: 6,
+    tickStrongBelowDegPerSec: 90,
+    tickStrongMs: 12,
+    /** 바늘-핀: 닿는 구간 c = min(칸 × contactRatio, contactMaxDeg), 최대 휨, 넘은 뒤 감쇠 진동(크기 base + speedK/속도, 최대 max) */
+    needle: {
+      contactRatio: 0.4,
+      contactMaxDeg: 7,
+      bendDeg: 26,
+      kickBaseDeg: 4,
+      kickMaxDeg: 14,
+      kickSpeedK: 240,
+      kickMinSpeed: 60,
+      decayPerSec: 14,
+      freqRadPerSec: 38,
+      kickWindowMs: 500,
+      /** 멈춘 뒤 바늘만 제자리로 */
+      settleMs: 300,
+    },
+    /** 전구: 돌 때 반씩 교대로 깜빡(반주기) / 꺼진 쪽 투명도 / 멈추면 3번 깜빡 */
+    bulbBlinkMs: 250,
+    bulbDimOpacity: 0.25,
+    bulbStopFlashes: 3,
+    bulbStopFlashMs: 150,
+    /** 멈춘 뒤 나머지 조각 흐림 */
+    dimOthersMs: 400,
+    dimOthersOpacity: 0.35,
+    /** 멈춤 뒤 쉼(마지막 판 / 다음 판 있을 때) → 0.2초 사라짐 → 다시 그림(0.2초 나타남) → 0.3초 쉼 → 다음 판 */
+    holdAfterLastStopMs: 900,
+    holdAfterStopMs: 1100,
+    wheelFadeMs: 200,
+    redrawPauseMs: 300,
+  },
+  ladder: {
+    /** 섞는 중 가림막 유지 → 사라짐 */
+    coverHoldMs: 1000,
+    coverFadeMs: 400,
+    /** 한 명 내려가기(6명 이상은 짧게) + 쉼 */
+    walkMs: 2200,
+    walkMsCrowded: 1600,
+    crowdedFrom: 6,
+    walkEasing: [0.25, 0.1, 0.45, 1] as const,
+    pauseMs: 500,
+    /** 도착 칸 공개 팝 */
+    cellPopMs: 250,
+    /** 남은 사람이 모두 통과 / 모두 사요로 정해졌을 때 함께 내려가기 */
+    restPassMs: 1400,
+    restBuyMs: 2600,
+    /** 모두 사요: 끝을 길게 늦추는 곡선 */
+    restBuyEasing: [0.3, 0.5, 0.05, 1] as const,
+    /** 마지막 도착 뒤 발표까지 */
+    endHoldMs: 900,
+    /** 지금 내려가는 사람 이름표 */
+    activeTagScale: 1.12,
+    activeTagMs: 200,
+  },
+  draw: {
+    /** 구성안 v2 §4-4. 한 장: 들어 올림 → 흔들림 → 뒤집기 → 쉼 */
+    liftMs: 250,
+    shakeMs: 500,
+    /** 남은 제비 3장 이하일 때 흔들림 */
+    tenseShakeMs: 1000,
+    shakePeriodMs: 250,
+    flipMs: 350,
+    passRestMs: 500,
+    buyRestMs: 900,
+    /** 마지막 두 장 대결: 흔들림 → 빠른 흔들림 → 첫 장 천천히 뒤집기 → 쉼 → 둘째 장 */
+    duelShakeMs: 1200,
+    duelFastShakeMs: 1000,
+    fastShakePeriodMs: 140,
+    duelFirstFlipMs: 800,
+    duelGapMs: 1000,
+    /** 남은 제비가 모두 사요일 때 흔든 뒤 한꺼번에 */
+    allBuyShakeMs: 1400,
+    /** 다 연 뒤 결과로 넘어가기까지 */
+    endDelayMs: 800,
+  },
+  race: {
+    /** 구성안 v2 §4-2. 카운트다운 3·2·1(각 500) + 출발!(350) */
+    countdownStepMs: 500,
+    countdownGoMs: 350,
+    /** 순위 지점(경주 시간, 초). 1~4번째 = 혼전, 그 뒤 = 꼴찌 싸움, 마지막 값 = 진행률 기준 끝 */
+    checkpointSec: [0, 1.6, 3.2, 4.8, 6.4, 8.0, 9.4, 10.6, 11.6] as const,
+    mixedCheckpoints: 4,
+    /** 꼴찌 싸움 해설·트랙 표시 시작(경주 시간, 초) */
+    battleFromSec: 6.4,
+    /** 슬로모션: 이 경주 시간부터 실제 시간이 1/slowRate 배로 늘어남 */
+    slowFromSec: 10.2,
+    slowRate: 0.5,
+    /** 결승 통과(경주 시간): 첫 도착 + 앞 무리 간격 / 빠져나갈 1명 간격 / 뒤 무리 간격 */
+    finishStartSec: 10.8,
+    frontFinishGapSec: 0.16,
+    escapeGapSec: 0.1,
+    backFinishGapSec: 0.12,
+    /** 결승 뒤 조금 더 달려 멈춤 */
+    afterFinishSec: 0.5,
+    /** 마지막 도착 → `꼴찌 확정!` → 결과 */
+    resultDelayMs: 900,
+  },
+  common: {
+    /** "바로 결과 보기 ›": 시작 2초 뒤 0.4초 서서히, 투명도 .7 */
+    skipLinkDelayMs: 2000,
+    skipLinkFadeMs: 400,
+    skipLinkOpacity: 0.7,
+    /** 사요 칩 팝 */
+    buyChipPopMs: 280,
+    /** 발표: 어두운 막 0.4초 → 진동 → 0.3초 뒤 결과 */
+    announceDimMs: 400,
+    announceHoldMs: 300,
+    /** 결과 판: 아래 40px에서 0.38초 올라옴 → 0.25초 뒤 이름 0.6→1.08→1 (0.55초) */
+    resultEnterMs: 380,
+    resultRisePx: 40,
+    resultEasing: [0.2, 0.9, 0.3, 1] as const,
+    namePopDelayMs: 250,
+    namePopMs: 550,
+    /** 축하 조각 */
+    confettiMs: 1800,
+    confettiCount: 26,
+    /** 움직임 줄이기: 끝 상태를 보여 주고 결과로 넘어가기까지(0.3~0.7초) */
+    reducedMotionResultDelayMs: 500,
+    /** 진동(Android만 길이): 틱 / 확정 / 틱 사이 최소 간격 */
+    hapticTickMs: 8,
+    hapticConfirmMs: 70,
+    hapticTickMinGapMs: 120,
+    /** 사다리 도착: 통과 / 사요 */
+    hapticPassMs: 10,
+    hapticBuyMs: 80,
+  },
+} as const;

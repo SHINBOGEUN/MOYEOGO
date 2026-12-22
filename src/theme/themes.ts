@@ -181,6 +181,73 @@ export type Theme = {
   haloDark: string;
   /** v4d 머리줄 흐림 띠·상태바 그라데이션 색. rgb(r,g,b) — 알파는 GlassHeaderBand가 붙인다 */
   glassBandFade: string;
+  // ---- 여행 내기 (테마 공통, docs/02_디자인/여행내기_구성안.md §3·§2·§4-0) ----
+  /** 조각·말·이름표 바탕 6색(청록·물빛·산호·모래·남청·민트) / 그 위 글자 */
+  betSlices: readonly string[];
+  betSliceText: readonly string[];
+  /** 룰렛 v3 A 무대 경품판(§4-1) 소품색: 테두리·핀·전구·가운데·바늘·받침 */
+  betWheel: BetWheelColors;
+  /** "사요" 칩·칸 */
+  betBuyBg: string;
+  betBuyEdge: string;
+  betBuyText: string;
+  /** "통과" 칸 */
+  betPassBg: string;
+  betPassText: string;
+  /** 1위 배지 */
+  betLeadBg: string;
+  betLeadText: string;
+  /** 흰 유리 카드·말풍선·무대 위 글자(흰 바탕이라 테마와 무관하게 진한 글자) */
+  betCard: string;
+  betCardOn: string;
+  betCardEdge: string;
+  betTalk: string;
+  betInk: string;
+  betInkMuted: string;
+  /** 사다리 기둥·가로줄 / 아직 안 열린 칸 */
+  betLadderLine: string;
+  betCellHidden: string;
+  /** 무대 가운데 빛 / 발표 어두운 막 */
+  betStageLight: string;
+  betDim: string;
+  /** 조각 경계·가운데 원·깃발 / 원판 흰 테두리 / "지금" 이름표 / 원판 그림자 */
+  betWhite: string;
+  betRing: string;
+  betNowPill: string;
+  betShadow: string;
+};
+
+export type BetWheelColors = {
+  rimLight: string;
+  rimMid: string;
+  rimDark: string;
+  sand: string;
+  sandDeep: string;
+  screw: string;
+  pinLight: string;
+  pinMid: string;
+  pinEdge: string;
+  bulb: string;
+  pedestalLight: string;
+  pedestalDark: string;
+  floor: string;
+  floorClear: string;
+  vignette: string;
+  vignetteClear: string;
+  hubLight: string;
+  hubSand: string;
+  hubInnerLight: string;
+  hubInnerDark: string;
+  hubText: string;
+  needleLight: string;
+  needleMid: string;
+  needleShade: string;
+  needleDark: string;
+  needleEdge: string;
+  shade: string;
+  gloss: string;
+  rimGloss: string;
+  rimOuter: string;
 };
 
 const RADIUS: ThemeRadius = { card: 20, photo: 26, nav: 31, row: 20, field: 14, button: 999 };
@@ -196,6 +263,62 @@ const COMMON = {
   photoPillText: '#0F2A3A',
   chromeBlurIntensity: 80,
   radiusSurface: 20,
+  // 여행 내기: 구성안 §3 표(대비 5.39 이상), 테마 공통
+  betSlices: ['#0A5D65', '#8FD9D4', '#B8442A', '#F3E3B5', '#2F4E73', '#A8E0BF'],
+  betSliceText: ['#FFFFFF', '#0F2A3A', '#FFFFFF', '#0F2A3A', '#FFFFFF', '#0F2A3A'],
+  betWheel: {
+    rimLight: '#22949D',
+    rimMid: '#0A5D65',
+    rimDark: '#053338',
+    sand: '#F3E3B5',
+    sandDeep: '#B8913A',
+    screw: '#8A6A22',
+    pinLight: '#FFFBEA',
+    pinMid: '#F3D88A',
+    pinEdge: '#5B4A1E',
+    bulb: '#FFF3C4',
+    pedestalLight: '#0E6F78',
+    pedestalDark: '#063A40',
+    floor: 'rgba(5,30,38,0.45)',
+    floorClear: 'rgba(5,30,38,0)',
+    vignette: 'rgba(0,20,26,0.28)',
+    vignetteClear: 'rgba(0,20,26,0)',
+    hubLight: '#FFF8E2',
+    hubSand: '#D9BE78',
+    hubInnerLight: '#1B8C95',
+    hubInnerDark: '#063F45',
+    hubText: '#FFFFFF',
+    needleLight: '#E0664A',
+    needleMid: '#B8442A',
+    needleShade: '#8E3320',
+    needleDark: '#6E2617',
+    needleEdge: '#5A1E12',
+    shade: 'rgba(0,0,0,0.3)',
+    gloss: 'rgba(255,255,255,0.7)',
+    rimGloss: 'rgba(255,255,255,0.28)',
+    rimOuter: 'rgba(255,255,255,0.55)',
+  },
+  betBuyBg: 'rgba(184,68,42,0.15)',
+  betBuyEdge: '#B8442A',
+  betBuyText: '#7A2A17',
+  betPassBg: 'rgba(255,255,255,0.40)',
+  betPassText: '#1E3A48',
+  betLeadBg: '#F3C94E',
+  betLeadText: '#3A2A00',
+  betCard: 'rgba(255,255,255,0.34)',
+  betCardOn: 'rgba(255,255,255,0.62)',
+  betCardEdge: 'rgba(255,255,255,0.70)',
+  betTalk: 'rgba(255,255,255,0.72)',
+  betInk: '#0F2A3A',
+  betInkMuted: '#35525F',
+  betLadderLine: 'rgba(15,42,58,0.55)',
+  betCellHidden: 'rgba(255,255,255,0.45)',
+  betStageLight: 'rgba(255,255,255,0.55)',
+  betDim: 'rgba(5,20,28,0.35)',
+  betWhite: '#FFFFFF',
+  betRing: 'rgba(255,255,255,0.90)',
+  betNowPill: 'rgba(255,255,255,0.85)',
+  betShadow: '#0A283C',
 } as const;
 
 export const themes: Record<ThemeId, Theme> = {

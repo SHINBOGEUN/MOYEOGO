@@ -226,5 +226,5 @@ test('문구: 받침에 맞는 조사, 당첨 대신 살 사람', () => {
 test('연출 시간표는 한 곳에 설계 값', () => {
   assert.equal(TRIP_BET_TIMING.roulette.firstSpinMs, 3000);
   assert.equal(TRIP_BET_TIMING.ladder.descendMs, 4000);
-  assert.equal(TRIP_BET_TIMING.race.firstFinishMs, 4200);
+  assert.equal(TRIP_BET_TIMING.race.slowFromSec, 10.2);
 });

@@ -28,6 +28,8 @@ import {
   type BetRound,
 } from '../../domain/tripBet';
 import { TripBetPlaceholderGame } from './TripBetPlaceholderGame';
+import { DrawGame } from './DrawGame';
+import { RaceGame } from './RaceGame';
 
 type ButtonProps = { title: string; onPress: () => void; disabled?: boolean };
 type ChipProps = { label: string; selected: boolean; onPress: () => void; checkable?: boolean };
@@ -168,7 +170,9 @@ export function TripBetScreen({ members, registerBack, onTitleChange, PrimaryBut
           <Text style={styles.panelTitle} numberOfLines={1}>{`${itemName} 살 사람 뽑는 중`}</Text>
           <Text style={styles.note}>{`${round.participants.length}명 중 ${round.winnerCount}명`}</Text>
         </View>
-        <TripBetPlaceholderGame key={key} game={round.game} {...props} plan={round.plan} />
+        {round.plan.game === 'race' ? <RaceGame key={key} {...props} plan={round.plan} />
+          : round.plan.game === 'draw' ? <DrawGame key={key} {...props} plan={round.plan} />
+            : <TripBetPlaceholderGame key={key} game={round.game} {...props} plan={round.plan} />}
         <Pressable onPress={() => setSkip(true)} disabled={skip} style={styles.link} accessibilityRole="button" hitSlop={6}>
           <Text style={styles.linkText}>바로 결과 보기</Text>
         </Pressable>

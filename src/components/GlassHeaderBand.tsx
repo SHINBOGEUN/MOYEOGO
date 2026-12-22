@@ -20,15 +20,16 @@ export function useHeaderBandScroll() {
   return { scrollY, onScroll };
 }
 
-export function GlassHeaderBand({ scrollY, topInset }: { scrollY: SharedValue<number>; topInset: number }) {
+/** fadeStart: 사진 위에서 시작하는 화면은 사진이 머리줄 밑을 지나간 스크롤 값부터 띠가 나타난다 (규격 4-5, 261222_53) */
+export function GlassHeaderBand({ scrollY, topInset, fadeStart = 0 }: { scrollY: SharedValue<number>; topInset: number; fadeStart?: number }) {
   const { theme } = useTheme();
   const reduceMotion = useReduceMotion();
 
   const bandStyle = useAnimatedStyle(() => ({
     opacity: reduceMotion
-      ? (scrollY.value > 0 ? 1 : 0)
-      : interpolate(scrollY.value, [0, FADE_DISTANCE], [0, 1], Extrapolation.CLAMP),
-  }), [reduceMotion]);
+      ? (scrollY.value > fadeStart ? 1 : 0)
+      : interpolate(scrollY.value, [fadeStart, fadeStart + FADE_DISTANCE], [0, 1], Extrapolation.CLAMP),
+  }), [reduceMotion, fadeStart]);
 
   return (
     <Animated.View

@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useImperativeHandle, useRef, useState, type Ref } from 'react';
 import { Alert, Image, Platform, Pressable, ScrollView, Text, View } from 'react-native';
 import { Directory, File, Paths } from 'expo-file-system';
 import * as ImagePicker from 'expo-image-picker';
@@ -9,7 +9,14 @@ import { createIdempotencyKey } from '../data/remoteTripSync';
 import { useTripPhotosStyles } from './TripPhotos.styles';
 import { GlassSurface } from './GlassSurface';
 
-export function TripPhotos({ accountId, groupId, tripId, photos, coverPhotoId, shared, onChange, onCoverPhotoChange, onSharePhotos, onRemovePhoto }: {
+/** 261222_53 B안: 여행 상세 아래 버튼 줄 "사진"이 이 부품의 사진 추가(위치 확인 포함)를 그대로 부른다 */
+export type TripPhotosControl = { addPhotos: () => void };
+
+export function TripPhotos({ accountId, groupId, tripId, photos, coverPhotoId, shared, onChange, onCoverPhotoChange, onSharePhotos, onRemovePhoto, controlRef, collapsed = false }: {
+  /** 바깥 버튼에서 사진 추가를 부를 때 */
+  controlRef?: Ref<TripPhotosControl>;
+  /** true면 목록을 그리지 않는다(사진 추가 동작만 살아 있음). B안 여행 상세는 "모두 보기"를 누를 때 펼친다 */
+  collapsed?: boolean;
   accountId: string;
   groupId: string;
   tripId: string;
@@ -137,6 +144,9 @@ export function TripPhotos({ accountId, groupId, tripId, photos, coverPhotoId, s
     }
   });
 
+  useImperativeHandle(controlRef, () => ({ addPhotos: () => { void addPhotos(); } }));
+
+  if (collapsed) return null;
   return (
     // 표지 사진 위에서도 제목·안내가 읽히게 유리 판 안에 (261218_27)
     <GlassSurface kind="panel" style={styles.container}>

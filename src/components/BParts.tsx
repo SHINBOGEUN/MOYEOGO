@@ -1,0 +1,233 @@
+import { LinearGradient } from 'expo-linear-gradient';
+import { useRef, type ReactNode } from 'react';
+import { Image, Modal, Platform, Pressable, ScrollView, StyleSheet, View, useWindowDimensions, type StyleProp, type TextStyle, type ViewStyle } from 'react-native';
+import { useAppFontsReady } from '../theme/AppFonts';
+import { plexFontStyle } from '../theme/fonts';
+import Svg, { Path } from 'react-native-svg';
+import { makeStyleHook, useTheme } from '../theme/ThemeContext';
+import { NO_PHOTO_SKY, PHOTO_TOP_SHADE, type Theme, type ThemeGradient } from '../theme/themes';
+import { B_RADIUS, FORM, LAYOUT, PHOTO, SPACE, typeStyle, type TypeName } from '../theme/typography';
+import { GLASS_SHEET_RADIUS, ModalGlassScope } from './GlassSurface';
+import { GlassText } from './GlassText';
+import { PrimaryAction, SmallAction } from './ScreenActions';
+
+// B안 5화면 부품 (작업지시 261222_53, 규격 docs/02_디자인/B안_규격.md §1-3 하늘 · §4-11 띠 · §5 사진 · 8-8 숫자판).
+// 색은 테마 토큰·NO_PHOTO_SKY·PHOTO_TOP_SHADE만, 크기는 src/theme/typography.ts만.
+
+const gradientProps = (gradient: ThemeGradient) => ({
+  colors: gradient.colors as unknown as readonly [string, string, ...string[]],
+  locations: gradient.locations as unknown as readonly [number, number, ...number[]],
+});
+
+/** 사진이 없는 자리의 하늘 (규격 1-3, 시각 계산 없는 고정 색) */
+export function SkyBand({ style }: { style?: StyleProp<ViewStyle> }) {
+  const { themeId } = useTheme();
+  return <LinearGradient pointerEvents="none" {...gradientProps(NO_PHOTO_SKY[themeId])} style={style} />;
+}
+
+/** 사진(가운데 자르기) 또는 하늘. uri가 빈 문자열이면 내려받기 대기 = skeleton */
+export function PhotoOrSky({ uri, style, onPress, accessibilityLabel, children }: {
+  uri?: string | null;
+  style?: StyleProp<ViewStyle>;
+  onPress?: () => void;
+  accessibilityLabel?: string;
+  children?: ReactNode;
+}) {
+  const styles = useStyles();
+  const body = uri === undefined || uri === null
+    ? <SkyBand style={StyleSheet.absoluteFill} />
+    : uri === ''
+      ? <View style={[StyleSheet.absoluteFill, styles.skeleton]} />
+      : <Image source={{ uri }} style={StyleSheet.absoluteFill} resizeMode="cover" accessible={false} />;
+  if (!onPress) return <View style={[styles.photo, style]}>{body}{children}</View>;
+  return (
+    <Pressable onPress={onPress} style={[styles.photo, style]} accessibilityRole="button" accessibilityLabel={accessibilityLabel}>
+      {body}
+      {children}
+    </Pressable>
+  );
+}
+
+/** 사진 위 머리줄 그늘 (규격 §5, 위쪽 120 검정 .42 → 0) */
+export function TopShade({ height = PHOTO.shadeHeight }: { height?: number }) {
+  return <LinearGradient pointerEvents="none" {...gradientProps(PHOTO_TOP_SHADE)} style={[styles0.shade, { height }]} />;
+}
+
+const styles0 = StyleSheet.create({ shade: { position: 'absolute', top: 0, left: 0, right: 0 } });
+
+/** 화면 안 띠 (규격 4-11): 오류 dangerPale, 확인 필요 warnPale, 완료 successPale. 할 일은 글자 버튼 하나 */
+export function InlineBand({ tone, text, action }: { tone: 'danger' | 'warn' | 'success'; text: string; action?: ReactNode }) {
+  const styles = useStyles();
+  const { theme } = useTheme();
+  const bg = tone === 'danger' ? theme.dangerPale : tone === 'warn' ? theme.warnPale : theme.successPale;
+  const fg = tone === 'danger' ? theme.danger : tone === 'warn' ? theme.warnText : theme.successText;
+  return (
+    <View style={[styles.band, { backgroundColor: bg }]} accessibilityLiveRegion="polite">
+      <GlassText style={styles.bandText} color={fg}>{text}</GlassText>
+      {action}
+    </View>
+  );
+}
+
+const PAD_KEYS = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '00', '0', 'del'] as const;
+export type PadKey = (typeof PAD_KEYS)[number];
+
+/** 숫자판 (규격 8-8, 시안 .pad9): 3칸 × 4줄, 1~9 · 00 · 0 · 지우기. 눌림 soft 원 */
+export function NumberPad({ onKey, keyHeight = FORM.padKey, compact = false }: { onKey: (key: PadKey) => void; keyHeight?: number; compact?: boolean }) {
+  const styles = useStyles();
+  const { theme } = useTheme();
+  return (
+    <View style={styles.pad}>
+      {PAD_KEYS.map((key) => (
+        <Pressable
+          key={key}
+          onPress={() => onKey(key)}
+          style={({ pressed }) => [styles.padKey, { height: keyHeight, borderRadius: keyHeight / 2 }, pressed && styles.padKeyPressed]}
+          accessibilityRole="button"
+          accessibilityLabel={key === 'del' ? '한 자 지우기' : key}
+        >
+          {key === 'del' ? (
+            <Svg width={FORM.padIcon} height={FORM.padIcon} viewBox="0 0 24 24" accessible={false}>
+              <Path d="M9 6h11v12H9l-5-6zM12.5 10l4 4M16.5 10l-4 4" stroke={theme.ink} strokeWidth={1.4} fill="none" strokeLinecap="round" strokeLinejoin="round" />
+            </Svg>
+          ) : (
+            <GlassText style={[styles.padText, compact && styles.padTextShort]}>{key}</GlassText>
+          )}
+        </Pressable>
+      ))}
+    </View>
+  );
+}
+
+/** 금액 문자열(숫자만)에 숫자판 키를 적용. 안전한 정수를 넘으면 그대로 */
+export function applyPadKey(current: string, key: PadKey): string {
+  if (key === 'del') return current.slice(0, -1);
+  const next = (current === '0' ? '' : current) + key;
+  const trimmed = next.replace(/^0+(?=\d)/, '');
+  if (trimmed === '' || trimmed === '0' || trimmed === '00') return '';
+  return Number.isSafeInteger(Number(trimmed)) ? trimmed : current;
+}
+
+/** 고르기 알약 (규격 4-3): 높이 46, 최소 폭 58, 모서리 23. 고름 = selected 바탕 + ink(낮·노을 600), 안 고름 = 바탕 없음 faint */
+export function Pill({ label, selected, onPress, multi = false, height = FORM.pillHeight, meta = false }: {
+  label: string;
+  selected: boolean;
+  onPress: () => void;
+  /** 여러 개 고르는 알약(참여자)은 checkbox로 읽어 준다 */
+  multi?: boolean;
+  height?: number;
+  /** 자주 쓰는 내역 줄: meta 글자 */
+  meta?: boolean;
+}) {
+  const styles = useStyles();
+  const { theme } = useTheme();
+  return (
+    <Pressable
+      onPress={onPress}
+      style={({ pressed }) => [styles.pill, { height, borderRadius: height / 2 }, selected && styles.pillSelected, pressed && !selected && styles.pillPressed]}
+      accessibilityRole={multi ? 'checkbox' : 'radio'}
+      accessibilityState={multi ? { checked: selected } : { selected }}
+      accessibilityLabel={label}
+      hitSlop={{ top: 2, bottom: 2 }}
+    >
+      <GlassText style={[meta ? typeStyle('meta', theme.isDark) : typeStyle('body', theme.isDark), { color: selected ? theme.ink : theme.faint }, selected && !theme.isDark && plexFontStyle('600')]} numberOfLines={1}>{label}</GlassText>
+    </Pressable>
+  );
+}
+
+/** 입력칸 글자 = 본문 글꼴 (규격 4-2 body: 밤 400 · 낮·노을 500). 글꼴을 못 읽었으면 null(시스템 글꼴) */
+export function useInputFont(name: TypeName = 'body'): TextStyle | null {
+  const ready = useAppFontsReady();
+  const { theme } = useTheme();
+  return ready ? plexFontStyle(typeStyle(name, theme.isDark).fontWeight) : null;
+}
+
+/**
+ * 지출 상세 시트 (규격 8-8 상세): 지출 줄을 누르면. 수정·삭제는 기존 함수 그대로 부른다(삭제 확인 창도 기존 것).
+ * canEdit = showExpenseRowActions (정산 완료면 버튼 없이 잠김 안내).
+ */
+export function ExpenseDetailSheet({ visible, title, amount, rows, note, canEdit, lockedText, onEdit, onDelete, onClose }: {
+  visible: boolean;
+  title: string;
+  amount: string;
+  rows: { label: string; value: string }[];
+  note?: string | null;
+  canEdit: boolean;
+  lockedText: string;
+  onEdit: () => void;
+  onDelete: () => void;
+  onClose: () => void;
+}) {
+  const styles = useStyles();
+  const { height } = useWindowDimensions();
+  const pending = useRef<(() => void) | null>(null);
+  const runPending = () => {
+    const action = pending.current;
+    pending.current = null;
+    action?.();
+  };
+  // 시트를 먼저 닫고 기존 동작(수정 화면·삭제 확인 창)을 부른다
+  const choose = (action: () => void) => {
+    pending.current = action;
+    onClose();
+    if (Platform.OS !== 'ios') setTimeout(runPending, 0);
+  };
+  return (
+    <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose} onDismiss={() => { if (Platform.OS === 'ios') runPending(); }}>
+      <ModalGlassScope>
+        <View style={styles.backdrop}>
+          <Pressable style={StyleSheet.absoluteFill} onPress={onClose} importantForAccessibility="no" accessibilityElementsHidden />
+          <View style={[styles.sheet, { maxHeight: Math.round(height * 0.88) }]} accessibilityViewIsModal>
+            <Pressable onPress={onClose} hitSlop={{ top: 10, bottom: 10, left: 40, right: 40 }} style={styles.handleHit} accessibilityRole="button" accessibilityLabel="닫기">
+              <View style={styles.handle} />
+            </Pressable>
+            <ScrollView bounces={false} contentContainerStyle={styles.sheetBody}>
+              <GlassText style={styles.sheetTitle} accessibilityRole="header">{title}</GlassText>
+              <GlassText style={styles.sheetAmount} numberOfLines={1} adjustsFontSizeToFit>{amount}</GlassText>
+              {rows.map((row) => (
+                <View key={row.label} style={styles.sheetRow}>
+                  <GlassText style={styles.sheetRowLabel}>{row.label}</GlassText>
+                  <GlassText style={styles.sheetRowValue}>{row.value}</GlassText>
+                </View>
+              ))}
+              {note ? <GlassText style={styles.sheetNote}>{note}</GlassText> : null}
+              {canEdit ? (
+                <>
+                  <PrimaryAction label="수정" onPress={() => choose(onEdit)} style={styles.sheetPrimary} />
+                  <SmallAction label="삭제" danger floating={false} onPress={() => choose(onDelete)} />
+                </>
+              ) : <GlassText style={styles.sheetNote}>{lockedText}</GlassText>}
+            </ScrollView>
+          </View>
+        </View>
+      </ModalGlassScope>
+    </Modal>
+  );
+}
+
+const useStyles = makeStyleHook((t: Theme) => StyleSheet.create({
+  photo: { overflow: 'hidden', backgroundColor: t.skeleton },
+  skeleton: { backgroundColor: t.skeleton },
+  band: { borderRadius: B_RADIUS.band, paddingVertical: 14, paddingHorizontal: 16, gap: 4, flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', justifyContent: 'space-between' },
+  bandText: { ...typeStyle('meta', t.isDark), flexShrink: 1, minWidth: 0 },
+  pad: { flexDirection: 'row', flexWrap: 'wrap', paddingHorizontal: SPACE.side - 4 },
+  padKey: { width: '33.333%', alignItems: 'center', justifyContent: 'center' },
+  padKeyPressed: { backgroundColor: t.surfaceAlt },
+  padText: { color: t.ink, fontSize: FORM.padKeySize, fontWeight: t.isDark ? '300' : '400' },
+  padTextShort: { fontSize: FORM.padKeySizeShort },
+  pill: { minWidth: FORM.pillMinWidth, paddingHorizontal: FORM.pillPadX, alignItems: 'center', justifyContent: 'center' },
+  pillSelected: { backgroundColor: t.selected },
+  pillPressed: { backgroundColor: t.surfaceAlt },
+  backdrop: { flex: 1, justifyContent: 'flex-end', backgroundColor: t.scrim },
+  sheet: { width: '100%', maxWidth: LAYOUT.columnMax, alignSelf: 'center', backgroundColor: t.surface, borderTopLeftRadius: GLASS_SHEET_RADIUS, borderTopRightRadius: GLASS_SHEET_RADIUS, boxShadow: `0px 8px 28px ${t.glassShadow}` },
+  handleHit: { alignSelf: 'center', paddingVertical: 10, paddingHorizontal: 20 },
+  handle: { width: 36, height: 4, borderRadius: 2, backgroundColor: t.line },
+  sheetBody: { paddingHorizontal: SPACE.side, paddingBottom: SPACE.side + 8 },
+  sheetTitle: { ...typeStyle('section', t.isDark), color: t.ink, textAlign: 'center' },
+  sheetAmount: { ...typeStyle('amountL', t.isDark), color: t.ink, textAlign: 'center', marginTop: SPACE.smallGap, marginBottom: SPACE.titleTop, fontVariant: ['tabular-nums'] },
+  sheetRow: { minHeight: 48, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 16 },
+  sheetRowLabel: { ...typeStyle('meta', t.isDark), color: t.muted },
+  sheetRowValue: { ...typeStyle('meta', t.isDark), color: t.ink, flexShrink: 1, minWidth: 0, textAlign: 'right' },
+  sheetNote: { ...typeStyle('small', t.isDark), color: t.muted, textAlign: 'center', marginTop: SPACE.smallGap * 2 },
+  sheetPrimary: { marginTop: SPACE.titleTop, marginBottom: SPACE.smallGap },
+}));

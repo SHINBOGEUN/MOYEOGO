@@ -130,7 +130,7 @@ import {
   rollbackExpenseOperation, rollbackSettlementOperation,
   tripSyncCommandStatusFromError,
 } from './src/domain/tripSyncRecovery';
-import { compareSettlementInputs } from './src/domain/settlementPrecheck';
+import { runSettlementPrecheckFlow, settlementPrecheckNoticeMessage, type SettlementPrecheckBaseline } from './src/domain/settlementPrecheckFlow';
 import { TripSyncStatusGeneration } from './src/domain/tripSyncStatusGeneration';
 import * as Notifications from 'expo-notifications';
 import { Directory, File, Paths } from 'expo-file-system';
@@ -543,6 +543,8 @@ function AppContent() {
   const [tripSyncOutcomeCommandId, setTripSyncOutcomeCommandId] = useState<string | null>(null);
   const [settlementRequest, setSettlementRequest] = useState<RemoteSettlementRequest | null>(null);
   const [settlementRequestBusy, setSettlementRequestBusy] = useState(false);
+  // 261222_49: 정산 직전 확인 중인 버튼(그 버튼에만 "확인 중…", 다른 버튼은 그대로 보임)
+  const [settlementChecking, setSettlementChecking] = useState<null | 'sendRequest' | 'markComplete'>(null);
   const [settlementRequestLoading, setSettlementRequestLoading] = useState(false);
   const [settlementRequestLoadFailed, setSettlementRequestLoadFailed] = useState(false);
   const settlementRequestSync = useRef<{
@@ -1300,22 +1302,24 @@ function AppContent() {
   const group = groups.find((item) => item.id === selectedGroupId);
   const trip = group?.trips.find((item) => item.id === selectedTripId);
 
-  const sendSettlementRequest = async (transfers: Array<{ fromMemberId: string; toMemberId: string; amount: number }>) => {
+  const sendSettlementRequest = async (transfers: Array<{ fromMemberId: string; toMemberId: string; amount: number }>, baseline: SettlementPrecheckBaseline) => {
     if (!group || !trip || !supabase || !remoteGroupDbIds[group.id]) return;
     const sync = settlementRequestSync.current;
     const finish = sync?.isCurrent() ? sync.beginMutation() : null;
     if (!sync || !finish) return;
     if (settlementPrecheckInFlight.current) { finish(); return; }
     settlementPrecheckInFlight.current = true;
-    setSettlementRequestBusy(true);
+    setSettlementChecking('sendRequest');
     let precheckDone = false;
     try {
-      const proceed = await precheckSettlementInputs(group.id, trip.id, remoteGroupDbIds[group.id], sync.isCurrent);
+      const outcome = await runSettlementPrecheck(group.id, trip.id, remoteGroupDbIds[group.id], baseline, sync.isCurrent);
       settlementPrecheckInFlight.current = false;
+      setSettlementChecking(null);
       precheckDone = true;
-      if (!proceed || !sync.isCurrent()) return;
-      const inputVersion = tripSyncVersions.current.get(`${group.id}:${trip.id}`)?.inputVersion;
-      if (inputVersion === undefined) throw new Error('최신 정산 입력 버전을 확인하지 못했습니다. 여행 정보를 새로고침해 주세요.');
+      if (outcome?.status !== 'proceed' || !sync.isCurrent()) return;
+      setSettlementRequestBusy(true);
+      // 261222_49: 방금 서버에서 확인한 입력 버전을 쓴다(첫 시도가 옛 버전으로 실패하지 않게)
+      const inputVersion = outcome.snapshot.inputVersion;
       const request = await requestRemoteSettlement(supabase, remoteGroupDbIds[group.id], trip.id, inputVersion, transfers);
       if (!sync.isCurrent()) return;
       setSettlementRequest(request);
@@ -1343,7 +1347,7 @@ function AppContent() {
       }
       if (sync.isCurrent()) Alert.alert('정산 요청 실패', tripSyncFailureMessage(error, '서버에 정산 요청을 저장하지 못했습니다.'));
     } finally {
-      if (!precheckDone) settlementPrecheckInFlight.current = false;
+      if (!precheckDone) { settlementPrecheckInFlight.current = false; setSettlementChecking(null); }
       if (sync.isCurrent()) setSettlementRequestBusy(false);
       finish();
     }
@@ -1619,35 +1623,23 @@ function AppContent() {
     }
   };
 
-  // 261222_48: 공유 여행 정산 요청·완료 직전 서버 재조회. true = 화면과 서버가 같음 → 그대로 진행.
-  // 다르면 새 스냅샷 적용 후 멈춤, 불러오기 실패면 아무것도 바꾸지 않고 멈춤(알림만). 서버 쓰기 없음.
-  const precheckSettlementInputs = async (groupId: string, tripId: string, dbId: string, isCurrent: () => boolean): Promise<boolean> => {
+  // 261222_48→49: 공유 여행 정산 요청·완료 직전 서버 재조회. 순서·비교·시간 제한은 runSettlementPrecheckFlow
+  // (src/domain/settlementPrecheckFlow.ts). 기준 = 누른 순간 화면. 다르면 금액만 바로 반영(사진은 뒤에서) + 안내 후 멈춤. 서버 쓰기 없음.
+  const runSettlementPrecheck = async (groupId: string, tripId: string, dbId: string, baseline: SettlementPrecheckBaseline, isCurrent: () => boolean) => {
     const client = supabase;
-    if (!client) return false;
-    const snapshot = await loadRemoteTripSync(client, dbId, tripId).catch(() => undefined);
-    if (!isCurrent()) return false;
-    const currentGroup = latestPhotoGroups.current.find((item) => item.id === groupId);
-    const currentTrip = currentGroup?.trips.find((item) => item.id === tripId);
-    if (!currentGroup || !currentTrip) return false;
-    const result = compareSettlementInputs(currentGroup.members, currentTrip.expenses, snapshot?.expenses);
-    if (result.status === 'same') return true;
-    if (result.status === 'load-failed' || !snapshot) {
-      Alert.alert('최신 지출을 확인하지 못했어요', '인터넷 연결을 확인하고 다시 눌러 주세요.');
-      return false;
-    }
-    // 이 여행에 서버로 보내는 중인 지출·정산 변경이 있으면 덮지 않는다(끝나면 구독이 다시 맞춤).
+    if (!client) return null;
     const tripPrefix = `${groupId}:${tripId}:`;
-    if ([...tripSyncOperations.current.keys()].some((key) => key.startsWith(tripPrefix))) {
-      Alert.alert('저장 중인 변경이 있어요', '저장이 끝난 뒤 다시 눌러 주세요.');
-      return false;
-    }
-    try {
-      await applyTripSyncSnapshot(snapshot, groupId, tripId, dbId);
-    } catch {
-      // 적용이 실패해도 멈춘다. 다음 동기화가 다시 맞춘다.
-    }
-    if (isCurrent()) Alert.alert('지출이 바뀌어 금액을 새로 계산했어요', '확인하고 다시 눌러 주세요.');
-    return false;
+    return runSettlementPrecheckFlow({
+      baseline,
+      hasPendingOps: () => [...tripSyncOperations.current.keys()].some((key) => key.startsWith(tripPrefix)),
+      load: () => loadRemoteTripSync(client, dbId, tripId),
+      isCurrent,
+      apply: (snapshot) => applyTripSyncSnapshot(snapshot, groupId, tripId, dbId),
+      notify: (notice) => {
+        const { title, body } = settlementPrecheckNoticeMessage(notice);
+        Alert.alert(title, body);
+      },
+    });
   };
 
   useLayoutEffect(() => {
@@ -5069,6 +5061,9 @@ function AppContent() {
 
   const updateSettlementStatus = (completed: boolean) => {
     if (!group || !trip) return;
+    if (completed && settlementPrecheckInFlight.current) return;
+    // 261222_49: 비교 기준 = 확인창을 띄운 순간 화면에 보인 지출. "완료 표시" 뒤 서버와 비교, 그 사이 바뀌었으면 멈추고 새 금액
+    const baseline: SettlementPrecheckBaseline = { members: group.members, expenses: trip.expenses };
     Alert.alert(
       completed ? '정산을 완료할까요?' : '정산을 다시 열까요?',
       completed
@@ -5080,20 +5075,22 @@ function AppContent() {
           text: completed ? '완료 표시' : '다시 열기',
           onPress: () => { void (async () => {
             // 261222_48: 공유 여행 정산 완료는 먼저 서버 재조회 → 같을 때만 진행. 기기 전용·다시 열기는 그대로
+            let checkedInputVersion: number | undefined;
             if (completed && canSyncSelectedTrip() && supabase && remoteGroupDbIds[group.id]) {
               if (settlementPrecheckInFlight.current) return;
               settlementPrecheckInFlight.current = true;
-              setSettlementRequestBusy(true);
+              setSettlementChecking('markComplete');
               const sync = settlementRequestSync.current;
               const isCurrent = () => (sync ? sync.isCurrent() : true);
-              let proceed = false;
+              let outcome: Awaited<ReturnType<typeof runSettlementPrecheck>> = null;
               try {
-                proceed = await precheckSettlementInputs(group.id, trip.id, remoteGroupDbIds[group.id], isCurrent);
+                outcome = await runSettlementPrecheck(group.id, trip.id, remoteGroupDbIds[group.id], baseline, isCurrent);
               } finally {
                 settlementPrecheckInFlight.current = false;
-                if (isCurrent()) setSettlementRequestBusy(false);
+                setSettlementChecking(null);
               }
-              if (!proceed || !isCurrent()) return;
+              if (outcome?.status !== 'proceed' || !isCurrent()) return;
+              checkedInputVersion = outcome.snapshot.inputVersion;
             }
             const key = `${group.id}:${trip.id}`;
             const operationKey = `${key}:settlement`;
@@ -5120,7 +5117,7 @@ function AppContent() {
               await persistTripCommandSnapshot(update);
               localSaved = true;
               const expectedVersion = tripSyncVersions.current.get(key)?.settlementVersion ?? 0;
-              const inputVersion = tripSyncVersions.current.get(key)?.inputVersion;
+              const inputVersion = checkedInputVersion ?? tripSyncVersions.current.get(key)?.inputVersion;
               if (completed && inputVersion === undefined) throw new Error('최신 정산 입력 버전을 확인하지 못했습니다. 여행 정보를 새로고침해 주세요.');
               const result = completed
                 ? await completeRemoteSettlement(supabase, remoteGroupDbIds[group.id], trip.id,
@@ -5390,10 +5387,10 @@ function AppContent() {
     isTreasurer: Boolean(authUser && currentMemberIdForTrip(group.id, remoteMemberAccounts, authUser.id) === trip.treasurerId),
     transferCount: settlementTransfersForBar.length,
   }) : null;
-  const settlementBarAction = trip && settlementBar && (settlementBar.primary || settlementBar.small) ? <View style={styles.bottomBarStack}>
+  const settlementBarAction = group && trip && settlementBar && (settlementBar.primary || settlementBar.small) ? <View style={styles.bottomBarStack}>
     {settlementBar.small ? (
       <SmallAction
-        label={settlementBar.small === 'reopen' ? '정산 다시 열기' : '정산 완료 처리'}
+        label={settlementBar.small === 'reopen' ? '정산 다시 열기' : settlementChecking === 'markComplete' ? '확인 중…' : '정산 완료 처리'}
         icon={settlementBar.small === 'reopen' ? 'replay' : 'check'}
         floating={false}
         onPress={() => updateSettlementStatus(!trip.settledAt)}
@@ -5401,14 +5398,14 @@ function AppContent() {
     ) : null}
     {settlementBar.primary?.id === 'sendRequest' ? (
       <PrimaryAction
-        label={settlementRequestBusy ? '요청 중…' : '송금 요청 보내기'}
+        label={settlementChecking === 'sendRequest' ? '확인 중…' : settlementRequestBusy ? '요청 중…' : '송금 요청 보내기'}
         icon="share"
-        busy={settlementRequestBusy}
+        busy={settlementRequestBusy || settlementChecking === 'sendRequest'}
         disabled={settlementBar.primary.disabled}
-        onPress={() => { void sendSettlementRequest(settlementTransfersForBar.map(({ fromMemberId, toMemberId, amount }) => ({ fromMemberId, toMemberId, amount }))); }}
+        onPress={() => { void sendSettlementRequest(settlementTransfersForBar.map(({ fromMemberId, toMemberId, amount }) => ({ fromMemberId, toMemberId, amount })), { members: group.members, expenses: trip.expenses }); }}
       />
     ) : settlementBar.primary?.id === 'markComplete' ? (
-      <PrimaryAction label="정산 완료 처리" icon="check" tone="success" onPress={() => updateSettlementStatus(!trip.settledAt)} />
+      <PrimaryAction label={settlementChecking === 'markComplete' ? '확인 중…' : '정산 완료 처리'} icon="check" tone="success" busy={settlementChecking === 'markComplete'} onPress={() => updateSettlementStatus(!trip.settledAt)} />
     ) : null}
   </View> : null;
   // 261222_45: 홈·모임 상세·여행 상세의 주 버튼·빠른 메뉴·⋯ 시트. 보일지 규칙은 src/domain/screenActions.ts, 동작·확인창은 기존 함수 그대로

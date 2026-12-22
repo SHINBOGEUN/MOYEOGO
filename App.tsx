@@ -1,5 +1,6 @@
 import { StatusBar } from 'expo-status-bar';
-import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type ReactNode } from 'react';
+import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
+import { createContext, useCallback, useContext, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type ReactNode } from 'react';
 import MapView, { PROVIDER_GOOGLE } from 'react-native-maps';
 import {
   ActivityIndicator,
@@ -45,9 +46,9 @@ import { KeyboardActionAccessory } from './src/components/KeyboardActionAccessor
 import { PaymentPasteSheet } from './src/components/PaymentPasteSheet';
 import { RegionPicker } from './src/components/RegionPicker';
 import { TripPhotos, type TripPhotosControl } from './src/components/TripPhotos';
-import { ExpenseDetailSheet, InlineBand, NumberPad, PhotoOrSky, Pill, SkyBand, TopShade, applyPadKey, useInputFont } from './src/components/BParts';
+import { BottomFade, ExpenseDetailSheet, InlineBand, NumberPad, PhotoOrSky, Pill, SkyBand, TopShade, applyPadKey, useInputFont } from './src/components/BParts';
 import { BAvatar, BCheckRow, BEmpty, BListRow, BSectionHead, BSheet, BSwitchRow } from './src/components/BForm';
-import { expenseSplitLine, homeHeadline, memberPaidUsed, perPersonLine, remainderLine, settledOnLine, settlementNoteLine, transferProgressLine, tripBarSlots, tripPeopleLine, withSubject, tripCountLine, tripStatusWord, migrationProgress } from './src/domain/bScreens';
+import { expenseSplitLine, homeHeadline, memberPaidUsed, perPersonLine, remainderLine, settledOnLine, settlementNoteLine, transferProgressLine, tripBarSlots, tripPeopleLine, withSubject, tripCountLine, tripStatusWord, migrationProgress, statusBarStyleFor, type PhotoUnderStatusBar } from './src/domain/bScreens';
 import { AMOUNT_MIN_SIZE, B_RADIUS, FORM, LAYOUT, PHOTO, ROW, SPACE, typeStyle } from './src/theme/typography';
 import { PhotoMapMarker } from './src/components/PhotoMapMarker';
 import { MapMemoryPoc } from './src/components/MapMemoryPoc';
@@ -448,6 +449,10 @@ function AppContent() {
   const wideInset = useWideColumnInset();
   // 261222_53 B안 5화면: 창 크기(접음·펼침 배치, 사진 높이), 사진이 머리줄 밑을 지났는지, 여행 상세 펼침에서 고른 사진, 정산 표 펼침, 지출 상세 시트, 활동 내역 더 보기
   const windowSize = useWindowDimensions();
+  // 1단계 캡처 피드백: 아래 안전 영역(제스처 막대·3버튼 막대) 높이. 탭 막대·아래 버튼 줄이 그만큼 위로
+  const safeInsets = useSafeAreaInsets();
+  const navGap = Math.max(BOTTOM_NAV_GAP, safeInsets.bottom);
+  const barSafeExtra = Math.max(0, safeInsets.bottom + SPACE.smallGap - LAYOUT.barBottom);
   const [pastTopPhoto, setPastTopPhoto] = useState(false);
   const pastTopPhotoRef = useRef(false);
   const [tripWidePhotoId, setTripWidePhotoId] = useState<string | null>(null);
@@ -5767,6 +5772,8 @@ function AppContent() {
   </View> : null;
   // 261222_53 규격 8-8: 금액(숫자판으로 입력, 물리 키보드 숫자도 받음) · 한 사람 몫 · 금액 더하기 · 숫자판. 펼침이면 오른쪽 고정 칸
   const expenseShortPhone = windowSize.height <= FORM.shortPhoneHeight;
+  // 1단계 캡처 피드백 1: 한 줄(접힌) 화면은 숫자판·저장 버튼까지 스크롤 없이 한 화면 — 줄 사이·높이를 줄인다(기능 그대로)
+  const expenseFit = !twoColumn;
   const expenseAmountText = expenseAmount ? new Intl.NumberFormat('ko-KR').format(Number(expenseAmount)) : '';
   const amountBase = typeStyle('amountXL', theme.isDark);
   const amountBaseSize = expenseShortPhone ? FORM.amountShort : amountBase.fontSize;
@@ -5775,7 +5782,7 @@ function AppContent() {
   const amountSizeStyle = { fontSize: amountSize, lineHeight: Math.round(amountSize * (amountBase.lineHeight / amountBase.fontSize)), letterSpacing: amountBase.letterSpacing * (amountSize / amountBase.fontSize) };
   const expensePerPerson = perPersonLine(Number(expenseAmount) || 0, participantIds.length);
   const expenseAmountHead = isExpenseScreen && group && trip ? (
-    <View style={[styles.bCol, styles.bAmountBlock]}>
+    <View style={[styles.bCol, styles.bAmountBlock, expenseFit && styles.bAmountBlockFit]}>
       <Pressable onPress={() => expenseAmountInput.current?.focus()} style={styles.bAmountRow} accessible={false}>
         <TextInput
           ref={expenseAmountInput}
@@ -5803,12 +5810,12 @@ function AppContent() {
     </View>
   ) : null;
   const expenseKeypad = isExpenseScreen && group && trip && !expenseTitleFocused ? (
-    <View style={[styles.bCol, styles.bKeypad]}>
+    <View style={[styles.bCol, styles.bKeypad, expenseFit && styles.bKeypadFit]}>
       {windowSize.height >= FORM.quickAmountMinHeight ? (
         <View style={styles.bQuickAmounts}>
           {[1_000, 5_000, 10_000, 100_000, 200_000].map((amount) => (
             <Pressable key={amount} onPress={() => addQuickExpenseAmount(amount)}
-              style={({ pressed }) => [styles.bQuickAmount, pressed && styles.bPressed]}
+              style={({ pressed }) => [styles.bQuickAmount, expenseFit && styles.bQuickAmountFit, pressed && styles.bPressed]}
               accessibilityRole="button" accessibilityLabel={`${new Intl.NumberFormat('ko-KR').format(amount)}원 추가`}>
               <Text style={styles.bQuickAmountText}>+{amount >= 10_000 ? `${amount / 10_000}만원` : `${new Intl.NumberFormat('ko-KR').format(amount)}원`}</Text>
             </Pressable>
@@ -5816,7 +5823,7 @@ function AppContent() {
         </View>
       ) : null}
       <NumberPad
-        keyHeight={expenseShortPhone ? FORM.padKeyShort : twoColumn ? FORM.padKeyWide : FORM.padKey}
+        keyHeight={expenseShortPhone ? FORM.padKeyShort : twoColumn ? FORM.padKeyWide : FORM.fitPadKey}
         compact={expenseShortPhone}
         onKey={(key) => {
           setExpenseAmount((current) => applyPadKey(current, key));
@@ -6089,7 +6096,7 @@ function AppContent() {
           bScreen ? styles.bContent : styles.content,
           { paddingTop: photoTopHeight > 0 ? 0 : HEADER_BAR_CONTENT_TOP },
           wideInset > 0 && !bScreen ? styles.wideColumn : null,
-          shouldShowBottomNavigation && { paddingBottom: bScreen ? BOTTOM_NAV_HEIGHT + SPACE.endWithTabs : contentBottomPadding },
+          shouldShowBottomNavigation && { paddingBottom: (bScreen ? BOTTOM_NAV_HEIGHT + SPACE.endWithTabs : contentBottomPadding) + navGap - BOTTOM_NAV_GAP },
           bottomBarAction ? { paddingBottom: bottomBarHeight + (bScreen ? SPACE.side : ACTION.bottomBarContentGap) } : null,
           screen === 'trip-bet' && tripBetStartBar ? { paddingBottom: TRIP_BET_BAR_SPACE } : null,
         ]}
@@ -6847,34 +6854,34 @@ function AppContent() {
                 onSubmitEditing={Keyboard.dismiss}
                 onFocus={() => setExpenseTitleFocused(true)}
                 onBlur={() => setExpenseTitleFocused(false)}
-                style={[styles.bWhatInput, inputFont, expenseTitleFocused && styles.bWhatInputFocused]}
+                style={[styles.bWhatInput, expenseFit && styles.bWhatFit, inputFont, expenseTitleFocused && styles.bWhatInputFocused]}
                 accessibilityLabel="무엇을 결제했나요?"
               />
             </View>
             {/* 자주 쓰는 내역: 알약 한 줄 가로 스크롤(높이 44, meta) */}
-            <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled" contentContainerStyle={styles.bChipScroll} accessibilityLabel="자주 쓰는 내역">
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled" contentContainerStyle={[styles.bChipScroll, expenseFit && styles.bChipScrollFit]} accessibilityLabel="자주 쓰는 내역">
               {commonExpenseTitles.map((title) => (
-                <Pill key={title} label={title} meta height={FORM.chipHeight} selected={expenseTitle === title} onPress={() => setExpenseTitle(title)} />
+                <Pill key={title} label={title} meta height={expenseFit ? FORM.fitChipHeight : FORM.chipHeight} selected={expenseTitle === title} onPress={() => setExpenseTitle(title)} />
               ))}
             </ScrollView>
             {twoColumn ? null : expenseAmountHead}
             <View style={[styles.bCol, twoColumn && styles.bColLeftPane]}>
-              <Text style={styles.bPickLabel}>낸 사람</Text>
-              <View style={styles.bPillWrap} accessibilityRole="radiogroup">
+              <Text style={[styles.bPickLabel, expenseFit && styles.bPickLabelFit]}>낸 사람</Text>
+              <View style={[styles.bPillWrap, twoColumn && styles.bPillWrapNarrow]} accessibilityRole="radiogroup">
                 {expenseMemberChoices.payers.map((member) => (
-                  <Pill key={member.id} label={member.name} selected={payerId === member.id} onPress={() => { Keyboard.dismiss(); setPayerId(member.id); }} />
+                  <Pill key={member.id} label={member.name} narrow={twoColumn} height={expenseFit ? FORM.fitPillHeight : undefined} selected={payerId === member.id} onPress={() => { Keyboard.dismiss(); setPayerId(member.id); }} />
                 ))}
               </View>
-              <Text style={styles.bPickLabel}>나눌 사람</Text>
-              <View style={styles.bPillWrap}>
+              <Text style={[styles.bPickLabel, expenseFit && styles.bPickLabelFit]}>나눌 사람</Text>
+              <View style={[styles.bPillWrap, twoColumn && styles.bPillWrapNarrow]}>
                 {expenseMemberChoices.participants.map((member) => (
-                  <Pill key={member.id} label={member.name} multi selected={participantIds.includes(member.id)} onPress={() => { Keyboard.dismiss(); toggleParticipant(member.id); }} />
+                  <Pill key={member.id} label={member.name} multi narrow={twoColumn} height={expenseFit ? FORM.fitPillHeight : undefined} selected={participantIds.includes(member.id)} onPress={() => { Keyboard.dismiss(); toggleParticipant(member.id); }} />
                 ))}
               </View>
               {expenseInactiveSelected.length ? (
                 <Text style={[styles.bSmallCenter, styles.bDangerText]}>{draftInactiveMembersMessage(expenseInactiveSelected.map(({ name }) => name))}</Text>
               ) : null}
-              <Text style={styles.bSmallCenter}>선택한 사람끼리 균등 분할해요. 남는 1원은 모임 멤버 순서로 배분합니다.</Text>
+              <Text style={[styles.bSmallCenter, expenseFit && styles.bHintFit]}>선택한 사람끼리 균등 분할해요. 남는 1원은 모임 멤버 순서로 배분합니다.</Text>
             </View>
             {twoColumn ? null : expenseKeypad}
             {/* 저장 버튼은 아래 버튼 줄(chrome) 안 — expenseBarAction */}
@@ -7015,7 +7022,7 @@ function AppContent() {
         <View pointerEvents="none" style={[styles.bHeaderShade, { top: -HEADER_STATUS_TOP }]}><TopShade /></View>
       ) : null}
       {/* 사진·하늘 위에서는 상태바 글자도 밝게(머리줄과 같음). 사진이 지나가면 루트 상태바(테마)로 돌아간다 */}
-      {headerOnPhoto ? <StatusBar style="light" /> : null}
+      <StatusBarPhotoSync under={headerOnPhoto ? 'full' : twoColumn && (screen === 'home' || screen === 'trip') ? 'left' : 'none'} />
       <GlassHeaderBand scrollY={headerBand.scrollY} topInset={HEADER_STATUS_TOP} fadeStart={photoFadeStart} />
       <ThemeOverride theme={headerOnPhoto ? photoChromeTheme(theme) : theme}>
       <WithAppStyles render={(hs) => (
@@ -7072,11 +7079,14 @@ function AppContent() {
       </View>
       )} />
       </ThemeOverride>
+      {twoColumn && (screen === 'home' || screen === 'trip') ? (
+        <BottomFade style={{ left: leftPaneWidth, bottom: bottomBarAction ? bottomBarHeight : shouldShowBottomNavigation ? BOTTOM_NAV_HEIGHT + navGap : 0 }} />
+      ) : null}
       {bottomBarAction ? (
         <GlassSurface
           kind="panel"
           radius={GLASS_SHEET_RADIUS}
-          style={[styles.bottomActionBar, twoColumn ? { left: leftPaneWidth } : wideInset > 0 && !bScreen && { left: wideInset, right: wideInset }]}
+          style={[styles.bottomActionBar, { paddingBottom: barSafeExtra }, twoColumn ? { left: leftPaneWidth } : wideInset > 0 && !bScreen && { left: wideInset, right: wideInset }]}
           onLayout={(event) => {
             const height = Math.round(event.nativeEvent.layout.height);
             if (height !== bottomBarHeight) setBottomBarHeight(height);
@@ -7112,7 +7122,7 @@ function AppContent() {
       <MoreSheet visible={moreSheetOpen && moreSheetItems.length > 0} items={moreSheetItems} onClose={() => setMoreSheetOpen(false)} />
       <MoreSheet visible={homeGroupPickOpen && (screen === 'home' || screen === 'trips')} title="어느 모임의 여행인가요?" items={homeGroupPickItems} onClose={() => setHomeGroupPickOpen(false)} />
       {shouldShowBottomNavigation ? (
-        <View style={styles.bottomNavigation}>
+        <View style={[styles.bottomNavigation, { height: BOTTOM_NAV_HEIGHT + navGap, paddingBottom: navGap }]}>
           {/* B안 규격 §6: 바탕은 폭 전체, 다섯 칸은 가운데 최대 520 */}
           <View style={styles.bottomNavigationRow} accessibilityRole="tablist">
           {primaryTabs.map((tab) => {
@@ -7792,12 +7802,25 @@ function GlassReduceToggleCard() {
 
 // 루트에 배경 사진 1장(GlassBackgroundProvider: 표지 사진 + veil, 화면이 고른 사진으로 교차 페이드, Android 흐림 대상) + 상태바 1개.
 // 화면 바탕(safeArea)은 투명이라 배경이 비친다. 사진 없음·유리 효과 줄이기 → 테마 바탕색만. 상태바: C·B dark, A light.
+// 1단계 캡처 피드백 3: 상태바는 여기 하나만. 화면이 "사진이 상태바 밑에 있나"를 알려 주면 statusBarStyleFor로 고른다
+// (화면 안에 StatusBar를 하나 더 두면 Android에서 루트 것이 이겨 어두운 사진 위에 어두운 글자가 나왔다)
+const StatusBarPhotoContext = createContext<(under: PhotoUnderStatusBar) => void>(() => undefined);
+function StatusBarPhotoSync({ under }: { under: PhotoUnderStatusBar }) {
+  const report = useContext(StatusBarPhotoContext);
+  useEffect(() => { report(under); }, [report, under]);
+  useEffect(() => () => report('none'), [report]);
+  return null;
+}
+
 function ThemedRoot() {
   const { theme } = useTheme();
+  const [photoUnder, setPhotoUnder] = useState<PhotoUnderStatusBar>('none');
   return (
     <GlassBackgroundProvider>
-      <StatusBar style={theme.statusBar} />
-      <AppContent />
+      <StatusBar style={statusBarStyleFor(theme.statusBar, photoUnder)} />
+      <StatusBarPhotoContext.Provider value={setPhotoUnder}>
+        <AppContent />
+      </StatusBarPhotoContext.Provider>
     </GlassBackgroundProvider>
   );
 }
@@ -7805,6 +7828,7 @@ function ThemedRoot() {
 export default function App() {
   // B안 글꼴(IBM Plex Sans KR)을 읽은 뒤 그린다. 실패·2.5초 초과 → 시스템 글꼴로 연다
   return (
+    <SafeAreaProvider>
     <ThemeProvider>
       <GlassPrefsProvider>
         <AppFontsProvider>
@@ -7812,6 +7836,7 @@ export default function App() {
         </AppFontsProvider>
       </GlassPrefsProvider>
     </ThemeProvider>
+    </SafeAreaProvider>
   );
 }
 
@@ -7866,7 +7891,7 @@ const createAppStyles = (t: Theme) => StyleSheet.create({
   headerFlexSpacer: { flex: 1 },
   headerGlassCircle: { width: FLOATING_HEADER_SIZE, height: FLOATING_HEADER_SIZE, borderRadius: FLOATING_HEADER_SIZE / 2 },
   // B안 규격 4-7: bg 바탕, 위 12 좌우 8 (아래 22 + 안전 영역은 기존 계산 유지)
-  bottomActionBar: { position: 'absolute', left: 0, right: 0, bottom: 0, borderRadius: 0, backgroundColor: t.bg, paddingHorizontal: 8, paddingTop: 12 },
+  bottomActionBar: { position: 'absolute', left: 0, right: 0, bottom: 0, borderRadius: 0, backgroundColor: t.bg, paddingHorizontal: LAYOUT.barSide, paddingTop: 12 },
   floatingHeaderCirclePress: { width: FLOATING_HEADER_SIZE, height: FLOATING_HEADER_SIZE, borderRadius: FLOATING_HEADER_SIZE / 2, alignItems: 'center', justifyContent: 'center' },
   floatingHeaderSpacer: { width: FLOATING_HEADER_SIZE, height: FLOATING_HEADER_SIZE },
   authGateHeader: { height: 64, flexDirection: 'row', alignItems: 'center', paddingHorizontal: 26 },
@@ -8382,7 +8407,8 @@ const createAppStyles = (t: Theme) => StyleSheet.create({
   settlementNote: { color: t.ink, fontSize: 13, fontWeight: '600', lineHeight: 19, textAlign: 'left' },
   settlementNotePanel: { paddingHorizontal: 16, paddingVertical: 12, gap: 6, marginBottom: 14 },
   // B안 규격 4-7·8-8·8-10: 작은 글자 버튼은 긴 버튼 위 가운데(간격 8), 아래 22
-  bottomBarStack: { alignItems: 'center', gap: SPACE.smallGap, paddingBottom: LAYOUT.barBottom },
+  // 1단계 캡처 피드백 2: 긴 버튼 좌우 24(규격 4-6) = 바 안쪽 8 + 여기 16
+  bottomBarStack: { alignItems: 'center', gap: SPACE.smallGap, paddingBottom: LAYOUT.barBottom, paddingHorizontal: SPACE.side - LAYOUT.barSide },
   // ── 261222_53 B안 5화면 (홈·여행 상세·지출 입력·정산·사진 없는 여행). 수치는 src/theme/typography.ts ──
   bContent: { paddingBottom: SPACE.endWithBar },
   bCol: { width: '100%', maxWidth: LAYOUT.columnMax, alignSelf: 'center', paddingHorizontal: SPACE.side },
@@ -8441,6 +8467,14 @@ const createAppStyles = (t: Theme) => StyleSheet.create({
   bPickLabel: { ...typeStyle('small', t.isDark), color: t.muted, textAlign: 'center', marginTop: SPACE.titleTop, marginBottom: SPACE.smallGap },
   bPillWrap: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', gap: SPACE.smallGap },
   bKeypad: { marginTop: SPACE.titleTop },
+  bWhatFit: { minHeight: FORM.fitWhatHeight, marginTop: 0, paddingVertical: 4 },
+  bChipScrollFit: { marginTop: SPACE.smallGap },
+  bAmountBlockFit: { marginTop: FORM.fitGap },
+  bPickLabelFit: { marginTop: FORM.fitGap, marginBottom: FORM.fitLabelBelow },
+  bPillWrapNarrow: { gap: FORM.narrowPillGap },
+  bHintFit: { marginTop: FORM.fitHintTop },
+  bKeypadFit: { marginTop: FORM.fitGap },
+  bQuickAmountFit: { height: FORM.fitQuickHeight },
   bQuickAmounts: { flexDirection: 'row', justifyContent: 'space-between', marginBottom: SPACE.smallGap },
   bQuickAmount: { height: FORM.chipHeight, paddingHorizontal: 4, borderRadius: FORM.chipHeight / 2, justifyContent: 'center' },
   bQuickAmountText: { ...typeStyle('meta', t.isDark), color: t.ink },

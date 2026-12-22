@@ -53,7 +53,16 @@ export function TopShade({ height = PHOTO.shadeHeight }: { height?: number }) {
   return <LinearGradient pointerEvents="none" {...gradientProps(PHOTO_TOP_SHADE)} style={[styles0.shade, { height }]} />;
 }
 
-const styles0 = StyleSheet.create({ shade: { position: 'absolute', top: 0, left: 0, right: 0 } });
+/** 1단계 캡처 피드백 5: 펼친 화면 오른쪽 목록이 아래 막대에 칼같이 잘리지 않게 막대 바로 위를 바탕색으로 흐리게 */
+export function BottomFade({ style }: { style?: StyleProp<ViewStyle> }) {
+  const { theme } = useTheme();
+  return <LinearGradient pointerEvents="none" colors={[`${theme.bg}00`, theme.bg]} style={[styles0.fade, style]} />;
+}
+
+const styles0 = StyleSheet.create({
+  shade: { position: 'absolute', top: 0, left: 0, right: 0 },
+  fade: { position: 'absolute', left: 0, right: 0, height: PHOTO.bottomFade },
+});
 
 /** 화면 안 띠 (규격 4-11): 오류 dangerPale, 확인 필요 warnPale, 완료 successPale. 할 일은 글자 버튼 하나 */
 export function InlineBand({ tone, text, action }: { tone: 'danger' | 'warn' | 'success'; text: string; action?: ReactNode }) {
@@ -109,7 +118,7 @@ export function applyPadKey(current: string, key: PadKey): string {
 }
 
 /** 고르기 알약 (규격 4-3): 높이 46, 최소 폭 58, 모서리 23. 고름 = selected 바탕 + ink(낮·노을 600), 안 고름 = 바탕 없음 faint */
-export function Pill({ label, selected, onPress, multi = false, height = FORM.pillHeight, meta = false }: {
+export function Pill({ label, selected, onPress, multi = false, height = FORM.pillHeight, meta = false, narrow = false }: {
   label: string;
   selected: boolean;
   onPress: () => void;
@@ -118,13 +127,15 @@ export function Pill({ label, selected, onPress, multi = false, height = FORM.pi
   height?: number;
   /** 자주 쓰는 내역 줄: meta 글자 */
   meta?: boolean;
+  /** 펼친 화면 왼쪽 칸: 좌우 여백·최소 폭을 줄여 5명이 한 줄 (피드백 4) */
+  narrow?: boolean;
 }) {
   const styles = useStyles();
   const { theme } = useTheme();
   return (
     <Pressable
       onPress={onPress}
-      style={({ pressed }) => [styles.pill, { height, borderRadius: height / 2 }, selected && styles.pillSelected, pressed && !selected && styles.pillPressed]}
+      style={({ pressed }) => [styles.pill, narrow && styles.pillNarrow, { height, borderRadius: height / 2 }, selected && styles.pillSelected, pressed && !selected && styles.pillPressed]}
       accessibilityRole={multi ? 'checkbox' : 'radio'}
       accessibilityState={multi ? { checked: selected } : { selected }}
       accessibilityLabel={label}
@@ -216,6 +227,7 @@ const useStyles = makeStyleHook((t: Theme) => StyleSheet.create({
   padText: { color: t.ink, fontSize: FORM.padKeySize, fontWeight: t.isDark ? '300' : '400' },
   padTextShort: { fontSize: FORM.padKeySizeShort },
   pill: { minWidth: FORM.pillMinWidth, paddingHorizontal: FORM.pillPadX, alignItems: 'center', justifyContent: 'center' },
+  pillNarrow: { minWidth: FORM.narrowPillMinWidth, paddingHorizontal: FORM.narrowPillPadX },
   pillSelected: { backgroundColor: t.selected },
   pillPressed: { backgroundColor: t.surfaceAlt },
   backdrop: { flex: 1, justifyContent: 'flex-end', backgroundColor: t.scrim },

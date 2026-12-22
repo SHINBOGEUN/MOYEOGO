@@ -68,6 +68,8 @@ export const PHOTO = {
   settleMaxRatio: 0.32,
   /** 사진 위 머리줄 그늘 높이 */
   shadeHeight: 120,
+  /** 펼친 화면 아래 막대 위 흐림 높이 (피드백 5) */
+  bottomFade: 40,
 } as const;
 
 /** 규격 §4-2·4-3·지출 입력 */
@@ -89,6 +91,19 @@ export const FORM = {
   /** 이 높이 이하 폰은 숫자판 44·금액 40 */
   shortPhoneHeight: 640,
   amountShort: 40,
+  /** 1단계 캡처 피드백 1: 접힌 화면 지출 입력은 숫자판·저장 버튼까지 한 화면 — 줄 높이를 줄인 값 */
+  fitGap: 12,
+  fitLabelBelow: 6,
+  fitHintTop: 4,
+  fitWhatHeight: 44,
+  fitChipHeight: 36,
+  fitPillHeight: 40,
+  fitQuickHeight: 34,
+  fitPadKey: 50,
+  /** 피드백 4: 펼친 화면 왼쪽 칸에서 멤버 5명이 한 줄에 들어가는 좁은 알약 */
+  narrowPillPadX: 10,
+  narrowPillMinWidth: 48,
+  narrowPillGap: 4,
 } as const;
 
 /** 규격 §7 펼친 화면 */

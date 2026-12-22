@@ -3,7 +3,7 @@ import test from 'node:test';
 import {
   expenseSplitLine, homeHeadline, memberPaidUsed, perPersonLine, settledOnLine, settlementNoteLine,
   remainderLine, transferProgressLine, tripBarSlots, tripPeopleLine, tripPlanLine, withSubject,
-  tripCountLine, tripStatusWord, migrationProgress,
+  tripCountLine, tripStatusWord, migrationProgress, statusBarStyleFor,
 } from '../src/domain/bScreens.ts';
 import { calculateBalances } from '../src/domain/settlement.ts';
 import { tripDetailActions } from '../src/domain/screenActions.ts';
@@ -93,4 +93,12 @@ test('여행 탭·이전 문구 (261222_54a 규격 8-4·8-14)', () => {
   assert.deepEqual(migrationProgress(11, 24), { line: '사진 24장 중 11장', ratio: 11 / 24 });
   assert.deepEqual(migrationProgress(5, 0), { line: '사진 0장 중 0장', ratio: 0 });
   assert.equal(migrationProgress(30, 24).ratio, 1);
+});
+
+test('상태바 글자색: 사진이 상태바 밑 전체면 밝게, 아니면 테마 (1단계 캡처 피드백 3)', () => {
+  assert.equal(statusBarStyleFor('dark', 'full'), 'light');
+  assert.equal(statusBarStyleFor('light', 'full'), 'light');
+  assert.equal(statusBarStyleFor('dark', 'none'), 'dark');
+  assert.equal(statusBarStyleFor('light', 'none'), 'light');
+  assert.equal(statusBarStyleFor('dark', 'left'), 'dark');
 });

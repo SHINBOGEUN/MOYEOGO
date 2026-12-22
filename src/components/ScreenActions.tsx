@@ -1,8 +1,9 @@
 import { useEffect, useRef, type ComponentRef } from 'react';
-import { AccessibilityInfo, ActivityIndicator, Modal, Platform, Pressable, StyleSheet, View, findNodeHandle, useWindowDimensions, type StyleProp, type ViewStyle } from 'react-native';
+import { AccessibilityInfo, ActivityIndicator, Modal, Platform, Pressable, ScrollView, StyleSheet, View, findNodeHandle, useWindowDimensions, type StyleProp, type ViewStyle } from 'react-native';
 import Svg, { Circle, Path, Rect } from 'react-native-svg';
 import { makeStyleHook, useTheme } from '../theme/ThemeContext';
 import type { Theme } from '../theme/themes';
+import { wideColumnInset } from '../domain/screenActions';
 import { ACTION } from './actionTokens';
 import { GlassButton, GlassPill, useGlassButtonTextColor } from './GlassButton';
 import { GLASS_SHEET_RADIUS, GlassSurface, ModalGlassScope } from './GlassSurface';
@@ -10,6 +11,15 @@ import { GlassText } from './GlassText';
 
 // 주 버튼 1개 + 빠른 메뉴 + ⋯ 시트 (작업지시 261222_45, 배경버튼_개편안.md §4).
 // 보일지·비활성 여부는 src/domain/screenActions.ts가 정하고, 여기는 모양만. 크기는 actionTokens, 색은 테마 토큰.
+
+// 보이는 크기 size인 버튼의 누름 영역을 ACTION.minTouch(48)까지 넓히는 hitSlop
+const touchSlop = (size: number) => Math.max(0, Math.ceil((ACTION.minTouch - size) / 2));
+
+/** 폴드 펼침 가운데 열(원칙 12): 폭 600 이상이면 양옆 여백, 아니면 0 */
+export function useWideColumnInset() {
+  const { width } = useWindowDimensions();
+  return wideColumnInset(width, ACTION.wideMinWidth, ACTION.wideMaxWidth);
+}
 
 // ── 아이콘 (시안 IC 경로, 24 격자 선 아이콘) ──
 export type ActionIconName = 'plus' | 'calc' | 'dice' | 'photo' | 'flag' | 'link' | 'edit' | 'trash' | 'more' | 'replay' | 'share' | 'check' | 'leave' | 'play';
@@ -76,8 +86,10 @@ export function PrimaryAction({ label, icon, onPress, tone = 'primary', disabled
 }
 
 // ── 작은 유리 버튼 (높이 44, 아이콘+글자, 원칙 5) ──
-export function SmallAction({ label, icon, onPress, disabled = false, danger = false, floating = true, accessibilityHint, style }: {
+export function SmallAction({ label, icon, onPress, disabled = false, danger = false, floating = true, accessibilityLabel, accessibilityHint, style }: {
   label: string;
+  /** 보이는 글자가 짧을 때 스크린리더 이름(예: "추가" → "지출 추가") */
+  accessibilityLabel?: string;
   icon?: ActionIconName;
   onPress: () => void;
   disabled?: boolean;
@@ -100,7 +112,8 @@ export function SmallAction({ label, icon, onPress, disabled = false, danger = f
       floating={floating}
       flat={disabled}
       style={[styles.small, style]}
-      accessibilityLabel={label}
+      hitSlop={touchSlop(ACTION.smallHeight)}
+      accessibilityLabel={accessibilityLabel ?? label}
       accessibilityHint={disabled ? accessibilityHint : undefined}
       accessibilityState={{ disabled }}
     >
@@ -169,11 +182,11 @@ export function MoreButton({ onPress }: { onPress: () => void }) {
   const styles = useStyles();
   const color = useGlassButtonTextColor('secondary');
   return (
-    <GlassPill shape="circle" style={styles.more}>
-      <Pressable onPress={onPress} style={styles.morePress} accessibilityRole="button" accessibilityLabel="더 보기">
+    <Pressable onPress={onPress} hitSlop={touchSlop(ACTION.moreSize)} style={styles.more} accessibilityRole="button" accessibilityLabel="더 보기">
+      <GlassPill shape="circle" style={styles.morePress}>
         <ActionIcon name="more" size={ACTION.moreIconSize} color={color} />
-      </Pressable>
-    </GlassPill>
+      </GlassPill>
+    </Pressable>
   );
 }
 
@@ -198,6 +211,7 @@ export function MoreSheet({ visible, title, items, onClose }: {
 }) {
   const styles = useStyles();
   const { theme } = useTheme();
+  const { height: windowHeight } = useWindowDimensions();
   const pending = useRef<(() => void) | null>(null);
   const firstItem = useRef<ComponentRef<typeof Pressable>>(null);
 
@@ -252,13 +266,19 @@ export function MoreSheet({ visible, title, items, onClose }: {
     >
       <ModalGlassScope>
         <View style={styles.backdrop}>
-          <Pressable style={StyleSheet.absoluteFill} onPress={onClose} accessibilityLabel="닫기" importantForAccessibility="no" accessibilityElementsHidden />
-          <GlassSurface kind="strong" radius={GLASS_SHEET_RADIUS} style={styles.sheet} accessibilityViewIsModal>
-            <View style={styles.handle} />
+          {/* 바깥 누르기 = 닫기(손가락용). 스크린리더는 아래 손잡이 "닫기"로 닫는다 */}
+          <Pressable style={StyleSheet.absoluteFill} onPress={onClose} importantForAccessibility="no" accessibilityElementsHidden />
+          {/* 261222_46: 펼침 최대 540 가운데, 항목이 많으면 시트 안 스크롤(제목은 위에 고정) */}
+          <GlassSurface kind="strong" radius={GLASS_SHEET_RADIUS} style={[styles.sheet, { maxHeight: Math.round(windowHeight * ACTION.sheetMaxHeightRatio) }]} accessibilityViewIsModal>
+            <Pressable onPress={onClose} hitSlop={{ top: 10, bottom: 10, left: 40, right: 40 }} style={styles.handleHit} accessibilityRole="button" accessibilityLabel="닫기">
+              <View style={styles.handle} />
+            </Pressable>
             {title ? <GlassText style={styles.sheetTitle} accessibilityRole="header">{title}</GlassText> : null}
-            {normal.map((item, index) => renderItem(item, index))}
-            {danger.length > 0 && normal.length > 0 ? <View style={styles.separator} /> : null}
-            {danger.map((item, index) => renderItem(item, normal.length + index))}
+            <ScrollView style={styles.sheetScroll} bounces={false} showsVerticalScrollIndicator>
+              {normal.map((item, index) => renderItem(item, index))}
+              {danger.length > 0 && normal.length > 0 ? <View style={styles.separator} /> : null}
+              {danger.map((item, index) => renderItem(item, normal.length + index))}
+            </ScrollView>
           </GlassSurface>
         </View>
       </ModalGlassScope>
@@ -284,10 +304,12 @@ const useStyles = makeStyleHook((t: Theme) => StyleSheet.create({
   quickLabelBed: { borderRadius: 999, paddingHorizontal: 8, paddingVertical: 2, backgroundColor: t.photoSecondaryGlassCore },
   quickLabel: { fontSize: ACTION.quickLabelFontSize, lineHeight: ACTION.quickLabelLineHeight, fontWeight: '800', textAlign: 'center' },
   more: { width: ACTION.moreSize, height: ACTION.moreSize },
-  morePress: { width: ACTION.moreSize, height: ACTION.moreSize, alignItems: 'center', justifyContent: 'center' },
+  morePress: { width: ACTION.moreSize, height: ACTION.moreSize },
   backdrop: { flex: 1, justifyContent: 'flex-end', backgroundColor: t.scrim, paddingHorizontal: 8, paddingBottom: 8 },
-  sheet: { paddingHorizontal: 8, paddingTop: 10, paddingBottom: 10 },
-  handle: { alignSelf: 'center', width: 40, height: 4, borderRadius: 2, backgroundColor: t.glassMuted, opacity: 0.4, marginBottom: 8 },
+  sheet: { width: '100%', maxWidth: ACTION.wideMaxWidth, alignSelf: 'center', paddingHorizontal: 8, paddingTop: 2, paddingBottom: 10 },
+  sheetScroll: { flexGrow: 0, flexShrink: 1 },
+  handleHit: { alignSelf: 'center', paddingVertical: 8, paddingHorizontal: 20, marginBottom: 2 },
+  handle: { width: 40, height: 4, borderRadius: 2, backgroundColor: t.glassMuted, opacity: 0.4 },
   sheetTitle: { color: t.ink, fontSize: ACTION.sheetItemFontSize, fontWeight: '800', paddingHorizontal: 14, paddingTop: 4, paddingBottom: 8 },
   sheetItem: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: ACTION.sheetItemHeight, paddingHorizontal: 14, borderRadius: ACTION.sheetItemRadius },
   sheetItemPressed: { backgroundColor: t.buttonPressLift },

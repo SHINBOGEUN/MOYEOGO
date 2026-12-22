@@ -52,7 +52,7 @@ import { chooseGlassBackgroundPhotoUri } from './src/domain/glassBackgroundChoic
 import { GlassText } from './src/components/GlassText';
 import { GlassButton, GlassPill, GlassToggle, useGlassButtonTextColor } from './src/components/GlassButton';
 import { GlassHeaderBand, useHeaderBandScroll } from './src/components/GlassHeaderBand';
-import { MoreButton, MoreSheet, PrimaryAction, QuickActionRow, SmallAction, type MoreSheetItem, type QuickAction } from './src/components/ScreenActions';
+import { MoreButton, MoreSheet, PrimaryAction, QuickActionRow, SmallAction, useWideColumnInset, type MoreSheetItem, type QuickAction } from './src/components/ScreenActions';
 import { ACTION } from './src/components/actionTokens';
 import { groupDetailActions, groupsListActions, homeActions, settlementBarActions, tripDetailActions } from './src/domain/screenActions';
 import { GlassPrefsProvider, useGlassPrefs } from './src/theme/GlassPrefs';
@@ -422,6 +422,8 @@ function AppContent() {
   // 261222_45: 머리줄 ⋯ 시트, 홈 "어느 모임의 여행인가요?" 시트, 홈에서 고른 모임으로 여행 만들기(모임 선택이 반영된 뒤 기존 startCreateTrip)
   const [moreSheetOpen, setMoreSheetOpen] = useState(false);
   const [homeGroupPickOpen, setHomeGroupPickOpen] = useState(false);
+  // 261222_46 원칙 12: 폴드 펼침(폭 600 이상)이면 머리줄·내용·아래 버튼 줄을 최대 540 가운데로(아래 탭·배경은 전체 폭)
+  const wideInset = useWideColumnInset();
   const [pendingCreateTripGroupId, setPendingCreateTripGroupId] = useState<string | null>(null);
   const theme = onAuthPhoto ? photoCardThemes[themeId] : appTheme;
   const styles = onAuthPhoto ? appStylesFor(theme) : appStyles;
@@ -1734,7 +1736,8 @@ function AppContent() {
     if (shouldIgnoreGroupEditBack(screen, groupEditOperation.current)) return;
     if (screen === 'group' || screen === 'create-group') setScreen(activeTab);
     else if (screen === 'edit-group') setScreen('group');
-    else if (screen === 'trip' || screen === 'create-trip') setScreen('group');
+    else if (screen === 'create-trip') setScreen(createTripReturnScreen.current);
+    else if (screen === 'trip') setScreen('group');
     else if (screen === 'edit-trip') {
       if (editTripBase.current?.saving) return;
       editTripBase.current = null;
@@ -4489,7 +4492,9 @@ function AppContent() {
     }
   };
 
-  const startCreateTrip = () => {
+  // 261222_46: 홈에서 모임을 골라 들어온 새 여행 만들기는 뒤로 가면 홈으로
+  const createTripReturnScreen = useRef<'group' | 'home'>('group');
+  const startCreateTrip = (returnTo: 'group' | 'home' = 'group') => {
     if (!group) return;
     if (authStatus !== 'signed-in' || !authUser?.id || !supabase) {
       Alert.alert('계정 연결이 필요해요', '다른 계정의 모임에 여행을 공유하고 앱 알림을 보내려면 먼저 로그인해 주세요. 로그인하지 않은 상태에서는 이 모임과 계정 간 동기화를 할 수 없어요.');
@@ -4520,6 +4525,7 @@ function AppContent() {
     setTripStartDate(null);
     setTripEndDate(null);
     setTreasurerId(group.members[0]?.id ?? '');
+    createTripReturnScreen.current = returnTo;
     setScreen('create-trip');
   };
 
@@ -4527,10 +4533,10 @@ function AppContent() {
   useEffect(() => {
     if (!pendingCreateTripGroupId || group?.id !== pendingCreateTripGroupId) return;
     setPendingCreateTripGroupId(null);
-    startCreateTrip();
+    startCreateTrip('home');
   });
   // 화면이 바뀌면 ⋯ 시트 상태를 닫아 둔다(다음 화면에서 저절로 열리지 않게)
-  useEffect(() => { setMoreSheetOpen(false); }, [screen, selectedTripId, selectedGroupId]);
+  useEffect(() => { setMoreSheetOpen(false); setHomeGroupPickOpen(false); }, [screen, selectedTripId, selectedGroupId]);
   const startCreateTripFor = (groupId: string) => {
     setSelectedGroupId(groupId);
     setSelectedTripId(null);
@@ -4990,7 +4996,8 @@ function AppContent() {
               const status = tripSyncCommandStatusFromError(error, localSaved);
               if (ownsSyncStatus && tripSyncStatusGenerations.current.isCurrent(tripKey, statusGeneration)) setTripSyncOutcomeFor(group.id, trip.id, status.failureStage === 'local_save' ? 'local-save-failed' : status.remoteState === 'rejected' ? 'rejected' : 'unknown', status.commandId);
               if (ownsSyncStatus && tripSyncStatusGenerations.current.isCurrent(tripKey, statusGeneration)) setTripSyncMessage(tripSyncFailureMessage(error, '지출 삭제를 다른 기기와 동기화하지 못했어요.'));
-              Alert.alert('지출 삭제 동기화 실패', '이 기기에서는 삭제했지만 모임 서버의 기록은 삭제하지 못했습니다.');
+              // 261222_46: 실패하면 서버 기록을 다시 받거나 되살리므로(recoverFailedTripSyncEntity) "이 기기에서는 삭제했지만"은 틀린 말
+              Alert.alert('지출 삭제를 확인하지 못했어요', '모임 서버에 삭제가 반영됐는지 확인하지 못했어요. 지출 내역을 확인한 뒤 필요하면 다시 삭제해 주세요.');
             }
           })(); } },
       ],
@@ -5326,7 +5333,7 @@ function AppContent() {
     ) : null}
   </View> : null;
   // 261222_45: 홈·모임 상세·여행 상세의 주 버튼·빠른 메뉴·⋯ 시트. 보일지 규칙은 src/domain/screenActions.ts, 동작·확인창은 기존 함수 그대로
-  const homeButtons = homeActions({ groupCount: groups.length, hasHomeTrip: Boolean(homeTripRecord), hasCover: Boolean(homeTripCoverPhoto) });
+  const homeButtons = homeActions({ groupCount: groups.length, hasHomeTrip: Boolean(homeTripRecord), hasCover: Boolean(homeTripCoverPhoto), createTripBlocked: tripSaving || (Boolean(authUser) && remoteGroupSnapshotState !== 'ready') });
   const groupButtons = screen === 'group' && group ? groupDetailActions({
     canEditGroup,
     isGroupOwner,
@@ -5412,6 +5419,7 @@ function AppContent() {
         contentContainerStyle={[
           screen === 'home' ? styles.journalContent : styles.content,
           { paddingTop: HEADER_BAR_CONTENT_TOP },
+          wideInset > 0 ? styles.wideColumn : null,
           shouldShowBottomNavigation && { paddingBottom: contentBottomPadding },
           bottomBarAction ? { paddingBottom: bottomBarHeight + ACTION.bottomBarContentGap } : null,
           screen === 'trip-bet' && tripBetStartBar ? { paddingBottom: TRIP_BET_BAR_SPACE } : null,
@@ -5450,7 +5458,7 @@ function AppContent() {
             {/* 261222_45: 판 안 버튼 대신 주 버튼 하나. 모임 0개 → 첫 모임 만들기, 1개 → 그 모임으로 여행 만들기, 2개 이상 → 모임 고르기 시트 */}
             {homeButtons.primary === 'createFirstGroup'
               ? <PrimaryAction label="첫 모임 만들기" icon="plus" onPress={startCreateGroup} />
-              : <PrimaryAction label="새 여행 만들기" icon="plus" onPress={() => {
+              : <PrimaryAction label="새 여행 만들기" icon="plus" disabled={homeButtons.createTripDisabled} onPress={() => {
                 if (homeButtons.createTripTarget === 'single') startCreateTripFor(groups[0].id);
                 else setHomeGroupPickOpen(true);
               }} />}
@@ -5849,8 +5857,8 @@ function AppContent() {
                 <SecondaryButton title="닫기" onPress={() => setInvitationIssueDraft(null)} disabled={invitationIssuing} compact floating style={styles.groupActionGap} />
               </> : null}
             {groupButtons?.createTripSmall
-              ? <SmallAction label={group.trips.length === 0 ? "첫 여행 만들기" : "새 여행 만들기"} icon="plus" onPress={startCreateTrip} disabled={tripSaving || (Boolean(authUser) && remoteGroupSnapshotState !== 'ready')} style={styles.groupsCreateSmall} />
-              : <PrimaryAction label={group.trips.length === 0 ? "첫 여행 만들기" : "새 여행 만들기"} icon="plus" onPress={startCreateTrip} disabled={tripSaving || (Boolean(authUser) && remoteGroupSnapshotState !== 'ready')} />}
+              ? <SmallAction label={group.trips.length === 0 ? "첫 여행 만들기" : "새 여행 만들기"} icon="plus" onPress={() => startCreateTrip()} disabled={tripSaving || (Boolean(authUser) && remoteGroupSnapshotState !== 'ready')} style={styles.groupsCreateSmall} />
+              : <PrimaryAction label={group.trips.length === 0 ? "첫 여행 만들기" : "새 여행 만들기"} icon="plus" onPress={() => startCreateTrip()} disabled={tripSaving || (Boolean(authUser) && remoteGroupSnapshotState !== 'ready')} />}
             <QuickActionRow items={groupQuickItems} />
             {groupActionBusy ? <GlassSurface kind="panel" style={styles.statusPanel} accessibilityLiveRegion="polite"><ActivityIndicator color={theme.primary} /><Text style={[styles.cardDescription, styles.statusPanelText]}>{isGroupOwner ? '삭제 중…' : '처리 중…'}</Text></GlassSurface> : null}
             <SectionTitle title="여행" trailing={`${group.trips.length}개`} />
@@ -6202,7 +6210,7 @@ function AppContent() {
               title="지출 내역"
               trailing={`${trip.expenses.length}건`}
               action={tripButtons?.showListAdd ? (
-                <SmallAction label="추가" icon="plus" onPress={() => startAddExpense()} disabled={expenseDraftBusy} floating={false} />
+                <SmallAction label="추가" accessibilityLabel="지출 추가" icon="plus" onPress={() => startAddExpense()} disabled={expenseDraftBusy} floating={false} />
               ) : undefined}
             />
             {trip.expenses.length === 0 ? (
@@ -6226,14 +6234,15 @@ function AppContent() {
                     </View>
                     <Text style={styles.expenseAmount}>{money(expense.amount)}</Text>
                   </View>
-                  <View style={styles.expenseActions}>
+                  {/* 261222_46: 정산 완료면 수정·삭제 숨김(startEditExpense·deleteExpense·서버의 막는 코드는 그대로) */}
+                  {tripButtons?.showExpenseRowActions === false ? null : <View style={styles.expenseActions}>
                     <Pressable onPress={() => startEditExpense(expense)} style={styles.expenseActionButton} accessibilityRole="button" accessibilityLabel={`${expense.title} 수정`}>
                       <Text style={styles.expenseActionText}>수정</Text>
                     </Pressable>
                     <Pressable onPress={() => deleteExpense(expense)} style={styles.expenseActionButton} accessibilityRole="button" accessibilityLabel={`${expense.title} 삭제`}>
                       <Text style={styles.expenseDeleteText}>삭제</Text>
                     </Pressable>
-                  </View>
+                  </View>}
                 </View>
               );
             })}</GlassCard>}
@@ -6518,7 +6527,7 @@ function AppContent() {
       </View>
       {/* 머리줄 H3 (v4d §11-2): 폭 전체 판 없음. 쉴 때 = 사진 위 떠 있는 보조 유리 알약·원만, 스크롤하면 흐림 띠가 나타난다 */}
       <GlassHeaderBand scrollY={headerBand.scrollY} topInset={HEADER_STATUS_TOP} />
-      <View style={[styles.headerBar, isPrimaryTab && styles.headerBarPrimary]}>
+      <View style={[styles.headerBar, isPrimaryTab && styles.headerBarPrimary, wideInset > 0 && { left: wideInset, right: wideInset }]}>
             {isPrimaryTab ? (
               <>
                 {screen === 'home' || !headerContext ? (
@@ -6555,7 +6564,7 @@ function AppContent() {
         <GlassSurface
           kind="panel"
           radius={GLASS_SHEET_RADIUS}
-          style={styles.bottomActionBar}
+          style={[styles.bottomActionBar, wideInset > 0 && { left: wideInset, right: wideInset }]}
           onLayout={(event) => {
             const height = Math.round(event.nativeEvent.layout.height);
             if (height !== bottomBarHeight) setBottomBarHeight(height);
@@ -7403,6 +7412,7 @@ const createAppStyles = (t: Theme) => StyleSheet.create({
   photoPillText: { color: t.glassChipProgressText, fontSize: 13, fontWeight: '800' },
   backText: { color: t.ink, fontSize: 28, lineHeight: 30, marginTop: -3 },
   content: { paddingHorizontal: 22, paddingTop: 14, paddingBottom: 32 },
+  wideColumn: { width: '100%', maxWidth: ACTION.wideMaxWidth, alignSelf: 'center' },
   screenTitle: { color: t.ink, fontFamily: t.headingFamily, fontWeight: t.headingWeight, fontSize: 25, lineHeight: 33, marginBottom: 9 },
   screenDescription: { color: t.ink, fontSize: 13, lineHeight: 20, marginBottom: 22 },
   tripSettlementShortcutPress: { marginBottom: 18 },

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { groupDetailActions, groupsListActions, homeActions, settlementBarActions, tripDetailActions } from '../src/domain/screenActions.ts';
+import { groupDetailActions, groupsListActions, homeActions, settlementBarActions, tripDetailActions, wideColumnInset } from '../src/domain/screenActions.ts';
 
 // 배경버튼_개편안.md §5 표 그대로 (작업지시 261222_45)
 const ids = (items) => items.map((item) => (item.disabled ? `${item.id}(off)` : item.id));
@@ -76,7 +76,7 @@ test('모임 상세: 모임장·총무 아님·일반·비회원', () => {
 });
 
 test('홈: 모임 0·1·2개, 표지 사진 추가 조건', () => {
-  assert.deepEqual(homeActions({ groupCount: 0, hasHomeTrip: false, hasCover: false }), { primary: 'createFirstGroup', createTripTarget: 'none', showCoverAdd: false });
+  assert.deepEqual(homeActions({ groupCount: 0, hasHomeTrip: false, hasCover: false }), { primary: 'createFirstGroup', createTripTarget: 'none', showCoverAdd: false, createTripDisabled: false });
   assert.equal(homeActions({ groupCount: 1, hasHomeTrip: true, hasCover: false }).createTripTarget, 'single');
   assert.equal(homeActions({ groupCount: 1, hasHomeTrip: true, hasCover: false }).showCoverAdd, true);
   assert.equal(homeActions({ groupCount: 3, hasHomeTrip: true, hasCover: true }).createTripTarget, 'pick');
@@ -105,4 +105,24 @@ test('정산 결과: 단계 × 총무 여부', () => {
   assert.deepEqual(bar({ loadFailed: true }), { primary: null, small: null });
   // 동기화 불가: 송금 요청 비활성, 상태 버튼 숨김
   assert.deepEqual(bar({ canSync: false, statusSyncOk: false }), { primary: { id: 'sendRequest', disabled: true }, small: null });
+});
+
+test('261222_46: 정산 완료면 지출 줄 수정·삭제 숨김, 그 밖은 보임', () => {
+  for (const phase of ['planned', 'inProgress', 'ended']) {
+    assert.equal(trip({ phase, settled: true }).showExpenseRowActions, false, `${phase} 정산 완료`);
+    assert.equal(trip({ phase }).showExpenseRowActions, true, phase);
+  }
+});
+
+test('261222_46: 홈 새 여행 만들기는 모임 상세와 같은 조건으로 비활성', () => {
+  assert.equal(homeActions({ groupCount: 2, hasHomeTrip: true, hasCover: true, createTripBlocked: true }).createTripDisabled, true);
+  assert.equal(homeActions({ groupCount: 2, hasHomeTrip: true, hasCover: true, createTripBlocked: false }).createTripDisabled, false);
+  assert.equal(homeActions({ groupCount: 0, hasHomeTrip: false, hasCover: false, createTripBlocked: true }).createTripDisabled, false);
+});
+
+test('261222_46: 펼침(600 이상)만 540 가운데 열', () => {
+  assert.equal(wideColumnInset(390, 600, 540), 0);
+  assert.equal(wideColumnInset(599, 600, 540), 0);
+  assert.equal(wideColumnInset(600, 600, 540), 30);
+  assert.equal(wideColumnInset(884, 600, 540), 172);
 });

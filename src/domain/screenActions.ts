@@ -27,6 +27,8 @@ export type TripActions = {
   sheet: SheetItem<TripSheetId>[];
   /** 지출 내역 제목 줄 "＋ 추가" (원칙 8 예외 + pm 보충: 주 버튼이 지출 추가면 숨김) */
   showListAdd: boolean;
+  /** 지출 줄 수정·삭제 버튼 (261222_46: 정산 완료면 숨김. 앱·서버 막는 코드는 그대로) */
+  showExpenseRowActions: boolean;
 };
 
 export function tripDetailActions(input: TripActionInput): TripActions {
@@ -58,7 +60,7 @@ export function tripDetailActions(input: TripActionInput): TripActions {
   if (canDeleteTrip) sheet.push({ id: 'deleteTrip', danger: true });
 
   const showListAdd = expenseCount > 0 && !settled && primary.id !== 'addExpense';
-  return { primary, quick, sheet, showListAdd };
+  return { primary, quick, sheet, showListAdd, showExpenseRowActions: !settled };
 }
 
 // ── 모임 상세 ──
@@ -100,15 +102,24 @@ export type HomeActions = {
   /** 새 여행 만들기 대상: 모임 1개면 바로, 2개 이상이면 모임 고르기 시트 */
   createTripTarget: 'none' | 'single' | 'pick';
   showCoverAdd: boolean;
+  /** 새 여행 만들기 비활성(261222_46: 모임 상세 "새 여행 만들기"와 같은 조건) */
+  createTripDisabled: boolean;
 };
 
-export function homeActions(input: { groupCount: number; hasHomeTrip: boolean; hasCover: boolean }): HomeActions {
+export function homeActions(input: { groupCount: number; hasHomeTrip: boolean; hasCover: boolean; createTripBlocked?: boolean }): HomeActions {
   const { groupCount } = input;
   return {
     primary: groupCount === 0 ? 'createFirstGroup' : 'createTrip',
     createTripTarget: groupCount === 0 ? 'none' : groupCount === 1 ? 'single' : 'pick',
     showCoverAdd: input.hasHomeTrip && !input.hasCover,
+    createTripDisabled: groupCount > 0 && Boolean(input.createTripBlocked),
   };
+}
+
+// ── 폴드 펼침 가운데 열 (원칙 12): 폭 wideMinWidth 이상이면 최대 wideMaxWidth 가운데, 양옆 여백을 돌려준다 ──
+export function wideColumnInset(windowWidth: number, minWidth: number, maxWidth: number): number {
+  if (windowWidth < minWidth) return 0;
+  return Math.max(0, Math.floor((windowWidth - maxWidth) / 2));
 }
 
 // ── 모임 목록 ──

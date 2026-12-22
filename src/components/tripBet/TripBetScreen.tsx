@@ -57,8 +57,10 @@ const LOBBY_GAMES: readonly BetGame[] = ['roulette', 'race', 'ladder', 'draw'];
  * 뒤로: 진행·결과 → 준비(그 판은 버림), 준비 → 부모(registerBack 핸들러가 false). 앱이 백그라운드로 가면 진행 중인 판은 버리고 준비로.
  * 타이머·애니메이션은 판마다 스케줄러 하나(betRuntime)로 묶어 준비로 돌아가거나 화면을 나가면 모두 정리한다.
  */
-export function TripBetScreen({ members: rawMembers, registerBack, onTitleChange, onStartBarChange, PrimaryButton, SecondaryButton, Chip }: {
+export function TripBetScreen({ members: rawMembers, registerBack, onTitleChange, onStartBarChange, onExit, PrimaryButton, SecondaryButton, Chip }: {
   members: BetMember[];
+  /** 결과의 `확인`: 내기 화면을 닫고 그 여행 화면으로 */
+  onExit: () => void;
   /** 앱 뒤로 가기에서 먼저 부른다. true = 내기 화면 안에서 처리함 */
   registerBack: (handler: (() => boolean) | null) => void;
   onTitleChange: (title: string) => void;
@@ -291,6 +293,7 @@ export function TripBetScreen({ members: rawMembers, registerBack, onTitleChange
         reduceMotion={reduceMotion}
         wide={wide}
         againDisabled={startLock.current}
+        onConfirm={onExit}
         onChange={backToPrepare}
         onAgain={again}
         PrimaryButton={PrimaryButton}

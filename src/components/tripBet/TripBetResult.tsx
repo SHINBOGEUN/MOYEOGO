@@ -15,7 +15,7 @@ type ButtonProps = { title: string; onPress: () => void; disabled?: boolean };
  * 결과 = 발표(구성안 v2 §5). 아래 40px에서 올라옴 → (발표로 왔으면) 이름 터짐 + 축하 조각.
  * 이름은 자르지 않는다(§7). "당첨" 대신 "살 사람"·"부탁해요".
  */
-export function TripBetResult({ tag, itemName, names, celebrate, reduceMotion, wide, againDisabled, onChange, onAgain, PrimaryButton, SecondaryButton }: {
+export function TripBetResult({ tag, itemName, names, celebrate, reduceMotion, wide, againDisabled, onConfirm, onChange, onAgain, PrimaryButton, SecondaryButton }: {
   tag: string;
   itemName: string;
   names: string[];
@@ -24,6 +24,8 @@ export function TripBetResult({ tag, itemName, names, celebrate, reduceMotion, w
   reduceMotion: boolean;
   wide: boolean;
   againDisabled: boolean;
+  /** 주 버튼 `확인`: 그 여행 화면으로 */
+  onConfirm: () => void;
   onChange: () => void;
   onAgain: () => void;
   PrimaryButton: ComponentType<ButtonProps>;
@@ -68,9 +70,13 @@ export function TripBetResult({ tag, itemName, names, celebrate, reduceMotion, w
           {confetti ? <Confetti /> : null}
         </GlassSurface>
       </Animated.View>
+      {/* 주 버튼 `확인`(여행으로) 한 줄 + 보조 `설정 바꾸기`·`한 번 더` 한 줄(작업지시 41) */}
+      <View style={[styles.confirmRow, wide && styles.panelWide]}>
+        <PrimaryButton title="확인" onPress={onConfirm} />
+      </View>
       <View style={[styles.buttonRow, wide && styles.panelWide]}>
         <View style={styles.buttonCell}><SecondaryButton title="설정 바꾸기" onPress={onChange} /></View>
-        <View style={styles.buttonCell}><PrimaryButton title="한 번 더" onPress={onAgain} disabled={againDisabled} /></View>
+        <View style={styles.buttonCell}><SecondaryButton title="한 번 더" onPress={onAgain} disabled={againDisabled} /></View>
       </View>
     </View>
   );
@@ -143,6 +149,7 @@ const useStyles = makeStyleHook((t: Theme) => StyleSheet.create({
   // 사요 글자색. 어두운 테마(A)는 판 받침이 어두워 같은 계열 밝은 색
   sentence: { color: t.isDark ? t.dangerText : t.betBuyText, fontSize: 17, fontWeight: '800', marginTop: 12, textAlign: 'center' },
   note: { color: t.glassMuted, fontSize: 13, fontWeight: '700', marginTop: 8, textAlign: 'center' },
+  confirmRow: {},
   buttonRow: { flexDirection: 'row', gap: 10 },
   buttonCell: { flex: 1 },
 }));

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Animated, Easing, Pressable, StyleSheet, View } from 'react-native';
 import Svg, { Defs, RadialGradient, Rect, Stop } from 'react-native-svg';
 import { makeStyleHook, useTheme } from '../../theme/ThemeContext';
+import { svgStop } from '../../theme/color';
 import type { Theme } from '../../theme/themes';
 import { GlassText as Text } from '../GlassText';
 import { GlassSurface } from '../GlassSurface';
@@ -66,8 +67,8 @@ export function TripBetStage({ gameLabel, countText, question, talk, buyerNames,
         <Svg style={StyleSheet.absoluteFill} pointerEvents="none">
           <Defs>
             <RadialGradient id="betStageLight" cx="50%" cy="50%" rx="50%" ry="50%">
-              <Stop offset="0" stopColor={theme.betWhite} stopOpacity={0.55} />
-              <Stop offset="1" stopColor={theme.betWhite} stopOpacity={0} />
+              <Stop offset="0" {...svgStop(theme.betWhite, 0.55)} />
+              <Stop offset="1" {...svgStop(theme.betWhite, 0)} />
             </RadialGradient>
           </Defs>
           <Rect x="0" y="0" width="100%" height="100%" fill="url(#betStageLight)" />
@@ -113,13 +114,13 @@ const useStyles = makeStyleHook((t: Theme) => StyleSheet.create({
   gamePill: { borderRadius: 999, paddingHorizontal: 12, paddingVertical: 4, backgroundColor: t.betSlices[0] },
   gamePillText: { color: t.betSliceText[0], fontSize: 12, fontWeight: '800' },
   count: { color: t.glassMuted, fontSize: 13, fontWeight: '700' },
-  question: { color: t.ink, fontSize: 22, fontWeight: '800', marginTop: 10 },
-  talkSlot: { minHeight: 40, marginTop: 8, alignItems: 'flex-start' },
+  question: { color: t.ink, fontSize: 22, fontWeight: '800', marginTop: 10, textAlign: 'center' },
+  talkSlot: { minHeight: 40, marginTop: 8, alignItems: 'center' },
   // 사요 색(산호 15%)은 흰 말풍선 위에 한 겹 더 얹어 어두운 테마에서도 진한 글자가 읽히게
   talk: { borderRadius: 18, backgroundColor: t.betTalk, maxWidth: '100%', overflow: 'hidden' },
   talkInner: { borderRadius: 18, paddingHorizontal: 14, paddingVertical: 8, borderWidth: 1, borderColor: t.betCardEdge },
   talkHot: { backgroundColor: t.betBuyBg, borderColor: t.betBuyEdge },
-  talkText: { color: t.betInk, fontSize: 14, fontWeight: '800' },
+  talkText: { color: t.betInk, fontSize: 14, fontWeight: '800', textAlign: 'center' },
   talkHotText: { color: t.betBuyText },
   stage: { marginTop: 8, paddingVertical: 12, alignItems: 'center', justifyContent: 'center', borderRadius: 16, overflow: 'hidden' },
   dim: { backgroundColor: t.betDim },

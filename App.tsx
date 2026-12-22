@@ -20,7 +20,6 @@ import {
   Text as RNText,
   TextInput,
   View,
-  useWindowDimensions,
   type ScrollViewInstance,
   type ImageStyle,
   type StyleProp,
@@ -146,13 +145,8 @@ const BOTTOM_NAV_GAP = 20;
 const BOTTOM_NAV_HEIGHT = 62;
 // 목록 끝 여백 = 탭 높이 + 18 + 16 (마지막 항목도 탭 위에서 끝까지 보임)
 const BOTTOM_NAV_CONTENT_PADDING = BOTTOM_NAV_HEIGHT + BOTTOM_NAV_GAP + 16;
-// 여행 상세 + 지출 추가 원(primary 단색 58): 폭 380 이상이면 탭 오른쪽, 미만이면 탭 위 오른쪽 12
-const ADD_EXPENSE_WIDE_MIN_WIDTH = 380;
-const ADD_EXPENSE_WIDE_SIZE = 58;
-const ADD_EXPENSE_NARROW_SIZE = 58;
 // 내기 시작 막대(높이 약 74 + 아래 14) 뒤로 내용이 숨지 않게
 const TRIP_BET_BAR_SPACE = 110;
-const ADD_EXPENSE_WIDE_GAP = 10;
 // 내용 판 모서리 (v3 radiusSurface)
 // 떠 있는 헤더(2단계 화면): 위 8 · 원 44. 콘텐츠 위 여백 = 8 + 44 + 16 (구성안 108은 상태바 포함 시안 기준, 여기 몸통은 상태바 아래에서 시작)
 const FLOATING_HEADER_SIZE = 44;
@@ -614,7 +608,6 @@ function AppContent() {
   }, []);
   // v4d H3: 내용 스크롤 값 → 머리줄 흐림 띠 투명도 (리렌더 없음)
   const headerBand = useHeaderBandScroll();
-  const { width: windowWidth } = useWindowDimensions();
   const authNameInput = useRef<TextInputInstance>(null);
   const authEmailInput = useRef<TextInputInstance>(null);
   const authEmailDomainInput = useRef<TextInputInstance>(null);
@@ -1723,8 +1716,6 @@ function AppContent() {
   const settlementRecords = tripRecords.filter(({ trip: item }) => item.expenses.length > 0);
   const isPrimaryTab = primaryTabs.some((tab) => tab.id === screen);
   const shouldShowBottomNavigation = !['create-group', 'edit-group', 'create-trip', 'edit-trip', 'add-expense', 'edit-expense', 'settlement', 'trip-bet'].includes(screen);
-  const showAddExpenseButton = screen === 'trip' && Boolean(group && trip && !trip.settledAt) && shouldShowBottomNavigation;
-  const addExpenseWide = windowWidth >= ADD_EXPENSE_WIDE_MIN_WIDTH;
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   // 정산 완료 결과 토스트. 저장이 확정된 뒤(로컬 전용: 기기 저장, 공유: 서버 성공)에만, 실패로 되돌아가면 실패 문구
   const showSettlementStatusToast = (completed: boolean, outcome: 'saved' | 'failed') => {
@@ -5268,11 +5259,7 @@ function AppContent() {
   );
   // 폼 화면(탭 숨김)은 헤더 2개(뒤로·제목)만, 그 외 2단계 화면은 오른쪽 원(내 계정)까지 3개 — 구성안 §3c
   const floatingHeaderHasTrailing = shouldShowBottomNavigation;
-  const navRight = BOTTOM_NAV_SIDE + (showAddExpenseButton && addExpenseWide ? ADD_EXPENSE_WIDE_SIZE + ADD_EXPENSE_WIDE_GAP : 0);
-  const addExpenseSize = addExpenseWide ? ADD_EXPENSE_WIDE_SIZE : ADD_EXPENSE_NARROW_SIZE;
-  const addExpenseBottom = addExpenseWide ? BOTTOM_NAV_GAP : BOTTOM_NAV_GAP + BOTTOM_NAV_HEIGHT + 12;
-  // + 원이 탭 위로 올라가는 좁은 화면은 목록 끝 여백에 원 높이도 더한다
-  const contentBottomPadding = BOTTOM_NAV_CONTENT_PADDING + (showAddExpenseButton && !addExpenseWide ? ADD_EXPENSE_NARROW_SIZE + 12 : 0);
+  const contentBottomPadding = BOTTOM_NAV_CONTENT_PADDING;
   // 유리 위 칩 글자: C·B는 칩 바탕만으로 읽혀 후광 없음, A는 후광 (v4c §10)
   const chipHalo = theme.isDark ? 'light' as const : 'none' as const;
   // 화면 끝에서 하는 동작은 아래 버튼 줄(chrome) 안 (구성안 §4 주 버튼). 버튼·조건·동작은 그대로 옮겼다
@@ -5300,7 +5287,7 @@ function AppContent() {
     ? bottomBarHeight + 12
     : !shouldShowBottomNavigation
     ? 24
-    : showAddExpenseButton && !addExpenseWide ? addExpenseBottom + ADD_EXPENSE_NARROW_SIZE + 12 : BOTTOM_NAV_GAP + BOTTOM_NAV_HEIGHT + 12;
+    : BOTTOM_NAV_GAP + BOTTOM_NAV_HEIGHT + 12;
 
   return (
     <SafeAreaView style={styles.safeArea}>
@@ -5962,6 +5949,7 @@ function AppContent() {
             registerBack={registerTripBetBack}
             onTitleChange={setTripBetTitle}
             onStartBarChange={setTripBetStartBar}
+            onExit={() => setScreen('trip')}
             PrimaryButton={PrimaryButton}
             SecondaryButton={SecondaryButton}
             Chip={ChoiceChip}
@@ -6006,7 +5994,7 @@ function AppContent() {
             ) : (
               <PrimaryButton title="여행 종료" onPress={changeTripPhase} />
             )}
-            {/* 지출 추가는 오른쪽 아래 떠 있는 + 버튼(정산 완료면 숨김) */}
+            {/* 지출 추가는 아래 `지출 내역` 제목 줄(지출 없으면 빈 상태 안). 정산 완료면 잠김 */}
             {/* 정산 완료 문구·완료 날짜는 사진 위 맨 글자 대신 유리 판 안에(261218_28) */}
             {trip.settledAt ? (
               <GlassSurface kind="panel" style={styles.settledNotePanel}>
@@ -6106,10 +6094,19 @@ function AppContent() {
                 </GlassCard>
               </>
             ) : null}
-            <SectionTitle title="지출 내역" trailing={`${trip.expenses.length}건`} />
+            {/* 지출 추가(261222_41: 떠 있는 + 원 제거): 지출이 있으면 제목 줄 오른쪽, 없으면 빈 상태 안. 정산 완료면 둘 다 없고 위 잠김 문구 */}
+            <SectionTitle
+              title="지출 내역"
+              trailing={`${trip.expenses.length}건`}
+              action={trip.expenses.length > 0 && !trip.settledAt ? (
+                <GlassButton tone="primary" onPress={() => startAddExpense()} disabled={expenseDraftBusy} showDisabled={expenseDraftBusy} style={styles.sectionTitleActionButton} accessibilityLabel="지출 추가" accessibilityState={{ disabled: expenseDraftBusy }}>
+                  <GlassText style={styles.primaryButtonText}>+ 지출 추가</GlassText>
+                </GlassButton>
+              ) : undefined}
+            />
             {trip.expenses.length === 0 ? (
               <EmptyCard title="첫 지출을 기록해 보세요" description="지출마다 비용을 나눌 멤버를 다르게 선택할 수 있어요.">
-                {/* + 원만으로는 찾기 어려워(261218_27) 빈 상태 안에도 같은 동작 버튼. 정산 완료면 잠김 문구가 대신 */}
+                {/* 지출이 없을 때의 지출 추가. 정산 완료면 잠김 문구가 대신 */}
                 {trip.settledAt ? null : <PrimaryButton title="지출 추가" onPress={() => startAddExpense()} disabled={expenseDraftBusy} />}
               </EmptyCard>
             ) : <GlassCard style={styles.listCard}>{trip.expenses.map((expense) => {
@@ -6487,7 +6484,7 @@ function AppContent() {
         <GlassSurface
           kind="panel"
           radius={BOTTOM_NAV_HEIGHT / 2}
-          style={[styles.bottomNavigation, { right: navRight }]}
+          style={styles.bottomNavigation}
           accessibilityRole="tablist"
         >
           {primaryTabs.map((tab) => {
@@ -6526,21 +6523,6 @@ function AppContent() {
             );
           })}
         </GlassSurface>
-      ) : null}
-      {showAddExpenseButton ? (
-        // + 버튼 = 사진 위에 떠 있는 색 유리 원 (v4c §9·§10, 흐림 30)
-        <GlassButton
-          tone="primary"
-          shape="circle"
-          floating
-          onPress={() => startAddExpense()}
-          disabled={expenseDraftBusy}
-          style={[styles.addExpenseFab, { width: addExpenseSize, height: addExpenseSize, bottom: addExpenseBottom }]}
-          accessibilityLabel="지출 추가"
-          accessibilityState={{ disabled: expenseDraftBusy }}
-        >
-          <GlassText style={styles.addExpenseFabText} accessible={false}>+</GlassText>
-        </GlassButton>
       ) : null}
       <ExpenseReminderPromptSheet
         visible={expenseReminderPromptOpen}
@@ -6913,7 +6895,7 @@ function GroupMemberChip({
 
 // 261221_30: 사진 위 소제목은 작은 유리 알약(GlassPill 비floating, 흐림 없음). 숫자는 알약 안, 새로고침은 옆 작은 유리 원.
 // 이미 유리 판 안이면 inPanel로 알약 없이 맨 글자.
-function SectionTitle({ title, trailing, onRefresh, inPanel = false }: { title: string; trailing?: string; onRefresh?: () => void; inPanel?: boolean }) {
+function SectionTitle({ title, trailing, onRefresh, inPanel = false, action }: { title: string; trailing?: string; onRefresh?: () => void; inPanel?: boolean; action?: ReactNode }) {
   const styles = useAppStyles();
   const label = <>
     <GlassText style={styles.sectionTitle} accessibilityRole="header" numberOfLines={1}>{title}</GlassText>
@@ -6927,6 +6909,7 @@ function SectionTitle({ title, trailing, onRefresh, inPanel = false }: { title: 
           <Pressable onPress={onRefresh} style={styles.groupInvitationRefreshButton} hitSlop={4} accessibilityRole="button" accessibilityLabel={`${title} 새로고침`}><Text style={styles.groupInvitationRefreshIcon} accessible={false}>↻</Text></Pressable>
         </GlassPill>
       ) : null}
+      {action ? <View style={styles.sectionTitleAction}>{action}</View> : null}
     </View>
   );
 }
@@ -7477,7 +7460,7 @@ const createAppStyles = (t: Theme) => StyleSheet.create({
   journalTripAmountBlock: { alignItems: 'flex-end' },
   journalTripAmount: { color: t.ink, fontFamily: t.headingFamily, fontSize: 12, fontWeight: '800' },
   journalTripPeople: { color: t.glassMuted, fontWeight: '700', fontSize: 10, marginTop: 2 },
-  bottomNavigation: { position: 'absolute', left: BOTTOM_NAV_SIDE, bottom: BOTTOM_NAV_GAP, height: BOTTOM_NAV_HEIGHT, flexDirection: 'row', alignItems: 'center', paddingHorizontal: 6, paddingVertical: 5 },
+  bottomNavigation: { position: 'absolute', left: BOTTOM_NAV_SIDE, right: BOTTOM_NAV_SIDE, bottom: BOTTOM_NAV_GAP, height: BOTTOM_NAV_HEIGHT, flexDirection: 'row', alignItems: 'center', paddingHorizontal: 6, paddingVertical: 5 },
   tabItem: { flex: 1, minWidth: 0, alignSelf: 'stretch', alignItems: 'center', justifyContent: 'center' },
   // 선택 = 안쪽 tabSelected 알약 + tabIconOn 글자 800 (v3 구성안 §4)
   // 고른 탭 = 밝은 유리 캡슐 (v4c §1·§10, 렌즈 없음)
@@ -7515,6 +7498,9 @@ const createAppStyles = (t: Theme) => StyleSheet.create({
   sectionTitleRowInPanel: { paddingBottom: 8, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: t.line },
   sectionTitlePill: { flexDirection: 'row', alignSelf: 'flex-start', maxWidth: '100%', minHeight: 34, paddingHorizontal: 14, paddingVertical: 4, borderRadius: 17 },
   sectionRefreshCircle: { width: 40, height: 40, borderRadius: 20, marginLeft: 8 },
+  // 제목 줄 오른쪽 동작(여행 지출 내역의 `지출 추가`, 작업지시 41)
+  sectionTitleAction: { marginLeft: 'auto', paddingLeft: 8 },
+  sectionTitleActionButton: { minHeight: 44, marginTop: 0, marginBottom: 0, paddingHorizontal: 16 },
   sectionTitle: { flexShrink: 1, color: t.ink, fontFamily: t.headingFamily, fontSize: 16, fontWeight: '800' },
   sectionTrailing: { color: t.ink, fontSize: 12, fontWeight: '700', marginLeft: 8 },
   groupCard: { minHeight: 56, flexDirection: 'row', alignItems: 'center', backgroundColor: 'transparent', borderRadius: 16, paddingHorizontal: 12, marginVertical: 4, paddingVertical: 13 },
@@ -7677,8 +7663,6 @@ const createAppStyles = (t: Theme) => StyleSheet.create({
   settledNotePanel: { alignItems: 'center', paddingHorizontal: 16, paddingVertical: 12, marginBottom: 12 },
   expenseLockedNote: { color: t.ink, fontSize: 13, textAlign: 'center', marginBottom: 8 },
   dangerZone: { marginTop: 24 },
-  addExpenseFab: { position: 'absolute', right: BOTTOM_NAV_SIDE },
-  addExpenseFabText: { color: t.onPrimary, fontSize: 30, lineHeight: 34, fontWeight: '500' },
   editTripButton: { minWidth: 52, minHeight: 48, marginTop: 2, paddingHorizontal: 12, borderRadius: 24, backgroundColor: t.secondaryBg, alignItems: 'center', justifyContent: 'center' },
   editTripButtonText: { color: t.link, fontSize: 12, fontWeight: '700' },
   deleteGroupAction: { minHeight: 48, marginTop: 10, alignItems: 'center', justifyContent: 'center' },

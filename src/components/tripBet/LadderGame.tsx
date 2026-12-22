@@ -6,7 +6,7 @@ import type { Theme } from '../../theme/themes';
 import { GlassText as Text } from '../GlassText';
 import { TRIP_BET_TIMING } from '../../domain/tripBetTiming';
 import { ladderPathPoints, ladderSegments, ladderWalkTalk, planLadderWalk, type LadderSegment } from '../../domain/tripBetLadder';
-import { betColorSlots, fitBetName, shortBetName } from '../../domain/tripBetText';
+import { betColorSlots, fitBetName, ladderTagLayout, shortBetName } from '../../domain/tripBetText';
 import { createBetHaptics, runBetAnimation, useBetScheduler } from './betRuntime';
 import type { LadderGameProps } from './types';
 
@@ -142,8 +142,8 @@ export function LadderGame({ participants, plan, reduceMotion, skip, onDone, onT
     return () => s.dispose();
   }, [plan, steps, reduceMotion, skip, getScheduler, finish, nameOf, progress, cellPop, cover]);
 
-  const tagWidth = Math.min(columnWidth - 4, 96);
-  const tagUnits = Math.max(3, Math.min(6, Math.floor((tagWidth - 10) / 12)));
+  // 좁은 폭(접힘 6~8명)에서도 3글자 이름은 온전히: 글자 크기·글자 수를 칸 폭에서 계산
+  const { tagWidth, paddingHorizontal: tagPad, fontSize: tagFont, units: tagUnits } = ladderTagLayout(columnWidth);
   const cellWidth = Math.min(columnWidth - 6, 72);
 
   return (
@@ -165,12 +165,16 @@ export function LadderGame({ participants, plan, reduceMotion, skip, onDone, onT
             key={`t${id}`}
             style={[
               styles.tag,
-              { left: columnX(start) - tagWidth / 2, width: tagWidth, backgroundColor: theme.betSlices[slots[start]] },
+              { left: columnX(start) - tagWidth / 2, width: tagWidth, paddingHorizontal: tagPad, backgroundColor: theme.betSlices[slots[start]] },
               on && styles.tagActive,
             ]}
             accessibilityLabel={nameOf.get(id)}
           >
-            <Text style={[styles.tagText, { color: theme.betSliceText[slots[start]] }]} numberOfLines={1}>
+            <Text
+              style={[styles.tagText, { fontSize: tagFont, color: theme.betSliceText[slots[start]] }]}
+              numberOfLines={1}
+              maxFontSizeMultiplier={1}
+            >
               {fitBetName(nameOf.get(id) ?? '', tagUnits)}
             </Text>
           </View>

@@ -25,7 +25,7 @@ import {
   type BetRound,
 } from '../../domain/tripBet';
 import { TRIP_BET_TIMING } from '../../domain/tripBetTiming';
-import { TripBetPlaceholderGame } from './TripBetPlaceholderGame';
+import { withDistinctBetNames } from '../../domain/tripBetText';
 import { RouletteGame } from './RouletteGame';
 import { LadderGame } from './LadderGame';
 import { TripBetStage, type BetTalk } from './TripBetStage';
@@ -57,7 +57,7 @@ const LOBBY_GAMES: readonly BetGame[] = ['roulette', 'race', 'ladder', 'draw'];
  * 뒤로: 진행·결과 → 준비(그 판은 버림), 준비 → 부모(registerBack 핸들러가 false). 앱이 백그라운드로 가면 진행 중인 판은 버리고 준비로.
  * 타이머·애니메이션은 판마다 스케줄러 하나(betRuntime)로 묶어 준비로 돌아가거나 화면을 나가면 모두 정리한다.
  */
-export function TripBetScreen({ members, registerBack, onTitleChange, onStartBarChange, PrimaryButton, SecondaryButton, Chip }: {
+export function TripBetScreen({ members: rawMembers, registerBack, onTitleChange, onStartBarChange, PrimaryButton, SecondaryButton, Chip }: {
   members: BetMember[];
   /** 앱 뒤로 가기에서 먼저 부른다. true = 내기 화면 안에서 처리함 */
   registerBack: (handler: (() => boolean) | null) => void;
@@ -94,6 +94,8 @@ export function TripBetScreen({ members, registerBack, onTitleChange, onStartBar
   // 연속으로 눌러도 한 판만 시작(다음 렌더 전 두 번째 누름 막기)
   const startLock = useRef(false);
 
+  // 같은 이름은 내기 화면에서만 "민준 (2)"로(칩·진행·결과 모두 이 이름을 쓴다). 결과는 ID 기준
+  const members = useMemo(() => withDistinctBetNames(rawMembers), [rawMembers]);
   const participants = useMemo(() => members.filter(({ id }) => !excludedIds.has(id)), [members, excludedIds]);
   const count = participants.length;
   const range = getWinnerCountRange(count);
@@ -227,7 +229,9 @@ export function TripBetScreen({ members, registerBack, onTitleChange, onStartBar
   const startRef = useRef(start);
   startRef.current = start;
   const onStart = useCallback(() => startRef.current(), []);
-  const barSummary = `${itemName || '무엇을 살지 적어 주세요'} 살 사람 ${count >= 2 ? effectiveWinnerCount : '-'}명`;
+  const barSummary = itemName
+    ? `${itemName} 살 사람 ${count >= 2 ? effectiveWinnerCount : '-'}명`
+    : '무엇을 살지 적어 주세요';
   const barSub = `${BET_GAME_LABEL[effectiveGame]} · ${count}명 참가`;
   useEffect(() => {
     if (!onStartBarChange) return;
@@ -256,9 +260,7 @@ export function TripBetScreen({ members, registerBack, onTitleChange, onStartBar
         ? <LadderGame key={key} {...common} plan={plan} />
         : plan.game === 'race'
           ? <RaceGame key={key} {...common} plan={plan} />
-          : plan.game === 'draw'
-            ? <DrawGame key={key} {...common} plan={plan} />
-            : <TripBetPlaceholderGame key={key} game={round.game} {...common} plan={plan} />;
+          : <DrawGame key={key} {...common} plan={plan} />;
     const nameOf = (id: string) => round.participants.find((member) => member.id === id)?.name ?? '';
     return (
       <TripBetStage

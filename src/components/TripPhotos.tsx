@@ -27,7 +27,9 @@ const photoStatusLine = (photo: TripPhoto, shared: boolean) => {
   return [new Date(photo.addedAt).toLocaleDateString('ko-KR'), draft ?? location].join(' · ');
 };
 
-export function TripPhotos({ accountId, groupId, tripId, photos, coverPhotoId, shared, onChange, onCoverPhotoChange, onSharePhotos, onRemovePhoto, controlRef, collapsed = false, onClose }: {
+export function TripPhotos({ accountId, groupId, tripId, photos, coverPhotoId, shared, onChange, onCoverPhotoChange, onSharePhotos, onRemovePhoto, controlRef, collapsed = false, inlineShare = false, onClose }: {
+  /** 접혀 있을 때도 "미공유 사진 N장 모임에 공유" 글자 버튼을 그린다(여행 상세 사진 자리, 261223_55 기능 점검 중간 1). 조건·동작은 모두 보기 안과 같음 */
+  inlineShare?: boolean;
   /** 바깥 버튼에서 사진 추가를 부를 때 */
   controlRef?: Ref<TripPhotosControl>;
   /** true면 화면을 그리지 않는다(사진 추가 동작만 살아 있음). B안(261222_54b 규격 8-3): false = 전체 화면 "사진 모두 보기" */
@@ -188,7 +190,11 @@ export function TripPhotos({ accountId, groupId, tripId, photos, coverPhotoId, s
     else onClose?.();
   };
 
-  if (collapsed) return null;
+  const shareDraftsButton = shared && drafts.length > 0 ? (
+    <SmallAction label={`미공유 사진 ${drafts.length}장 모임에 공유`} accent floating={false} disabled={busy} onPress={() => runPhotoAction(() => onSharePhotos(drafts))} style={styles.share} />
+  ) : null;
+
+  if (collapsed) return inlineShare ? shareDraftsButton : null;
 
   const header = (
     <View style={[styles.header, { paddingTop: insets.top }]}>
@@ -205,9 +211,7 @@ export function TripPhotos({ accountId, groupId, tripId, photos, coverPhotoId, s
       <View style={styles.col}>
         <Text style={styles.title} accessibilityRole="header">사진 {photos.length}장</Text>
         <Text style={styles.meta}>위치 정보는 지도에 표시돼요. 대표를 설정하지 않으면 첫 사진을 보여줘요.</Text>
-        {shared && drafts.length > 0 ? (
-          <SmallAction label={`미공유 사진 ${drafts.length}장 모임에 공유`} accent floating={false} disabled={busy} onPress={() => runPhotoAction(() => onSharePhotos(drafts))} style={styles.share} />
-        ) : null}
+        {shareDraftsButton}
       </View>
       {photos.length === 0 && !busy ? (
         <Text style={[styles.meta, styles.col, styles.empty]}>아직 추가한 사진이 없어요</Text>

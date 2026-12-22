@@ -455,6 +455,7 @@ function AppContent() {
   const tripPhotosControl = useRef<TripPhotosControl>(null);
   const tripDraftsY = useRef(0);
   const inputFont = useInputFont();
+  const amountFont = useInputFont('amountXL');
   useEffect(() => {
     pastTopPhotoRef.current = false;
     setPastTopPhoto(false);
@@ -5730,7 +5731,6 @@ function AppContent() {
     <SmallAction label="사진" accessibilityLabel="사진 추가" floating={false} onPress={() => tripPhotosControl.current?.addPhotos()} style={styles.bBarSide} />
   </View> : null;
   // 261222_53 규격 8-8: 금액(숫자판으로 입력, 물리 키보드 숫자도 받음) · 한 사람 몫 · 금액 더하기 · 숫자판. 펼침이면 오른쪽 고정 칸
-  const amountFont = useInputFont('amountXL');
   const expenseShortPhone = windowSize.height <= FORM.shortPhoneHeight;
   const expenseAmountText = expenseAmount ? new Intl.NumberFormat('ko-KR').format(Number(expenseAmount)) : '';
   const amountBase = typeStyle('amountXL', theme.isDark);
@@ -6919,6 +6919,8 @@ function AppContent() {
       {headerOnPhoto ? (
         <View pointerEvents="none" style={[styles.bHeaderShade, { top: -HEADER_STATUS_TOP }]}><TopShade /></View>
       ) : null}
+      {/* 사진·하늘 위에서는 상태바 글자도 밝게(머리줄과 같음). 사진이 지나가면 루트 상태바(테마)로 돌아간다 */}
+      {headerOnPhoto ? <StatusBar style="light" /> : null}
       <GlassHeaderBand scrollY={headerBand.scrollY} topInset={HEADER_STATUS_TOP} fadeStart={photoFadeStart} />
       <ThemeOverride theme={headerOnPhoto ? photoChromeTheme(theme) : theme}>
       <WithAppStyles render={(hs) => (
@@ -8328,7 +8330,7 @@ const createAppStyles = (t: Theme) => StyleSheet.create({
   bThumbSelected: { borderColor: t.accent },
   bThumbImage: { width: '100%', height: '100%' },
   // 지출 입력 (규격 8-8)
-  bWhatInput: { height: FORM.whatHeight, fontSize: FORM.whatSize, color: t.ink, textAlign: 'center', borderBottomWidth: 1, borderBottomColor: t.fieldEdge, marginTop: SPACE.smallGap },
+  bWhatInput: { minHeight: FORM.whatHeight, paddingVertical: 8, fontSize: FORM.whatSize, lineHeight: 28, color: t.ink, textAlign: 'center', borderBottomWidth: 1, borderBottomColor: t.fieldEdge, marginTop: SPACE.smallGap },
   bWhatInputFocused: { borderBottomWidth: 2, borderBottomColor: t.accent },
   bChipScroll: { paddingHorizontal: SPACE.side, gap: SPACE.smallGap, marginTop: SPACE.sectionTitleBelow - SPACE.smallGap },
   bAmountBlock: { alignItems: 'center', marginTop: SPACE.titleTop },
@@ -8338,8 +8340,8 @@ const createAppStyles = (t: Theme) => StyleSheet.create({
   bPickLabel: { ...typeStyle('small', t.isDark), color: t.muted, textAlign: 'center', marginTop: SPACE.titleTop, marginBottom: SPACE.smallGap },
   bPillWrap: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', gap: SPACE.smallGap },
   bKeypad: { marginTop: SPACE.titleTop },
-  bQuickAmounts: { flexDirection: 'row', justifyContent: 'center', flexWrap: 'wrap', marginBottom: SPACE.smallGap },
-  bQuickAmount: { height: FORM.chipHeight, paddingHorizontal: 10, borderRadius: FORM.chipHeight / 2, justifyContent: 'center' },
+  bQuickAmounts: { flexDirection: 'row', justifyContent: 'space-between', marginBottom: SPACE.smallGap },
+  bQuickAmount: { height: FORM.chipHeight, paddingHorizontal: 4, borderRadius: FORM.chipHeight / 2, justifyContent: 'center' },
   bQuickAmountText: { ...typeStyle('meta', t.isDark), color: t.ink },
   // 정산 (규격 8-10)
   bAmountL: { ...typeStyle('amountL', t.isDark), color: t.ink, textAlign: 'center', fontVariant: ['tabular-nums'], marginTop: 4 },

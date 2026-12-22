@@ -70,6 +70,13 @@ export const PHOTO = {
   shadeHeight: 120,
   /** 펼친 화면 아래 막대 위 흐림 높이 (피드백 5) */
   bottomFade: 40,
+  /** 규격 8-3 사진 모아보기: 3칸(펼침 5칸), 사이 2, 1:1. 크게 보기는 원본 비율로 최대 높이 66% (261222_54b) */
+  gridCols: 3,
+  gridColsWide: 5,
+  gridGap: 2,
+  viewerMaxRatio: 0.66,
+  /** "대표"·"나만 보기" 글자 뒤 아래쪽 그늘 높이 */
+  badgeShade: 36,
 } as const;
 
 /** 규격 §4-2·4-3·지출 입력 */
@@ -126,6 +133,8 @@ export const LAYOUT = {
   /** 여행 상세 펼침 작은 사진 3칸 사이 4 */
   thumbGap: 4,
   selectedEdge: 2,
+  /** 머리줄 높이 (규격 4-5: 상태바 + 48) */
+  headerBar: 48,
 } as const;
 
 /** 규격 §4-3·4-4·8-12~8-14 목록·고르기·사람 표시 (작업지시 261222_54a) */
@@ -160,4 +169,27 @@ export const ROW = {
   fieldHeight: 48,
   fieldMulti: 120,
   fieldGap: 24,
+} as const;
+
+/** 규격 8-11 내기 주변(로비·결과) (작업지시 261222_54b). 게임 그림·무대 안은 승인된 그대로라 여기 없음 */
+export const BET = {
+  /** 게임 카드 사이 10, 모서리 14, 고른 카드 테두리 2 */
+  cardGap: 10,
+  cardRadius: 14,
+  cardEdge: 2,
+  /** 몇 명이 사요: − / + 44 */
+  stepButton: 44,
+  stepGap: 24,
+  countMinWidth: 64,
+  /** 카드 안: 그림 높이·최소 높이·안쪽 여백은 예전 카드 그대로 */
+  cardArt: 70,
+  cardMinHeight: 150,
+  cardPad: 12,
+  cardTextGap: 4,
+  checkIcon: 20,
+  /** 진행 무대: 판은 없애고 좌우 안쪽만 남겨 게임 폭을 예전(바깥 22 + 판 16)과 같게 = 24 + 14 */
+  stageInset: 14,
+  /** 무대 가운데 빛 세기: 낮·노을 .55, 밤 .18 (규격 8-11) */
+  stageLight: 0.55,
+  stageLightNight: 0.18,
 } as const;

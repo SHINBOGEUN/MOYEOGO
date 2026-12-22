@@ -5,7 +5,7 @@ import { useAppFontsReady } from '../theme/AppFonts';
 import { plexFontStyle } from '../theme/fonts';
 import Svg, { Path } from 'react-native-svg';
 import { makeStyleHook, useTheme } from '../theme/ThemeContext';
-import { NO_PHOTO_SKY, PHOTO_TOP_SHADE, type Theme, type ThemeGradient, type ThemeId } from '../theme/themes';
+import { NO_PHOTO_SKY, PHOTO_BADGE_SHADE, PHOTO_TOP_SHADE, type Theme, type ThemeGradient, type ThemeId } from '../theme/themes';
 import { B_RADIUS, FORM, LAYOUT, PHOTO, SPACE, typeStyle, type TypeName } from '../theme/typography';
 import { GLASS_SHEET_RADIUS, ModalGlassScope } from './GlassSurface';
 import { GlassText } from './GlassText';
@@ -53,6 +53,17 @@ export function TopShade({ height = PHOTO.shadeHeight }: { height?: number }) {
   return <LinearGradient pointerEvents="none" {...gradientProps(PHOTO_TOP_SHADE)} style={[styles0.shade, { height }]} />;
 }
 
+/** 사진 칸 아래쪽 그늘 (규격 8-3, "대표"·"나만 보기" 글자 뒤 검정 0 → .5) */
+export function BadgeShade() {
+  return <LinearGradient pointerEvents="none" {...gradientProps(PHOTO_BADGE_SHADE)} style={styles0.badgeShade} />;
+}
+
+/** 화면 바탕 그라데이션 (규격 1-2). 앱 루트 밖(전체 화면 Modal)에서 같은 바탕을 깔 때 (261222_54b) */
+export function ScreenGradient({ style }: { style?: StyleProp<ViewStyle> }) {
+  const { theme } = useTheme();
+  return <LinearGradient pointerEvents="none" {...gradientProps(theme.bgGradient)} style={[StyleSheet.absoluteFill, style]} />;
+}
+
 /** 1단계 캡처 피드백 5: 펼친 화면 오른쪽 목록이 아래 막대에 칼같이 잘리지 않게 막대 바로 위를 바탕색으로 흐리게 */
 export function BottomFade({ style }: { style?: StyleProp<ViewStyle> }) {
   const { theme } = useTheme();
@@ -62,6 +73,7 @@ export function BottomFade({ style }: { style?: StyleProp<ViewStyle> }) {
 const styles0 = StyleSheet.create({
   shade: { position: 'absolute', top: 0, left: 0, right: 0 },
   fade: { position: 'absolute', left: 0, right: 0, height: PHOTO.bottomFade },
+  badgeShade: { position: 'absolute', left: 0, right: 0, bottom: 0, height: PHOTO.badgeShade },
 });
 
 /** 화면 안 띠 (규격 4-11): 오류 dangerPale, 확인 필요 warnPale, 완료 successPale. 할 일은 글자 버튼 하나 */

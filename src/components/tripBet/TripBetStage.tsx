@@ -5,7 +5,7 @@ import { makeStyleHook, useTheme } from '../../theme/ThemeContext';
 import { svgStop } from '../../theme/color';
 import type { Theme } from '../../theme/themes';
 import { GlassText as Text } from '../GlassText';
-import { GlassSurface } from '../GlassSurface';
+import { BET, LAYOUT, SPACE, typeStyle } from '../../theme/typography';
 import { TRIP_BET_TIMING } from '../../domain/tripBetTiming';
 import { getBetBuyChipLabel } from '../../domain/tripBetText';
 import { runBetAnimation, useBetScheduler } from './betRuntime';
@@ -48,9 +48,10 @@ export function TripBetStage({ gameLabel, countText, question, talk, buyerNames,
   }, [getScheduler, skipOpacity]);
 
   return (
-    <GlassSurface kind="panel" style={[styles.panel, wide && styles.panelWide]}>
+    // 261222_54b B안 규격 8-11 진행: 판 없이 테마 바탕 위. 게임 이름은 바탕 없는 small muted, 질문 section. 무대 안은 그대로
+    <View style={[styles.panel, wide && styles.panelWide]}>
       <View style={styles.topRow}>
-        <View style={styles.gamePill}><Text style={styles.gamePillText}>{gameLabel}</Text></View>
+        <Text style={styles.gamePillText}>{gameLabel}</Text>
         <Text style={styles.count}>{countText}</Text>
       </View>
       <Text style={styles.question}>{question}</Text>
@@ -67,7 +68,7 @@ export function TripBetStage({ gameLabel, countText, question, talk, buyerNames,
         <Svg style={StyleSheet.absoluteFill} pointerEvents="none">
           <Defs>
             <RadialGradient id="betStageLight" cx="50%" cy="50%" rx="50%" ry="50%">
-              <Stop offset="0" {...svgStop(theme.betWhite, 0.55)} />
+              <Stop offset="0" {...svgStop(theme.betWhite, theme.isDark ? BET.stageLightNight : BET.stageLight)} />
               <Stop offset="1" {...svgStop(theme.betWhite, 0)} />
             </RadialGradient>
           </Defs>
@@ -84,7 +85,7 @@ export function TripBetStage({ gameLabel, countText, question, talk, buyerNames,
           <Text style={styles.skipText}>바로 결과 보기 ›</Text>
         </Pressable>
       </Animated.View>
-    </GlassSurface>
+    </View>
   );
 }
 
@@ -108,13 +109,13 @@ function BuyChip({ label, reduceMotion }: { label: string; reduceMotion: boolean
 }
 
 const useStyles = makeStyleHook((t: Theme) => StyleSheet.create({
-  panel: { padding: 16, marginBottom: 10, overflow: 'hidden' },
-  panelWide: { width: '100%', maxWidth: 680, alignSelf: 'center' },
-  topRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
-  gamePill: { borderRadius: 999, paddingHorizontal: 12, paddingVertical: 4, backgroundColor: t.betSlices[0] },
-  gamePillText: { color: t.betSliceText[0], fontSize: 12, fontWeight: '800' },
-  count: { color: t.glassMuted, fontSize: 13, fontWeight: '700' },
-  question: { color: t.ink, fontSize: 22, fontWeight: '800', marginTop: 10, textAlign: 'center' },
+  // 게임 폭 = 예전(바깥 22 + 판 16)과 같게: 화면 좌우 24 + 안쪽 14 (BET.stageInset)
+  panel: { width: '100%', maxWidth: LAYOUT.columnMax, alignSelf: 'center', paddingHorizontal: SPACE.side + BET.stageInset, paddingTop: SPACE.titleTop - 14, paddingBottom: SPACE.smallGap, overflow: 'hidden' },
+  panelWide: {},
+  topRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: SPACE.smallGap },
+  gamePillText: { ...typeStyle('small', t.isDark), color: t.muted },
+  count: { ...typeStyle('small', t.isDark), color: t.muted },
+  question: { ...typeStyle('section', t.isDark), color: t.ink, marginTop: SPACE.smallGap, textAlign: 'center' },
   talkSlot: { minHeight: 40, marginTop: 8, alignItems: 'center' },
   // 사요 색(산호 15%)은 흰 말풍선 위에 한 겹 더 얹어 어두운 테마에서도 진한 글자가 읽히게
   talk: { borderRadius: 18, backgroundColor: t.betTalk, maxWidth: '100%', overflow: 'hidden' },
@@ -130,5 +131,5 @@ const useStyles = makeStyleHook((t: Theme) => StyleSheet.create({
   buyChipText: { color: t.betBuyText, fontSize: 13, fontWeight: '800' },
   skipWrap: { alignSelf: 'flex-end' },
   skip: { minHeight: 44, justifyContent: 'center', paddingHorizontal: 8 },
-  skipText: { color: t.glassMuted, fontSize: 13, fontWeight: '700' },
+  skipText: { ...typeStyle('buttonSm', t.isDark), color: t.ink },
 }));

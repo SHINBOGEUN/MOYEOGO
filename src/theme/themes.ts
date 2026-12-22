@@ -783,6 +783,8 @@ export const photoCardThemes: Record<ThemeId, Theme> = themes;
 
 /** B안 규격 §5: 사진(또는 하늘) 위 머리줄이 읽히게 위쪽에 까는 그늘 (검정 .42 → 0). 사진 위 고정 색 */
 export const PHOTO_TOP_SHADE: ThemeGradient = { colors: ['rgba(0,0,0,0.42)', 'rgba(0,0,0,0)'], locations: [0, 1] };
+/** B안 규격 8-3: 사진 모아보기 칸의 "대표"·"나만 보기" 글자 뒤 아래쪽 그늘 (검정 0 → .5, 위→아래) */
+export const PHOTO_BADGE_SHADE: ThemeGradient = { colors: ['rgba(0,0,0,0)', 'rgba(0,0,0,0.5)'], locations: [0, 1] };
 
 const photoChromeCache = new WeakMap<Theme, Theme>();
 /**

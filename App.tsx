@@ -168,7 +168,6 @@ const TYPE_BODY_LINE = 27;
 // 목록 끝 여백 = 탭 높이 + 아래 여백 + 16 (마지막 항목도 탭 위에서 끝까지 보임)
 const BOTTOM_NAV_CONTENT_PADDING = BOTTOM_NAV_HEIGHT + BOTTOM_NAV_GAP + 16;
 // 내기 시작 막대(높이 약 74 + 아래 14) 뒤로 내용이 숨지 않게
-const TRIP_BET_BAR_SPACE = 110;
 // 내용 판 모서리 (v3 radiusSurface)
 // 떠 있는 헤더(2단계 화면): 위 8 · 원 44. 콘텐츠 위 여백 = 8 + 44 + 16 (구성안 108은 상태바 포함 시안 기준, 여기 몸통은 상태바 아래에서 시작)
 const FLOATING_HEADER_SIZE = 44;
@@ -5619,7 +5618,8 @@ function AppContent() {
   const isExpenseScreen = screen === 'add-expense' || screen === 'edit-expense';
   // 261222_54a: 나머지 화면(모임·여행 목록·만들기·친구·알림·설정)도 B안 배치(판 없음, 가운데 한 줄 최대 540)
   const bRestScreen = (['groups', 'group', 'create-group', 'edit-group', 'trips', 'settlements', 'create-trip', 'edit-trip', 'friends', 'notifications', 'account', 'local-migration'] as Screen[]).includes(screen);
-  const bScreen = screen === 'home' || screen === 'trip' || isExpenseScreen || screen === 'settlement' || bRestScreen;
+  // 261222_54b: 내기(준비·진행·결과)도 B안 머리줄(뒤로만)·판 없는 본문
+  const bScreen = screen === 'home' || screen === 'trip' || isExpenseScreen || screen === 'settlement' || screen === 'trip-bet' || bRestScreen;
   // 폭 680부터 홈·여행 상세·지출 입력은 두 칸(왼쪽 48% 고정, 오른쪽 52%)
   const twoColumn = windowSize.width >= LAYOUT.twoColumnMinWidth && (screen === 'home' || (screen === 'trip' && Boolean(group && trip)) || (isExpenseScreen && Boolean(group && trip)));
   const leftPaneWidth = twoColumn ? Math.round(windowSize.width * LAYOUT.leftRatio) : 0;
@@ -6057,7 +6057,9 @@ function AppContent() {
       </View>
         : null;
   const tripRestQuick = (tripBar?.rest ?? []).map((item) => tripQuickById.get(item.id)).filter((item): item is QuickAction => Boolean(item));
-  const bottomBarAction = settlementBarAction ?? expenseBarAction ?? tripBarAction ?? formBarAction;
+  // 261222_54b 규격 8-11: 내기 준비의 시작 줄(요약 small + 긴 버튼 "시작")도 같은 아래 버튼 줄
+  const tripBetBarAction = screen === 'trip-bet' && tripBetStartBar ? <View style={styles.bottomBarStack}><TripBetStartBar {...tripBetStartBar} /></View> : null;
+  const bottomBarAction = settlementBarAction ?? expenseBarAction ?? tripBarAction ?? formBarAction ?? tripBetBarAction;
   const toastBottom = bottomBarAction
     ? bottomBarHeight + 12
     : !shouldShowBottomNavigation
@@ -6098,7 +6100,6 @@ function AppContent() {
           wideInset > 0 && !bScreen ? styles.wideColumn : null,
           shouldShowBottomNavigation && { paddingBottom: (bScreen ? BOTTOM_NAV_HEIGHT + SPACE.endWithTabs : contentBottomPadding) + navGap - BOTTOM_NAV_GAP },
           bottomBarAction ? { paddingBottom: bottomBarHeight + (bScreen ? SPACE.side : ACTION.bottomBarContentGap) } : null,
-          screen === 'trip-bet' && tripBetStartBar ? { paddingBottom: TRIP_BET_BAR_SPACE } : null,
         ]}
         keyboardShouldPersistTaps="handled"
         keyboardDismissMode="on-drag"
@@ -6586,9 +6587,6 @@ function AppContent() {
             onTitleChange={setTripBetTitle}
             onStartBarChange={setTripBetStartBar}
             onExit={() => setScreen('trip')}
-            PrimaryButton={PrimaryButton}
-            SecondaryButton={SecondaryButton}
-            Chip={ChoiceChip}
           />
         )}
 
@@ -6671,14 +6669,15 @@ function AppContent() {
                 )
               ) : null}
               {tripPhotoList.length > 0 ? (
-                <SmallAction label={tripPhotosOpen ? '사진 접기' : `사진 ${tripPhotoList.length}장 모두 보기`} floating={false} onPress={() => setTripPhotosOpen((open) => !open)} />
+                <SmallAction label={`사진 ${tripPhotoList.length}장 모두 보기`} floating={false} onPress={() => setTripPhotosOpen(true)} />
               ) : null}
-              {/* 사진 추가·대표·삭제·공유는 TripPhotos 그대로. 접혀 있어도 아래 버튼 줄 "사진"이 controlRef로 추가를 부른다 */}
+              {/* 사진 추가·대표·삭제·공유는 TripPhotos 그대로. 접혀 있어도 아래 버튼 줄 "사진"이 controlRef로 추가를 부른다. 모두 보기 = TripPhotos 안 전체 화면(261222_54b 규격 8-3) */}
               <View style={bColumn}>
                 <TripPhotos
                   key={`${authUser?.id}:${group.id}:${trip.id}`}
                   controlRef={tripPhotosControl}
                   collapsed={!tripPhotosOpen}
+                  onClose={() => setTripPhotosOpen(false)}
                   accountId={authUser!.id}
                   groupId={group.id}
                   tripId={trip.id}
@@ -6704,8 +6703,8 @@ function AppContent() {
                         <View style={styles.bListMain}>
                           <Text style={styles.bRowName}>{draft.expense.title}</Text>
                           <Text style={styles.bRowMeta}>{expenseSplitLine(payerName, participantNames, memberNames)}</Text>
-                          <Text style={styles.bRowMeta}>{draft.submission ? '서버 반영 미확인' : draft.legacy ? '이전 기기 기록 · 공유 여부 미확인' : '미전송'} · 정산 합계 제외</Text>
-                          {inactive.length ? <Text style={[styles.bRowMeta, styles.bDangerText]}>{draftInactiveMembersMessage(inactive.map(({ name }) => name))}</Text> : null}
+                          <Text style={[styles.bRowSmall, styles.bWarnText]}>{draft.submission ? '서버 반영 미확인' : draft.legacy ? '이전 기기 기록 · 공유 여부 미확인' : '미전송'} · 정산 합계 제외</Text>
+                          {inactive.length ? <Text style={[styles.bRowSmall, styles.bDangerText]}>{draftInactiveMembersMessage(inactive.map(({ name }) => name))}</Text> : null}
                           <View style={styles.bInlineActions}>
                             {expenseDraftRowActions(draft, { busy: expenseDraftBusy, settled: Boolean(trip.settledAt) }).map((action) => (
                               <SmallAction key={action.key} label={action.label} floating={false} danger={action.key === 'delete'} disabled={action.disabled}
@@ -6717,7 +6716,8 @@ function AppContent() {
                             ))}
                           </View>
                         </View>
-                        <Text style={styles.bRowAmount}>{money(draft.expense.amount)}</Text>
+                        {/* 규격 8-9: 초안 금액은 ink (정산 합계에 안 들어감) */}
+                        <Text style={[styles.bRowAmount, styles.bInkText]}>{money(draft.expense.amount)}</Text>
                       </View>
                     );
                   })}
@@ -7095,7 +7095,6 @@ function AppContent() {
           {bottomBarAction}
         </GlassSurface>
       ) : null}
-      {screen === 'trip-bet' && tripBetStartBar ? <TripBetStartBar {...tripBetStartBar} /> : null}
       {/* 261222_54a 규격 8-6: 초대 링크 입력 시트(시트 안 긴 버튼 = 주 버튼, groupsListActions 조건 그대로) */}
       <BSheet
         visible={invitationPasteDraft !== null && (screen === 'groups' || screen === 'group')}
@@ -8434,6 +8433,7 @@ const createAppStyles = (t: Theme) => StyleSheet.create({
   bAccentText: { color: t.accent },
   bSuccessText: { color: t.successText },
   bDangerText: { color: t.danger },
+  bInkText: { color: t.ink },
   bLong: { marginTop: SPACE.descToContent - SPACE.smallGap * 2 },
   bSmallRow: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', gap: SPACE.smallGap, marginTop: SPACE.smallGap },
   bBusyRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: SPACE.smallGap, marginTop: SPACE.smallGap },

@@ -26,9 +26,9 @@ export function Toast({ message, onHide, style }: { message: string; onHide: () 
 
   return (
     <Animated.View pointerEvents="none" style={[styles.wrap, style, { opacity }]}>
-      {/* 떠 있는 유리 판 (v4c 구성안 §2) */}
-      <GlassSurface kind="panel" radius={24} style={styles.surface} accessibilityLiveRegion="polite" accessibilityRole="alert">
-        <GlassText style={[styles.text, { color: theme.ink }]} numberOfLines={1}>{message}</GlassText>
+      {/* B안 규격 4-11: ink 바탕 알약(모서리 26)에 bg 글자 15, 그림자 0 8 28 */}
+      <GlassSurface kind="panel" radius={26} style={[styles.surface, { backgroundColor: theme.ink, boxShadow: `0px 8px 28px ${theme.glassShadow}` }]} accessibilityLiveRegion="polite" accessibilityRole="alert">
+        <GlassText style={[styles.text, { color: theme.bg }]} numberOfLines={1}>{message}</GlassText>
       </GlassSurface>
     </Animated.View>
   );
@@ -37,5 +37,5 @@ export function Toast({ message, onHide, style }: { message: string; onHide: () 
 const styles = StyleSheet.create({
   wrap: { position: 'absolute', left: 0, right: 0, alignItems: 'center' },
   surface: { height: 48, paddingHorizontal: 22, alignItems: 'center', justifyContent: 'center' },
-  text: { fontSize: 14, fontWeight: '700' },
+  text: { fontSize: 15, fontWeight: '500' },
 });

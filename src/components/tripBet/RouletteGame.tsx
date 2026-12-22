@@ -4,7 +4,7 @@ import Svg, { Circle, Defs, Ellipse, G, LinearGradient, Path, RadialGradient, Re
 import { makeStyleHook, useTheme } from '../../theme/ThemeContext';
 import type { Theme } from '../../theme/themes';
 import { GlassText as Text } from '../GlassText';
-import { TRIP_BET_TIMING } from '../../domain/tripBetTiming';
+import { TRIP_BET_TIMING, rouletteRoundTimings } from '../../domain/tripBetTiming';
 import {
   ROULETTE_LABEL_END,
   buildRouletteMotion,
@@ -123,10 +123,17 @@ export function RouletteGame({ participants, plan, reduceMotion, skip, onDone, o
       runBetAnimation(s, Animated.sequence(flash));
     };
 
+    // 여러 명 뽑기: 4명부터 뒤쪽 판을 줄여 총 시간 상한(tripBetTiming)
+    const rounds = rouletteRoundTimings(plan.spins.length);
     const runSpin = (index: number) => {
       const spin = plan.spins[index];
       const count = spin.wheelIds.length;
-      const motion = buildRouletteMotion({ sliceCount: count, winnerIndex: spin.wheelIds.indexOf(spin.winnerId), first: index === 0 });
+      const motion = buildRouletteMotion({
+        sliceCount: count,
+        winnerIndex: spin.wheelIds.indexOf(spin.winnerId),
+        first: index === 0,
+        timing: rounds[index].spin,
+      });
       const { times, rotations, needles, endMs } = sampleRouletteMotion(motion);
       const progress = new Animated.Value(0);
       const rotate = progress
@@ -186,13 +193,14 @@ export function RouletteGame({ participants, plan, reduceMotion, skip, onDone, o
           s.after(T.holdAfterLastStopMs, finish);
           return;
         }
-        s.after(T.holdAfterStopMs, () => {
-          runBetAnimation(s, Animated.timing(wheelOpacity, { toValue: 0, duration: T.wheelFadeMs, useNativeDriver: true }));
-          s.after(T.wheelFadeMs, () => {
+        const gap = rounds[index + 1];
+        s.after(gap.holdAfterStopMs, () => {
+          runBetAnimation(s, Animated.timing(wheelOpacity, { toValue: 0, duration: gap.wheelFadeMs, useNativeDriver: true }));
+          s.after(gap.wheelFadeMs, () => {
             othersOpacity.setValue(1);
             setView({ index: index + 1, rotate: '0deg', needle: '0deg', stopped: false });
-            runBetAnimation(s, Animated.timing(wheelOpacity, { toValue: 1, duration: T.wheelFadeMs, useNativeDriver: true }));
-            s.after(T.wheelFadeMs + T.redrawPauseMs, () => runSpin(index + 1));
+            runBetAnimation(s, Animated.timing(wheelOpacity, { toValue: 1, duration: gap.wheelFadeMs, useNativeDriver: true }));
+            s.after(gap.wheelFadeMs + gap.redrawPauseMs, () => runSpin(index + 1));
           });
         });
       });
@@ -265,7 +273,7 @@ export function RouletteGame({ participants, plan, reduceMotion, skip, onDone, o
   );
 }
 
-/** 피자 조각 원판 + 경계 핀. only를 주면 그 조각만(멈춘 뒤 흐려지지 않는 위층) */
+/** 피자 조각 원판 + 경계 핀. only를 주면 그 조각만 밝은 테두리로(멈춘 뒤 흐려지지 않는 위층) */
 const WheelArt = memo(function WheelArt({ people, size, only }: { people: { id: string; name: string }[]; size: number; only?: number }) {
   const { theme } = useTheme();
   const W = theme.betWheel;
@@ -299,6 +307,10 @@ const WheelArt = memo(function WheelArt({ people, size, only }: { people: { id: 
         return (
           <G key={person.id}>
             <Path d={d} fill={theme.betSlices[slot]} stroke={W.sand} strokeWidth={1.5} />
+            {only === i ? (
+              // 멈춘 뒤 뽑힌 칸 강조: 살짝 밝게 + 밝은 테두리(흐림 없음)
+              <Path d={d} fill={W.bulb} fillOpacity={0.22} stroke={W.bulb} strokeWidth={4} strokeLinejoin="round" />
+            ) : null}
             <SvgText
               transform={`rotate(${mid} ${c} ${c}) translate(${c + r * labelStart} ${c})${flip ? ' rotate(180)' : ''}`}
               x={0}

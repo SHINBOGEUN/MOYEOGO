@@ -14,8 +14,15 @@ import {
 } from '../src/domain/tripBetRoulette.ts';
 import { ladderPathPoints, ladderSegments, ladderWalkTalk, planLadderWalk } from '../src/domain/tripBetLadder.ts';
 import { createBetScheduler } from '../src/domain/tripBetScheduler.ts';
-import { betColorSlots, fitBetName, getBetBuyChipLabel, shortBetName } from '../src/domain/tripBetText.ts';
-import { TRIP_BET_TIMING } from '../src/domain/tripBetTiming.ts';
+import {
+  betColorSlots,
+  fitBetName,
+  getBetBuyChipLabel,
+  ladderTagLayout,
+  shortBetName,
+  withDistinctBetNames,
+} from '../src/domain/tripBetText.ts';
+import { TRIP_BET_TIMING, rouletteRoundTimings, rouletteTotalMs } from '../src/domain/tripBetTiming.ts';
 
 function seeded(seed) {
   let a = seed >>> 0;
@@ -107,18 +114,75 @@ test('룰렛 v3: 시간표(첫 판 9.8초, 다음 판 4.65초), 끝맺음 확률
   assert.equal(first.durationMs, 9800);
   const next = buildRouletteMotion({ sliceCount: 5, winnerIndex: 2, first: false, rng });
   assert.equal(next.durationMs, 4650);
-  // 핀 앞 멈춤: 멈춘 자리에서 바늘이 핀에 걸려 휜 채(닿는 구간 안)
+  // 핀 앞 멈춤·핀 넘기: 경계에서 조각 × [최소, 최대] 비율 안쪽(261222_40). 20칸이면 핀 닿는 구간 안(휜 채)
+  const R = TRIP_BET_TIMING.roulette;
   for (let n = 2; n <= 20; n += 1) {
+    const w = 360 / n;
     const short = buildRouletteMotion({ sliceCount: n, winnerIndex: 0, first: true, rng, ending: 'short' });
-    assert.ok(short.stopRead < short.contactDeg && short.stopRead > 0, `short in contact n${n}`);
+    assert.ok(short.stopRead <= w * R.stopEdgeMaxRatio + 1e-9, `short near pin n${n}`);
     assert.ok(short.contactDeg <= 7 + 1e-9);
+    if (n === 20) assert.ok(short.stopRead < short.contactDeg, 'short bends needle at 20');
     const over = buildRouletteMotion({ sliceCount: n, winnerIndex: 0, first: true, rng, ending: 'over' });
-    assert.ok(360 / n - over.stopRead <= 4 + 1e-9, 'over stops within 4° past the pin');
+    assert.ok(w - over.stopRead <= w * R.stopEdgeMaxRatio + 1e-9, 'over stops just past the pin');
     const { needles } = sampleRouletteMotion(over);
     for (const a of needles) assert.ok(a >= -26 - 14 - 1e-9 && a <= 14 + 1e-9, `needle range ${a}`);
   }
   assert.ok(rouletteNeedleAngle(0.001, 10, 7, Infinity, 0) < -25.9);
   assert.equal(rouletteNeedleAngle(20, 10, 7, Infinity, 0), 0);
+});
+
+test('룰렛 멈춤 위치: 멈춘 바늘과 칸 경계 거리 ≥ 조각 × 최소 비율 (2~20칸, 끝맺음 3가지, 시작 각도 무관)', () => {
+  const rng = seeded(40);
+  const minRatio = TRIP_BET_TIMING.roulette.stopEdgeMinRatio;
+  assert.ok(minRatio > 0.05, 'margin is meaningful');
+  for (let n = 2; n <= 20; n += 1) {
+    const w = 360 / n;
+    for (let winner = 0; winner < n; winner += 1) {
+      for (const ending of ENDINGS) {
+        for (let k = 0; k < 6; k += 1) {
+          const motion = buildRouletteMotion({ sliceCount: n, winnerIndex: winner, first: k % 2 === 0, rng, ending, startRotation: rng() * 720 });
+          const read = ((-motion.finalRotation % 360) + 360) % 360;
+          const inside = read - winner * w;
+          const gap = Math.min(inside, w - inside);
+          assert.ok(gap >= w * minRatio - 1e-6, `n${n} w${winner} ${ending} gap ${gap.toFixed(3)} < ${(w * minRatio).toFixed(3)}`);
+        }
+      }
+    }
+  }
+});
+
+test('룰렛 여러 명: 1~3명은 시간 그대로, 4명부터 뒤쪽 판을 줄여 총 시간 ≤ 30초 (19명까지)', () => {
+  const R = TRIP_BET_TIMING.roulette;
+  assert.equal(R.totalCapMs, 30000);
+  for (let k = 1; k <= 3; k += 1) {
+    const rounds = rouletteRoundTimings(k);
+    assert.equal(rounds.length, k);
+    assert.deepEqual(rounds[0].spin, R.first);
+    for (let i = 1; i < k; i += 1) {
+      assert.deepEqual(rounds[i].spin, R.next);
+      assert.equal(rounds[i].holdAfterStopMs, R.holdAfterStopMs);
+      assert.equal(rounds[i].wheelFadeMs, R.wheelFadeMs);
+      assert.equal(rounds[i].redrawPauseMs, R.redrawPauseMs);
+    }
+  }
+  assert.equal(rouletteTotalMs(rouletteRoundTimings(1)), 9800 + 900);
+  assert.equal(rouletteTotalMs(rouletteRoundTimings(3)), 9800 + 2 * (1800 + 4650) + 900);
+  let previousNext = Infinity;
+  for (let k = 4; k <= 19; k += 1) {
+    const rounds = rouletteRoundTimings(k);
+    assert.equal(rounds.length, k);
+    assert.deepEqual(rounds[0].spin, R.first, 'first spin keeps its full time');
+    const total = rouletteTotalMs(rounds);
+    assert.ok(total <= 30000, `k${k} total ${total}`);
+    const nextMs = rounds[1].spin.accelMs + rounds[1].spin.cruiseMs + rounds[1].spin.decelMs;
+    assert.ok(nextMs > 0 && nextMs <= previousNext, `k${k} later spins shrink`);
+    assert.ok(rounds[1].spin.minTurns >= 1);
+    previousNext = nextMs;
+    // 줄인 시간으로도 뽑힌 칸에 멈춤
+    const motion = buildRouletteMotion({ sliceCount: 20 - 1, winnerIndex: 3, first: false, timing: rounds[1].spin, rng: seeded(k) });
+    assert.equal(motion.durationMs, nextMs);
+    assert.equal(rouletteSliceAt(motion.finalRotation, 19), 3);
+  }
 });
 
 test('룰렛 글자: 칸 안에서 끝나는 글자 수(r=144: 6명 4자·12명 5자·20명 5자), 줄임표', () => {
@@ -132,6 +196,46 @@ test('룰렛 글자: 칸 안에서 끝나는 글자 수(r=144: 6명 4자·12명 
   assert.equal(fitBetName('Alexander', 4), 'Alexa…');
   assert.equal(shortBetName('김수한무거북이와두루미', 8), '김수한무거북이와…');
   assert.equal(getBetBuyChipLabel('민준'), '민준 · 사요');
+});
+
+test('같은 이름: 내기 화면에서 "민준 (2)"로 구분(ID·순서 그대로), 줄여도 번호는 남음', () => {
+  const members = [
+    { id: 'a', name: '민준' },
+    { id: 'b', name: '서연' },
+    { id: 'c', name: '민준' },
+    { id: 'd', name: '민준 (2)' },
+    { id: 'e', name: '민준' },
+  ];
+  const shown = withDistinctBetNames(members);
+  assert.deepEqual(shown.map((m) => m.id), ['a', 'b', 'c', 'd', 'e']);
+  assert.deepEqual(shown.map((m) => m.name), ['민준', '서연', '민준 (3)', '민준 (2)', '민준 (4)']);
+  assert.equal(new Set(shown.map((m) => m.name)).size, shown.length, 'all distinct');
+  assert.equal(shown[1], members[1], 'unique names untouched');
+  assert.equal(members[2].name, '민준', 'input not changed');
+  // 좁은 칸에서도 번호는 남는다
+  assert.equal(fitBetName('민준 (2)', 3), '민(2)');
+  assert.equal(fitBetName('김민준 (2)', 5), '김민준(2)');
+  assert.equal(fitBetName('김수한무거북이 (2)', 5), '김수…(2)');
+  assert.equal(fitBetName('민준 (2)', 6), '민준 (2)');
+  assert.notEqual(fitBetName('민준 (2)', 3), fitBetName('민준', 3));
+  assert.equal(shortBetName('가나다라마바사아자 (2)', 8), '가나다라마바사아… (2)');
+  assert.equal(getBetBuyChipLabel('민준 (2)'), '민준 (2) · 사요');
+});
+
+test('사다리 이름표: 좁은 폭(접힘 360~411, 6~8명)에서도 3글자 이름이 글자 크기 안에 온전히', () => {
+  for (let width = 360; width <= 411; width += 1) {
+    const stage = Math.max(220, Math.min(width - 90, 600));
+    for (let n = 2; n <= 8; n += 1) {
+      const layout = ladderTagLayout(stage / n);
+      const inner = layout.tagWidth - layout.paddingHorizontal * 2;
+      assert.ok(layout.tagWidth <= stage / n, 'tag stays inside its column');
+      assert.ok(layout.units >= 3, `w${width} n${n} units ${layout.units}`);
+      assert.ok(layout.fontSize >= 9 && layout.fontSize <= 13);
+      assert.ok(layout.units * layout.fontSize <= inner + 1e-9, `w${width} n${n} ${layout.units}×${layout.fontSize} > ${inner}`);
+      assert.equal(fitBetName('김민준', layout.units), '김민준');
+    }
+  }
+  assert.deepEqual(ladderTagLayout(600 / 8), { tagWidth: 73, paddingHorizontal: 4, fontSize: 13, units: 4 });
 });
 
 test('색 순서: 홀수 명이면 마지막이 산호(2), 이웃·처음과 끝 같은 색 없음', () => {

@@ -7,7 +7,7 @@
 import type { BetRng } from './tripBet';
 import { TRIP_BET_TIMING, type RouletteSpinTiming } from './tripBetTiming.ts';
 
-/** over 핀 넘기(핀을 겨우 넘어 그 칸 끝) / short 핀 앞 멈춤(다음 핀에 바늘이 걸린 채) / middle 칸 가운데 */
+/** over 핀 넘기(핀을 넘어 그 칸 끝 쪽) / short 핀 앞 멈춤(다음 핀 앞) / middle 칸 가운데. 경계와 최소 거리 stopEdgeMinRatio */
 export type RouletteEnding = 'over' | 'short' | 'middle';
 
 /** 끝맺음 확률(§4-1): 핀 넘기 35% · 핀 앞 멈춤 35% · 칸 가운데 30% */
@@ -53,22 +53,27 @@ export function rouletteContactDeg(sliceCount: number): number {
  * 한 판의 회전 곡선. 끝맺음·멈출 자리는 rng로 정하되 칸은 언제나 winnerIndex.
  * ending을 주면 그 끝맺음으로(테스트용).
  */
-export function buildRouletteMotion({ sliceCount, winnerIndex, first, rng = Math.random, startRotation = 0, ending }: {
+export function buildRouletteMotion({ sliceCount, winnerIndex, first, rng = Math.random, startRotation = 0, ending, timing: given }: {
   sliceCount: number;
   winnerIndex: number;
   first: boolean;
   rng?: BetRng;
   startRotation?: number;
   ending?: RouletteEnding;
+  /** 여러 명 뽑기에서 줄인 시간(rouletteRoundTimings). 없으면 첫 판/다음 판 기본값 */
+  timing?: RouletteSpinTiming;
 }): RouletteMotion {
-  const timing = first ? TRIP_BET_TIMING.roulette.first : TRIP_BET_TIMING.roulette.next;
+  const timing = given ?? (first ? TRIP_BET_TIMING.roulette.first : TRIP_BET_TIMING.roulette.next);
   const chosen = ending ?? chooseRouletteEnding(rng);
   const width = 360 / sliceCount;
   const contactDeg = rouletteContactDeg(sliceCount);
   const bottom = winnerIndex * width;
+  // 경계에서 조각 × [최소, 최대] 비율만큼 안쪽(너무 붙으면 옆 칸처럼 보임). 칸 가운데는 25~75%
+  const R = TRIP_BET_TIMING.roulette;
+  const edge = () => width * between(rng, R.stopEdgeMinRatio, R.stopEdgeMaxRatio);
   let stopRead: number;
-  if (chosen === 'over') stopRead = bottom + width - Math.min(width * between(rng, 0.03, 0.08), 4);
-  else if (chosen === 'short') stopRead = bottom + Math.min(width * between(rng, 0.04, 0.1), contactDeg * between(rng, 0.25, 0.6));
+  if (chosen === 'over') stopRead = bottom + width - edge();
+  else if (chosen === 'short') stopRead = bottom + edge();
   else stopRead = bottom + width * between(rng, 0.25, 0.75);
 
   const sec = (ms: number) => ms / 1000;

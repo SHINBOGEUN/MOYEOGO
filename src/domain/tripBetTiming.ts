@@ -56,6 +56,15 @@ export const TRIP_BET_TIMING = {
     holdAfterStopMs: 1100,
     wheelFadeMs: 200,
     redrawPauseMs: 300,
+    /**
+     * 멈춘 바늘과 칸 경계 사이 거리 = 조각 각도 × [stopEdgeMinRatio, stopEdgeMaxRatio] (핀 넘기·핀 앞 멈춤).
+     * 최소보다 가까이 멈추면 옆 칸처럼 보여 헷갈림. 아슬아슬함은 이 범위 안에서
+     */
+    stopEdgeMinRatio: 0.12,
+    stopEdgeMaxRatio: 0.2,
+    /** 여러 명 뽑기: 이 판 수까지는 시간 그대로, 넘으면 2번째 판부터(판+판 사이)를 같은 비율로 줄여 총 totalCapMs 이하 */
+    fullSpinsUpTo: 3,
+    totalCapMs: 30000,
   },
   ladder: {
     /** 섞는 중 가림막 유지 → 사라짐 */
@@ -197,3 +206,58 @@ export const TRIP_BET_TIMING = {
     hapticBuyMs: 80,
   },
 } as const;
+
+/** 룰렛 한 판의 시간: 회전 곡선 + 앞 판 멈춤 → 이 판 시작 사이(쉼·사라짐·나타남·쉼, 첫 판은 안 씀) */
+export type RouletteRoundTiming = {
+  spin: RouletteSpinTiming;
+  holdAfterStopMs: number;
+  wheelFadeMs: number;
+  redrawPauseMs: number;
+};
+
+const spinMs = (spin: RouletteSpinTiming) => spin.accelMs + spin.cruiseMs + spin.decelMs;
+
+/**
+ * 뽑을 사람 수(spinCount)만큼 판별 시간. fullSpinsUpTo 이하면 기본값 그대로.
+ * 넘으면 2번째 판부터 회전·사이 시간을 같은 비율 f로 줄여 총 시간(rouletteTotalMs) ≤ totalCapMs.
+ */
+export function rouletteRoundTimings(spinCount: number): RouletteRoundTiming[] {
+  const R = TRIP_BET_TIMING.roulette;
+  const base = (spin: RouletteSpinTiming): RouletteRoundTiming => ({
+    spin,
+    holdAfterStopMs: R.holdAfterStopMs,
+    wheelFadeMs: R.wheelFadeMs,
+    redrawPauseMs: R.redrawPauseMs,
+  });
+  const count = Math.max(0, Math.floor(spinCount));
+  if (count === 0) return [];
+  const rounds = [base(R.first), ...Array.from({ length: count - 1 }, () => base(R.next))];
+  if (count <= R.fullSpinsUpTo) return rounds;
+  const gapMs = R.holdAfterStopMs + 2 * R.wheelFadeMs + R.redrawPauseMs;
+  const budget = R.totalCapMs - spinMs(R.first) - R.holdAfterLastStopMs;
+  const f = Math.min(1, budget / ((count - 1) * (gapMs + spinMs(R.next))));
+  if (f >= 1) return rounds;
+  const scale = (ms: number) => Math.floor(ms * f);
+  const next: RouletteRoundTiming = {
+    spin: {
+      ...R.next,
+      accelMs: scale(R.next.accelMs),
+      cruiseMs: scale(R.next.cruiseMs),
+      decelMs: scale(R.next.decelMs),
+      minTurns: Math.max(1, Math.round(R.next.minTurns * f)),
+    },
+    holdAfterStopMs: scale(R.holdAfterStopMs),
+    wheelFadeMs: scale(R.wheelFadeMs),
+    redrawPauseMs: scale(R.redrawPauseMs),
+  };
+  return [rounds[0], ...Array.from({ length: count - 1 }, () => next)];
+}
+
+/** 룰렛 전체 시간(첫 판 시작 ~ 마지막 판 멈춤 뒤 쉼 끝) */
+export function rouletteTotalMs(rounds: readonly RouletteRoundTiming[]): number {
+  if (rounds.length === 0) return 0;
+  return rounds.reduce<number>((sum, round, i) => {
+    const before = i === 0 ? 0 : round.holdAfterStopMs + 2 * round.wheelFadeMs + round.redrawPauseMs;
+    return sum + before + spinMs(round.spin);
+  }, TRIP_BET_TIMING.roulette.holdAfterLastStopMs);
+}

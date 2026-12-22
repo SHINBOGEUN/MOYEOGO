@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>모여Go 새 디자인 3안</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Do+Hyeon&family=Black+Han+Sans&family=Gothic+A1:wght@500;700;800&family=Gowun+Dodum&family=IBM+Plex+Sans+KR:wght@400;500;600;700&family=Orbit&display=swap">
+<link rel="stylesheet" href="base.css">
+<link rel="stylesheet" href="a.css">
+<link rel="stylesheet" href="b.css">
+<link rel="stylesheet" href="c.css">
+</head>
+<body>
+<header class="top">
+  <nav class="plans" aria-label="디자인 안 고르기">
+    <button data-plan="a">여행패</button>
+    <button data-plan="b">봉고</button>
+    <button data-plan="c">다섯 가닥</button>
+  </nav>
+  <p class="story" id="story"></p>
+  <nav class="views" aria-label="화면 고르기">
+    <button data-view="home">홈</button>
+    <button data-view="trip">여행</button>
+    <button data-view="settle">정산</button>
+    <button data-view="game">내기</button>
+  </nav>
+</header>
+<main id="stage"></main>
+<script src="base.js"></script>
+<script src="a.js"></script>
+<script src="b.js"></script>
+<script src="c.js"></script>
+<script>boot()</script>
+</body>
+</html>

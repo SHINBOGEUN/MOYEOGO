@@ -1,0 +1,67 @@
+.b{--i:#16324F;--y:#FFC820;background:#E9F5FB;color:var(--i);font-family:"Gothic A1",sans-serif;font-weight:500}
+.b b,.b strong{font-weight:800}
+.b h1,.b h2{font-family:"Do Hyeon";font-weight:400}
+.b h1{font-size:25px}.b section h2{font-size:24px}
+.b .sc{position:relative}
+.b .sc h1{position:absolute;top:24px;left:20px;font-size:32px}
+.b .sign{display:inline-flex;flex-direction:column;align-items:center;background:#7B4720;color:#fff;border-radius:9px;padding:9px 18px 8px;box-shadow:inset 0 0 0 2.5px #7B4720,inset 0 0 0 4.5px #fff;line-height:1.15;white-space:nowrap}
+.b .sign b{font-family:"Do Hyeon";font-weight:400;font-size:34px;letter-spacing:.06em;margin-right:-.06em}
+.b .sign small{font-size:14px;font-weight:700}
+.b .onpole{position:absolute;left:4%;top:32%}
+.b .ride{position:absolute;left:8%;width:86%;bottom:2.5%;animation:drive 1.5s cubic-bezier(.1,.7,.2,1) both}
+@keyframes drive{from{transform:translateX(-115%)}}
+.b .wh{transform-box:fill-box;transform-origin:center;animation:roll 1.5s cubic-bezier(.1,.7,.2,1) both}
+@keyframes roll{from{transform:rotate(-900deg)}}
+.b .tar{background:#4B5763;color:#fff;padding:14px 20px 22px;margin-top:-1px}
+.b .tar p{font-size:16px;line-height:1.5}
+.b .tar>div{display:flex;justify-content:space-between;align-items:flex-end;margin-top:8px;gap:10px}
+.b .tar strong{font-size:28px;letter-spacing:-.02em;line-height:1.2}.b .tar small{display:block;font-size:14px;font-weight:500;letter-spacing:0}
+.b .cta{background:var(--y);color:var(--i);font-family:"Do Hyeon";font-size:21px;padding:13px 22px;border-radius:26px;text-align:center;white-space:nowrap}
+.b .sub{background:#fff;font-family:"Do Hyeon";font-size:21px;padding:13px 22px;border-radius:26px;text-align:center;white-space:nowrap}
+.b section{padding:24px 20px 4px}
+.b .next{margin-top:12px}
+.b .nt{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.b .lnk{font-weight:800;font-size:15px;padding:12px 0;text-decoration:underline;text-underline-offset:4px;text-decoration-thickness:2px}
+.b .seats{display:grid;grid-template-columns:repeat(5,1fr);margin-top:14px;font-size:14px;text-align:center}
+.b .seats div{display:grid;justify-items:center;gap:4px}
+.b .empty i{width:44px;height:44px;margin:4px;border-radius:50%;border:2.5px dashed #6b8ca6}
+.b .past{display:flex;gap:14px;overflow-x:auto;scrollbar-width:none;margin:12px -20px 0;padding:0 20px 24px}
+.b .past>div{flex:none;width:168px;display:grid;font-size:14px;line-height:1.5}
+.b .past b{font-family:"Do Hyeon";font-weight:400;font-size:21px;margin-top:8px}
+.b .win{display:block;background:#fff;padding:7px;border-radius:20px 26px 12px 12px;box-shadow:0 0 0 2px #b9d3e2}
+.b .win svg{width:100%;height:104px;border-radius:14px 20px 7px 7px}
+.b .tabs{background:#fff;color:#5a7084}
+.b .tabs .on{color:var(--i);font-weight:800}.b .tabs .on svg{color:#E8475F}.b .tabs .off{color:#93a5b3}
+.b .thead{background:#BFE4F7;padding-bottom:18px}
+.b .ti{display:flex;justify-content:space-between;align-items:center;padding:4px 20px 0}
+.b .tot{text-align:right}.b .tot p{font-size:15px}.b .tot strong{font-size:27px;letter-spacing:-.02em}
+.b .way{position:relative;background:#D3EBCB}
+.b .way>svg{position:absolute;left:0;top:0}
+.b .dday{position:absolute;left:126px;font-size:24px;padding-top:14px}
+.b .dday span{font-family:"Gothic A1";font-weight:500;font-size:15px;margin-left:4px}
+.b .stop{position:absolute;left:118px;right:16px;background:#fff;border-radius:12px;padding:12px 14px 10px;display:grid;gap:3px}
+.b .l1{display:flex;justify-content:space-between;gap:6px;font-size:17px;white-space:nowrap}
+.b .l2{font-size:14px}.b .rid{display:flex;margin-left:-3px}
+.b .stop .win{padding:0;box-shadow:none;margin-top:5px}.b .stop .win svg{height:84px;border-radius:9px}
+.b .end{background:#D3EBCB;padding:4px 20px 14px 36px;display:flex;gap:12px;align-items:center;font-weight:700}
+.b .acts{display:flex;gap:10px;padding:18px 20px 26px}.b .acts .cta{flex:1}
+.b-trip .acts{background:#D3EBCB}
+.b-settle .head,.b-game .head{background:#BFE4F7}
+.b .bsc{margin-top:-1px;background:#BFE4F7}
+.b .flat h2{font-size:27px;line-height:1.25}.b .flat p{font-size:15px;margin-top:4px}
+.b .tar.flat{padding-top:10px;padding-bottom:18px}
+.b .list{padding:8px 20px 0}
+.b .tx{display:flex;align-items:center;gap:12px;padding:9px 0}
+.b .tx>div{flex:1;display:grid;gap:2px;font-size:15px}.b .tx strong{font-size:20px;letter-spacing:-.01em}
+.b .tx button{border-radius:22px;padding:12px 16px;font-weight:800;font-size:15px;background:#fff;box-shadow:inset 0 0 0 2px var(--i);white-space:nowrap}
+.b .tx button[aria-pressed=true]{background:#2A7D57;color:#fff;box-shadow:none}
+.b .hop{animation:hop .45s cubic-bezier(.3,1.5,.5,1) both}@keyframes hop{from{transform:translate(20px,-70px)}}
+.b .kinds{background:#BFE4F7}.b .kinds .on{font-weight:800;box-shadow:inset 0 -4px #E8475F}
+.b .q{font-size:32px;padding:20px 20px 14px}
+.b .track{position:relative;background:#4B5763;border-block:6px solid #E3E7EA}
+.b .lane{height:84px;display:flex;align-items:center;padding-left:50px;position:relative}
+.b .lane+.lane{background:repeating-linear-gradient(90deg,#fff 0 22px,transparent 22px 40px) 0 0/100% 3px no-repeat}
+.b .nm{position:absolute;left:12px;color:#fff;font-weight:700;font-size:15px}
+.b .fin{position:absolute;right:0;top:0;bottom:0;width:20px;background:conic-gradient(#fff 25%,#16324F 0 50%,#fff 0 75%,#16324F 0) 0 0/20px 20px}
+.b .kart{position:relative;z-index:2}
+.b .res{font-size:18px;font-weight:700;text-align:center;padding:18px 20px 0}

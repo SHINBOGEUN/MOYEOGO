@@ -1,0 +1,42 @@
+*{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent}
+html,body{height:100%}
+body{background:#DDE1E6;color:#1d2430;font-family:"IBM Plex Sans KR",sans-serif;word-break:keep-all;overflow-wrap:anywhere}
+button{font:inherit;color:inherit;background:none;border:0;cursor:pointer;text-align:inherit}
+button:focus-visible{outline:3px solid #1b6cff;outline-offset:2px}
+svg{display:block}
+.top{padding:24px 40px 8px;display:flex;flex-wrap:wrap;align-items:center;gap:12px 28px}
+.plans{display:flex;gap:4px;background:#fff;border-radius:14px;padding:4px}
+.plans button{padding:11px 22px;border-radius:10px;font-weight:600;font-size:16px;white-space:nowrap}
+.plans button[aria-pressed=true]{background:#1d2430;color:#fff}
+.story{font-size:16px;line-height:1.5;flex:1;min-width:320px}
+.views{display:none}
+#stage{display:flex;justify-content:center;gap:28px;padding:16px 40px 48px}
+.slot{flex:none}
+.slot>h2{font-size:16px;font-weight:600;padding:0 4px 10px}
+.phone{position:relative;width:390px;height:844px;border-radius:40px;overflow:hidden;display:flex;flex-direction:column;isolation:isolate}
+.scroll{flex:1;overflow-y:auto;overflow-x:hidden;scrollbar-width:none;position:relative}
+.scroll::-webkit-scrollbar{display:none}
+.tabs{flex:none;display:grid;grid-template-columns:repeat(5,1fr);padding:8px 8px 20px;position:relative;z-index:5}
+.tabs button{display:flex;flex-direction:column;align-items:center;gap:3px;font-size:12px;min-height:48px;justify-content:center;white-space:nowrap}
+.tabs svg{width:24px;height:24px}
+.head{display:flex;align-items:center;gap:4px;padding:18px 20px 6px 8px;min-height:62px}
+.head .back{width:44px;height:44px;display:grid;place-items:center}
+.head .back svg{width:24px;height:24px}
+.toast{position:absolute;left:20px;right:20px;bottom:104px;padding:14px 18px;border-radius:12px;background:#111c;background:#1d2430;color:#fff;font-size:15px;text-align:center;z-index:20;opacity:0;transform:translateY(8px);transition:.2s;pointer-events:none}
+.toast.on{opacity:1;transform:none}
+@media(max-width:900px){
+  body{overflow:hidden}
+  .top{padding:8px 10px 0;gap:4px;display:block;height:92px}
+  .plans{width:100%}
+  .plans button{flex:1;text-align:center;padding:9px 4px;font-size:15px}
+  .story{display:none}
+  .views{display:flex}
+  .views button{flex:1;text-align:center;padding:9px 0 8px;font-size:15px;color:#4a5361}
+  .views button[aria-pressed=true]{color:#1d2430;font-weight:700;box-shadow:inset 0 -3px #1d2430}
+  #stage{padding:0;display:block;height:calc(100dvh - 92px)}
+  .slot{height:100%;display:none;max-width:480px;margin:auto}
+  .slot.on{display:block}
+  .slot>h2{display:none}
+  .phone{width:100%;height:100%;border-radius:0}
+}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}

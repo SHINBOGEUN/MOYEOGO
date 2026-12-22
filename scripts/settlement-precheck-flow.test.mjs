@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
+  classifySettlementDrafts,
   classifySettlementPrecheckError,
+  unconfirmedDraftsConfirmMessage,
   isSettlementCompleteApplied,
   isSettlementRequestApplied,
   resolveSettlementRpcFailure,
@@ -151,14 +153,14 @@ test('261222_50: 지출 초안 저장·제출 중이면 불러오기 전에 멈�
   assert.match(message.body, /끝난 뒤 다시 눌러 주세요/);
 });
 
-test('261222_50: 못 보낸 지출 초안이 있으면 멈추고 "저장하거나 지운 뒤" 안내 (불러오는 사이 생겨도)', async () => {
+test('261222_50: 저장·재제출할 수 있는 초안이 있으면 멈추고 "초안 검토에서 저장한 뒤" 안내 (불러오는 사이 생겨도)', async () => {
   const before = makeDeps({ hasPendingOps: () => 'drafts' });
   const notices = [];
   before.deps.notify = (notice) => notices.push(notice);
   assert.deepEqual(await runSettlementPrecheckFlow(before.deps), { status: 'stopped', reason: 'pending' });
   assert.deepEqual(notices, [{ kind: 'pending', pending: 'drafts' }]);
   assert.deepEqual(settlementPrecheckNoticeMessage(notices[0]),
-    { title: '아직 저장되지 않은 지출이 있어요', body: '저장하거나 지운 뒤 다시 눌러 주세요.' });
+    { title: '아직 저장되지 않은 지출이 있어요', body: '초안 검토에서 저장한 뒤 다시 눌러 주세요.' });
 
   let drafts = false;
   const after = makeDeps({
@@ -201,7 +203,7 @@ test('261222_50: 연결 오류 뒤 다시 불러오기도 실패·시간 초과�
   });
   assert.deepEqual(slow, { status: 'unconfirmed' });
   assert.deepEqual(settlementPrecheckNoticeMessage({ kind: 'unconfirmed' }),
-    { title: '처리됐는지 확인하지 못했어요', body: '연결을 확인한 뒤 여행을 다시 열어 주세요.' });
+    { title: '처리됐는지 확인하지 못했어요', body: '연결을 확인한 뒤 여행을 다시 열어 확인해 주세요.' });
 });
 
 test('261222_50: 서버에 반영 안 됐거나 권한·그 밖 오류면 failed(기존 안내 유지), 자동 재요청 없음', async () => {
@@ -236,4 +238,60 @@ test('261222_50: 반영 판정 — 요청은 입력 버전 일치, 완료는 완
   assert.equal(isSettlementCompleteApplied({ settledAt: 'x', inputVersion: 8, settlementVersion: 4 }, 7, 3), false);
   assert.equal(isSettlementCompleteApplied({ settledAt: 'x', inputVersion: 7, settlementVersion: 3 }, 7, 3), false);
   assert.equal(isSettlementCompleteApplied({ settledAt: 'x', inputVersion: 7, settlementVersion: 4 }, 7, 3), true);
+});
+
+// 261222_50 (나): 초안 분류 — 저장·재제출 가능하면 멈춤, "서버 반영 미확인"만 있으면 개수 알리고 취소/계속
+const unsent = { expense: { id: 'd1' } };
+const resendable = { expense: { id: 'd2' }, submission: { commandId: 'c2', safeToResend: true } };
+const unconfirmedDraft = (id) => ({ expense: { id }, submission: { commandId: `c-${id}`, safeToResend: false } });
+
+test('261222_50 (나): 초안 분류 — 미제출·재제출 가능은 block, 미확인만이면 warn(개수), 섞이면 block', () => {
+  assert.deepEqual(classifySettlementDrafts(undefined), { status: 'ok' });
+  assert.deepEqual(classifySettlementDrafts([]), { status: 'ok' });
+  assert.deepEqual(classifySettlementDrafts([unsent]), { status: 'block' });
+  assert.deepEqual(classifySettlementDrafts([resendable]), { status: 'block' });
+  assert.deepEqual(classifySettlementDrafts([unconfirmedDraft('a'), unconfirmedDraft('b')]), { status: 'warn', count: 2 });
+  assert.deepEqual(classifySettlementDrafts([unconfirmedDraft('a'), resendable]), { status: 'block' });
+  const message = unconfirmedDraftsConfirmMessage(2);
+  assert.match(`${message.title} ${message.body}`, /저장됐는지 확인되지 않은 지출이 2건 있어요.*목록에 없으면 정산에서 빠져요/);
+  assert.doesNotMatch(JSON.stringify(settlementPrecheckNoticeMessage({ kind: 'pending', pending: 'drafts' })), /지운/);
+});
+
+function draftDeps(drafts, answer, log) {
+  return makeDeps({
+    hasPendingOps: () => { log.push('pending?'); return classifySettlementDrafts(drafts).status === 'block' ? 'drafts' : null; },
+    load: async () => { log.push('load'); return sameSnapshot; },
+    unconfirmedDraftCount: () => { const check = classifySettlementDrafts(drafts); return check.status === 'warn' ? check.count : 0; },
+    confirmUnconfirmedDrafts: async (count) => { log.push(`confirm:${count}`); return answer; },
+    notify: (notice) => { log.push(`notify:${notice.kind}${notice.pending ? `:${notice.pending}` : ''}`); },
+  }).deps;
+}
+
+test('261222_50 (나): 재제출 가능한 초안은 멈춤(확인창 없음)', async () => {
+  const log = [];
+  const outcome = await runSettlementPrecheckFlow(draftDeps([resendable], true, log));
+  assert.deepEqual(outcome, { status: 'stopped', reason: 'pending' });
+  assert.deepEqual(log, ['pending?', 'notify:pending:drafts']);
+});
+
+test('261222_50 (나): 미확인 초안만 있으면 N건 확인창 — 계속이면 진행, 취소면 멈춤', async () => {
+  const drafts = [unconfirmedDraft('a'), unconfirmedDraft('b')];
+  const goLog = [];
+  const go = await runSettlementPrecheckFlow(draftDeps(drafts, true, goLog));
+  assert.equal(go.status, 'proceed');
+  assert.deepEqual(goLog, ['pending?', 'load', 'pending?', 'confirm:2']);
+  const stopLog = [];
+  const stop = await runSettlementPrecheckFlow(draftDeps(drafts, false, stopLog));
+  assert.deepEqual(stop, { status: 'stopped', reason: 'cancelled' });
+  assert.deepEqual(stopLog, ['pending?', 'load', 'pending?', 'confirm:2']);
+});
+
+test('261222_50 (나): 섞여 있으면(미확인+재제출 가능) 멈춤, 초안 없으면 묻지 않고 진행', async () => {
+  const mixedLog = [];
+  const mixed = await runSettlementPrecheckFlow(draftDeps([unconfirmedDraft('a'), unsent], true, mixedLog));
+  assert.deepEqual(mixed, { status: 'stopped', reason: 'pending' });
+  assert.deepEqual(mixedLog, ['pending?', 'notify:pending:drafts']);
+  const noneLog = [];
+  assert.equal((await runSettlementPrecheckFlow(draftDeps([], true, noneLog))).status, 'proceed');
+  assert.deepEqual(noneLog, ['pending?', 'load', 'pending?']);
 });

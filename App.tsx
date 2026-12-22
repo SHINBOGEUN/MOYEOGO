@@ -131,8 +131,8 @@ import {
   tripSyncCommandStatusFromError,
 } from './src/domain/tripSyncRecovery';
 import {
-  isSettlementCompleteApplied, isSettlementRequestApplied, resolveSettlementRpcFailure, runSettlementPrecheckFlow,
-  settlementPrecheckNoticeMessage, type SettlementPrecheckBaseline,
+  classifySettlementDrafts, isSettlementCompleteApplied, isSettlementRequestApplied, resolveSettlementRpcFailure, runSettlementPrecheckFlow,
+  settlementPrecheckNoticeMessage, unconfirmedDraftsConfirmMessage, type SettlementPrecheckBaseline,
 } from './src/domain/settlementPrecheckFlow';
 import { TripSyncStatusGeneration } from './src/domain/tripSyncStatusGeneration';
 import * as Notifications from 'expo-notifications';
@@ -1656,15 +1656,27 @@ function AppContent() {
     const client = supabase;
     if (!client) return null;
     const tripPrefix = `${groupId}:${tripId}:`;
+    const currentTripDrafts = () => latestPhotoGroups.current.find(({ id }) => id === groupId)?.trips.find(({ id }) => id === tripId)?.expenseDrafts;
     return runSettlementPrecheckFlow({
       baseline,
       // 261222_50: 저장 중 → 새 지출 초안 저장·제출 중 → 못 보낸 초안 순. 초안은 정산 합계에서 빠지므로 멈춘다
       hasPendingOps: () => {
         if ([...tripSyncOperations.current.keys()].some((key) => key.startsWith(tripPrefix))) return 'saving';
         if (expenseDraftAction.current && expenseDraftActionTripKey.current === `${groupId}:${tripId}`) return 'expense-busy';
-        const currentTrip = latestPhotoGroups.current.find(({ id }) => id === groupId)?.trips.find(({ id }) => id === tripId);
-        return currentTrip?.expenseDrafts?.length ? 'drafts' : null;
+        return classifySettlementDrafts(currentTripDrafts()).status === 'block' ? 'drafts' : null;
       },
+      // 261222_50 (나): "서버 반영 미확인" 초안은 막지 않고 개수 알린 뒤 취소/계속
+      unconfirmedDraftCount: () => {
+        const check = classifySettlementDrafts(currentTripDrafts());
+        return check.status === 'warn' ? check.count : 0;
+      },
+      confirmUnconfirmedDrafts: (count) => new Promise<boolean>((resolve) => {
+        const { title, body } = unconfirmedDraftsConfirmMessage(count);
+        Alert.alert(title, body, [
+          { text: '취소', style: 'cancel', onPress: () => resolve(false) },
+          { text: '계속', onPress: () => resolve(true) },
+        ], { cancelable: true, onDismiss: () => resolve(false) });
+      }),
       load: () => loadRemoteTripSync(client, dbId, tripId),
       isCurrent,
       apply: (snapshot) => applyTripSyncSnapshot(snapshot, groupId, tripId, dbId),

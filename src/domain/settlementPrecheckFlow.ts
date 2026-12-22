@@ -31,7 +31,29 @@ export type SettlementPrecheckNotice =
 
 export type SettlementPrecheckFlowOutcome<S> =
   | { status: 'proceed'; snapshot: S }
-  | { status: 'stopped'; reason: 'pending' | 'changed' | 'timeout' | 'load-failed' | 'stale' };
+  | { status: 'stopped'; reason: 'pending' | 'changed' | 'timeout' | 'load-failed' | 'stale' | 'cancelled' };
+
+/** 지출 초안 분류 (261222_50 (나)).
+ * block: 저장·다시 제출할 수 있는 초안(아직 제출 안 함, 또는 safeToResend)이 있음 → 멈춤
+ * warn: "서버 반영 미확인"(제출했고 다시 보낼 수 없음)만 있음 → 개수 알리고 계속할지 묻기
+ * ok: 초안 없음 */
+export type SettlementDraftCheck = { status: 'block' } | { status: 'warn'; count: number } | { status: 'ok' };
+
+export function classifySettlementDrafts(
+  drafts: readonly { submission?: { safeToResend: boolean } }[] | null | undefined,
+): SettlementDraftCheck {
+  const list = drafts ?? [];
+  if (list.some(({ submission }) => !submission || submission.safeToResend)) return { status: 'block' };
+  return list.length ? { status: 'warn', count: list.length } : { status: 'ok' };
+}
+
+/** "서버 반영 미확인" 초안 확인창 문구 */
+export function unconfirmedDraftsConfirmMessage(count: number): { title: string; body: string } {
+  return {
+    title: `저장됐는지 확인되지 않은 지출이 ${count}건 있어요`,
+    body: '목록에 없으면 정산에서 빠져요.',
+  };
+}
 
 export type SettlementPrecheckFlowDeps<S extends { expenses: readonly ExpenseInput[] }> = {
   baseline: SettlementPrecheckBaseline;
@@ -44,6 +66,10 @@ export type SettlementPrecheckFlowDeps<S extends { expenses: readonly ExpenseInp
   apply: (snapshot: S) => void | Promise<void>;
   notify: (notice: SettlementPrecheckNotice) => void;
   timeoutMs?: number;
+  /** "서버 반영 미확인" 초안 개수(진행 직전에 다시 셈). 0이면 묻지 않음 */
+  unconfirmedDraftCount?: () => number;
+  /** 미확인 초안이 있을 때 취소/계속 확인. true(계속)일 때만 진행 */
+  confirmUnconfirmedDrafts?: (count: number) => Promise<boolean>;
 };
 
 const PERMISSION_CODES = new Set(['authentication_required', 'trip_not_found_or_forbidden']);
@@ -61,10 +87,10 @@ export function classifySettlementPrecheckError(error: unknown): SettlementPrech
 export function settlementPrecheckNoticeMessage(notice: SettlementPrecheckNotice): { title: string; body: string } {
   switch (notice.kind) {
     case 'pending':
-      if (notice.pending === 'drafts') return { title: '아직 저장되지 않은 지출이 있어요', body: '저장하거나 지운 뒤 다시 눌러 주세요.' };
+      if (notice.pending === 'drafts') return { title: '아직 저장되지 않은 지출이 있어요', body: '초안 검토에서 저장한 뒤 다시 눌러 주세요.' };
       if (notice.pending === 'expense-busy') return { title: '지출을 저장하는 중이에요', body: '끝난 뒤 다시 눌러 주세요.' };
       return { title: '저장 중인 변경이 있어요', body: '저장이 끝난 뒤 다시 눌러 주세요.' };
-    case 'unconfirmed': return { title: '처리됐는지 확인하지 못했어요', body: '연결을 확인한 뒤 여행을 다시 열어 주세요.' };
+    case 'unconfirmed': return { title: '처리됐는지 확인하지 못했어요', body: '연결을 확인한 뒤 여행을 다시 열어 확인해 주세요.' };
     case 'changed': return { title: '지출이 바뀌어 금액을 새로 계산했어요', body: '바뀐 금액을 확인하고 다시 눌러 주세요.' };
     case 'timeout': return { title: '서버 응답이 늦어요', body: '인터넷 연결을 확인하고 잠시 뒤 다시 눌러 주세요.' };
     case 'load-failed':
@@ -134,6 +160,13 @@ export async function runSettlementPrecheckFlow<S extends { expenses: readonly E
   if (pendingAfter) {
     deps.notify({ kind: 'pending', pending: pendingAfter });
     return { status: 'stopped', reason: 'pending' };
+  }
+  // 5. "서버 반영 미확인" 초안은 멈추지 않고 개수를 알려 계속할지 묻는다(취소면 멈춤)
+  const unconfirmed = deps.unconfirmedDraftCount?.() ?? 0;
+  if (unconfirmed > 0 && deps.confirmUnconfirmedDrafts) {
+    const proceed = await deps.confirmUnconfirmedDrafts(unconfirmed);
+    if (!deps.isCurrent()) return { status: 'stopped', reason: 'stale' };
+    if (!proceed) return { status: 'stopped', reason: 'cancelled' };
   }
   return { status: 'proceed', snapshot };
 }

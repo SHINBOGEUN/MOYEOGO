@@ -306,6 +306,50 @@ test('v4d success button: text over successGlassCore passes 4.5 (app-only, not i
   }
 });
 
+test('261222_42 photo-text tokens: 사진위_글자_구성안 §2 values, every theme', () => {
+  const want = {
+    C: { photoSecondaryGlass: 'rgba(255,255,255,0.22)', photoSecondaryGlassCore: 'rgba(255,255,255,0.68)', dangerOnGlass: '#8E1E18', chipInPanel: 'rgba(255,255,255,0.30)', chipInPanelLine: 'rgba(15,42,58,0.16)', chipOwnerText: '#084A50' },
+    A: { photoSecondaryGlass: 'rgba(16,18,32,0.24)', photoSecondaryGlassCore: 'rgba(16,18,32,0.64)', dangerOnGlass: '#FFC2CB', chipInPanel: 'rgba(255,255,255,0.08)', chipInPanelLine: 'rgba(255,255,255,0.18)', chipOwnerText: '#FFF0C8' },
+    B: { photoSecondaryGlass: 'rgba(255,252,245,0.22)', photoSecondaryGlassCore: 'rgba(255,252,245,0.68)', dangerOnGlass: '#8E1E18', chipInPanel: 'rgba(255,252,245,0.30)', chipInPanelLine: 'rgba(32,34,31,0.16)', chipOwnerText: '#7A2A1E' },
+  };
+  for (const id of THEME_ORDER) {
+    const t = themes[id];
+    for (const [key, value] of Object.entries(want[id])) assert.equal(t[key], value, `${id}.${key}`);
+    // 사진 위 받침은 판 안 보조 버튼 받침보다 진하다
+    assert.ok(alphaOf(t.photoSecondaryGlassCore) > alphaOf(t.secondaryGlassCore), `${id} photo core`);
+    assert.ok(alphaOf(t.photoSecondaryGlass) > alphaOf(t.secondaryGlass), `${id} photo edge`);
+  }
+});
+
+test('261222_42 photo-text contrast: floating secondary/danger over photo, chips in panel (no halo)', () => {
+  // 기존 v4d 기준(표지 극값 BG_V4_EXTREMES + veil, 반사광 꼬리 포함)
+  const PHOTO = BG_V4_EXTREMES;
+  const min = (fg, unders) => Math.min(...unders.map((u) => ratio(fg, u)));
+  const withSpec = (cs) => [...cs, ...cs.map((c) => over([255, 255, 255, SPEC_TAIL], c))];
+  for (const id of THEME_ORDER) {
+    const t = themes[id];
+    const base = PHOTO.map((x) => over(t.veil, x));
+    const core = withSpec(base.map((u) => over(t.photoSecondaryGlassCore, u)));
+    // 판 안 칩은 기존 v4d 기준(표지 극값 위 판 받침)과 같게 잰다 — 판 받침은 이번에 바뀌지 않음
+    const bed = BG_V4_EXTREMES.map((x) => over(t.glassBed, over(t.veil, x)));
+    const chip = bed.map((x) => over(t.chipInPanel, x));
+    const r = {
+      secondaryInk: min(t.onSecondaryGlass, core),
+      danger: min(t.dangerOnGlass, core),
+      chipName: min(t.ink, chip),
+      chipMeta: min(t.glassMuted, chip),
+      chipOwner: min(t.chipOwnerText, chip),
+    };
+    // 이 모델 값(261222): C 8.85/5.32/7.96/6.41/5.34 · A 6.63/4.37/6.05/5.43/5.93 · B 9.34/5.21/8.41/6.30/5.06
+    assert.ok(r.secondaryInk >= 6, `${id} secondary ink ${r.secondaryInk.toFixed(2)}`);
+    // 구성안 §6: 위험 버튼은 15px 굵은 글자 + ! 아이콘이라 4.4 수준 허용 → 하한 4.3 (A가 이 모델에서 4.37)
+    assert.ok(r.danger >= 4.3, `${id} danger ${r.danger.toFixed(2)}`);
+    assert.ok(r.chipName >= 4.5, `${id} chip name ${r.chipName.toFixed(2)}`);
+    assert.ok(r.chipMeta >= 4.5, `${id} chip meta ${r.chipMeta.toFixed(2)}`);
+    assert.ok(r.chipOwner >= 4.5, `${id} chip owner ${r.chipOwner.toFixed(2)}`);
+  }
+});
+
 test('fallbacks: flat panels (blur unavailable) are readable without halo', () => {
   for (const id of THEME_ORDER) {
     const t = themes[id];

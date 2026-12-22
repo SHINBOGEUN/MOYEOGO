@@ -5,7 +5,8 @@ import { photoOverlay, type Theme } from '../theme/themes';
 export const useTripPhotosStyles = makeStyleHook((t: Theme) => StyleSheet.create({
   container: { marginTop: 6, marginBottom: 16, paddingHorizontal: 14, paddingTop: 8, paddingBottom: 14 },
   heading: { minHeight: 48, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12, marginBottom: 10 },
-  title: { color: t.ink, fontFamily: t.headingFamily, fontSize: 19 },
+  // 261222_42: 다른 판 제목(cardTitle 17/800)과 같게
+  title: { color: t.ink, fontFamily: t.headingFamily, fontSize: 17, fontWeight: '800' },
   note: { color: t.glassMuted, fontWeight: '700', fontSize: 10, marginTop: 3 },
   addButton: { minHeight: 36, justifyContent: 'center', paddingHorizontal: 13, borderRadius: 18, backgroundColor: t.primaryPale },
   addButtonText: { color: t.primaryPaleText, fontSize: 11, fontWeight: '700' },

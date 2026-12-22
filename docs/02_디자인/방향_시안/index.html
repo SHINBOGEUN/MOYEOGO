@@ -1,0 +1,514 @@
+<!DOCTYPE html>
+<html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>모여Go 방향 시안 A~D (261222)</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Jua&family=Gaegu:wght@400;700&family=Gowun+Dodum&family=Gowun+Batang:wght@400;700&family=Nanum+Gothic+Coding:wght@400;700&family=IBM+Plex+Sans+KR:wght@400;500;700&display=block" rel="stylesheet">
+<link href="https://cdn.jsdelivr.net/npm/pretendard@1.3.9/dist/web/static/pretendard.min.css" rel="stylesheet">
+<style>
+/* 시안 전용. 글꼴: Jua·Gaegu·Gowun Dodum·Gowun Batang·Nanum Gothic Coding·IBM Plex Sans KR(모두 SIL OFL 1.1, Google Fonts), Pretendard(SIL OFL 1.1). 사진 = 저장소 AI그림/시험 표지 축소본(img/) */
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:#15171C;color:#E8E8EC;font-family:Pretendard,sans-serif}
+.ctl{position:sticky;top:0;z-index:99;background:#0E1014ee;backdrop-filter:blur(8px);padding:10px 14px;display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.ctl button{font:700 14px Pretendard;border:1px solid #3a3f4a;background:#1d2028;color:#dfe3ea;border-radius:10px;padding:9px 14px;cursor:pointer;min-height:40px}
+.ctl button.on{background:#F2B33D;border-color:#F2B33D;color:#221800}
+.ctl .sep{width:1px;height:26px;background:#333}
+.lead{padding:12px 16px 0;max-width:1700px}
+.lead h1{font:800 20px Pretendard;color:#fff}.lead p{font:500 14px/1.6 Pretendard;color:#AEB4C0;margin-top:4px}
+.row{display:flex;gap:22px;padding:16px;flex-wrap:wrap;align-items:flex-start}
+.cap{font:700 13px Pretendard;color:#AEB4C0;margin:0 0 8px 4px}
+.ph{position:relative;width:390px;height:844px;border-radius:40px;overflow:hidden;box-shadow:0 24px 60px rgba(0,0,0,.5);isolation:isolate}
+.scroll{position:absolute;inset:0;overflow:hidden}
+.sb{position:absolute;top:0;left:0;right:0;height:44px;display:flex;justify-content:space-between;align-items:center;padding:0 28px;font:700 14px Pretendard;z-index:30}
+.replay{margin-top:10px;font:700 14px Pretendard;border:0;border-radius:12px;padding:12px 16px;background:#F2B33D;color:#221800;cursor:pointer;min-height:44px}
+@media (max-width:430px){.row{padding:8px 0;gap:14px;justify-content:center}.ph{zoom:calc(100vw / 400px)}}
+svg{display:block}
+.tab{position:absolute;left:0;right:0;bottom:0;height:84px;display:flex;justify-content:space-around;align-items:flex-start;padding-top:10px;z-index:20}
+.tab div{display:flex;flex-direction:column;align-items:center;gap:3px;min-width:56px;min-height:48px;font-size:11px;font-weight:700}
+.tab svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.tab .off{opacity:.38}
+.ic{fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round}
+
+/* ───────── A 스크랩북 ───────── */
+.A{background:#F4EBD8;color:#2B2118;font-family:'Gowun Dodum',Pretendard,sans-serif}
+.A .paper{position:absolute;inset:0;background:
+  radial-gradient(circle at 1px 1px,rgba(110,80,40,.16) 1px,transparent 1.4px) 0 0/18px 18px,
+  linear-gradient(180deg,#F7EFDE,#F1E5CF)}
+.A .hd{position:relative;display:flex;align-items:center;gap:10px;padding:52px 20px 6px}
+.A .logo{font:400 26px Jua;letter-spacing:-.5px;color:#2B2118}
+.A .logo i{font-style:normal;color:#E2553A}
+.A .me{margin-left:auto;width:46px;height:46px;border-radius:50%;background:#FFF8EA;border:2.5px solid #2B2118;display:flex;align-items:center;justify-content:center;box-shadow:0 3px 0 #2B2118}
+.A .hand{font:700 20px Gaegu;color:#7A5A36}
+.A .ticket{position:relative;margin:30px 18px 0;height:176px;display:flex;filter:drop-shadow(0 6px 0 rgba(43,33,24,.85))}
+.A .tk-main,.A .tk-stub{position:relative;background:#FFF9EC;height:100%}
+.A .tk-main{flex:1;border-radius:16px 0 0 16px;padding:16px 18px;
+  -webkit-mask:radial-gradient(circle 11px at 100% 50%,transparent 10.5px,#000 11px);mask:radial-gradient(circle 11px at 100% 50%,transparent 10.5px,#000 11px)}
+.A .tk-stub{width:104px;border-radius:0 16px 16px 0;background:#E2553A;color:#FFF4E0;padding:16px 10px;text-align:center;
+  -webkit-mask:radial-gradient(circle 11px at 0 50%,transparent 10.5px,#000 11px);mask:radial-gradient(circle 11px at 0 50%,transparent 10.5px,#000 11px)}
+.A .tk-stub::before{content:"";position:absolute;left:0;top:14px;bottom:14px;border-left:2.5px dashed rgba(255,244,224,.7)}
+.A .tk-top{display:flex;align-items:center;gap:8px;font:700 12px Pretendard;letter-spacing:2px;color:#B0472F}
+.A .tk-route{display:flex;align-items:baseline;gap:10px;margin-top:6px}
+.A .tk-route b{font:400 40px/1 Jua;color:#2B2118}
+.A .tk-route span{font:700 15px Pretendard;color:#8B6B47}
+.A .tk-meta{display:flex;gap:16px;margin-top:12px;font:700 12px Pretendard;color:#8B6B47}
+.A .tk-meta b{display:block;font:800 16px Pretendard;color:#2B2118;margin-top:2px}
+.A .stub-big{font:400 34px/1 Jua;margin-top:8px}
+.A .stub-s{font:700 12px Pretendard;opacity:.9;margin-top:4px}
+.A .peek{position:absolute;top:-30px;left:24px;display:flex;gap:2px;z-index:2}
+.A .tape{position:absolute;width:74px;height:22px;background:rgba(242,179,61,.55);transform:rotate(8deg);top:-10px;right:-8px;z-index:3;
+  background-image:repeating-linear-gradient(90deg,rgba(255,255,255,.25) 0 4px,transparent 4px 9px)}
+.A .cta{position:relative;margin:24px 18px 0;height:60px;border-radius:18px;background:#E2553A;color:#fff;border:2.5px solid #2B2118;box-shadow:0 5px 0 #2B2118;
+  display:flex;align-items:center;justify-content:center;gap:10px;font:400 22px Jua}
+.A .cta.ok{background:#1F7A74}
+.A .cta svg{width:24px;height:24px}
+.A .stickers{display:flex;justify-content:center;gap:22px;margin:20px 18px 0}
+.A .stk{display:flex;flex-direction:column;align-items:center;gap:6px;min-width:72px}
+.A .stk .c{width:60px;height:60px;border-radius:50%;display:flex;align-items:center;justify-content:center;border:2.5px solid #2B2118;box-shadow:0 3px 0 #2B2118}
+.A .stk .c svg{width:28px;height:28px}
+.A .stk span{font:700 14px Pretendard}
+.A .sec{display:flex;align-items:baseline;margin:28px 20px 10px}
+.A .sec h3{font:400 22px Jua}
+.A .sec .hand{margin-left:8px;font-size:18px}
+.A .sec a{margin-left:auto;font:700 14px Pretendard;color:#B0472F;min-height:44px;display:flex;align-items:center}
+.A .pols{position:relative;height:200px;margin:0 10px}
+.A .pol{position:absolute;width:150px;background:#fff;padding:9px 9px 34px;box-shadow:0 6px 14px rgba(60,40,20,.25);border-radius:3px}
+.A .pol img,.A .pol .noimg{width:100%;height:118px;object-fit:cover;display:block}
+.A .pol .noimg{display:flex;align-items:center;justify-content:center;flex-direction:column;gap:2px;background:repeating-linear-gradient(-45deg,#F3E8D4 0 8px,#EFE1C8 8px 16px)}
+.A .pol .cp{position:absolute;left:10px;right:8px;bottom:6px;font:700 17px Gaegu;color:#2B2118;display:flex;justify-content:space-between;align-items:center}
+.A .mini-stamp{font:700 11px Pretendard;color:#C23A2B;border:2px solid #C23A2B;border-radius:50%;width:38px;height:38px;display:flex;align-items:center;justify-content:center;transform:rotate(-14deg);text-align:center;line-height:1.05;position:absolute;right:-8px;top:-12px;background:rgba(255,255,255,.6)}
+.A .tab{background:#FFF9EC;border-top:2.5px solid #2B2118;color:#8B6B47}
+.A .tab .on{color:#E2553A}
+.A .tab .on span.dot{display:block;width:5px;height:5px;border-radius:50%;background:#E2553A}
+/* A 여행 상세 */
+.A .nav{display:flex;align-items:center;gap:10px;padding:50px 16px 0;position:relative}
+.A .rb{width:46px;height:46px;border-radius:50%;background:#FFF9EC;border:2.5px solid #2B2118;display:flex;align-items:center;justify-content:center;box-shadow:0 3px 0 #2B2118;font:700 20px Pretendard}
+.A .nav .t{font:400 22px Jua}
+.A .receipt{position:relative;margin:0 18px;background:#FFFEFA;padding:18px 18px 26px;font-family:'Nanum Gothic Coding',monospace;color:#2B2118;box-shadow:0 6px 16px rgba(60,40,20,.18);
+  -webkit-mask:linear-gradient(#000,#000) top/100% calc(100% - 10px) no-repeat,conic-gradient(from -45deg at bottom,#0000,#000 1deg 89deg,#0000 90deg) bottom/16px 10px repeat-x;
+  mask:linear-gradient(#000,#000) top/100% calc(100% - 10px) no-repeat,conic-gradient(from -45deg at bottom,#0000,#000 1deg 89deg,#0000 90deg) bottom/16px 10px repeat-x}
+.A .rc-h{text-align:center;font:700 13px 'Nanum Gothic Coding';letter-spacing:3px;color:#8B6B47;border-bottom:1.5px dashed #CDB894;padding-bottom:10px;margin-bottom:6px}
+.A .rc-r{display:flex;align-items:center;gap:8px;padding:9px 0;font-size:15px;min-height:48px}
+.A .rc-r .nm{font:700 15px 'Gowun Dodum'}
+.A .rc-r .who{font:400 12px Pretendard;color:#8B6B47}
+.A .rc-r .lead{flex:1;border-bottom:2px dotted #CDB894;margin:0 4px;transform:translateY(-4px);padding:0}
+.A .rc-r b{font:700 16px 'Nanum Gothic Coding'}
+.A .rc-tot{display:flex;justify-content:space-between;border-top:2px solid #2B2118;margin-top:6px;padding-top:12px;font:700 17px 'Nanum Gothic Coding'}
+.A .hl{background:linear-gradient(180deg,transparent 55%,rgba(242,179,61,.6) 55% 90%,transparent 90%);padding:0 2px}
+.A .grid3{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin:4px 20px 0}
+.A .grid3 .pol{position:relative;width:auto;padding:6px 6px 22px}
+.A .grid3 .pol img,.A .grid3 .pol .noimg{height:88px}
+.A .small{display:inline-flex;align-items:center;gap:6px;height:44px;padding:0 14px;border-radius:14px;background:#FFF9EC;border:2px solid #2B2118;box-shadow:0 3px 0 #2B2118;font:700 14px Pretendard;margin-left:auto}
+.A .small svg{width:18px;height:18px}
+/* A 정산 */
+.A .stampzone{position:absolute;right:50%;margin-right:-59px;bottom:22px;width:118px;height:118px;border-radius:50%;border:2.5px dashed #CDB894;display:flex;align-items:center;justify-content:center;text-align:center;font:700 16px Gaegu;color:#B39C78}
+.A .stamp{position:absolute;right:50%;margin-right:-63px;bottom:18px;width:126px;height:126px;border-radius:50%;border:5px double #C23A2B;color:#C23A2B;display:flex;flex-direction:column;align-items:center;justify-content:center;transform:rotate(-14deg);
+  font:400 24px/1.05 Jua;background:radial-gradient(circle at 30% 30%,rgba(194,58,43,.06),rgba(194,58,43,.12));mix-blend-mode:multiply;
+  -webkit-mask:radial-gradient(circle at 20% 70%,transparent 3px,#000 3.5px) 0 0/23px 19px,linear-gradient(#000,#000);-webkit-mask-composite:source-in}
+.A .stamp small{font:700 12px Pretendard;margin-top:4px;letter-spacing:1px}
+.A .tr{display:flex;align-items:center;gap:6px;padding:4px 0;min-height:46px;border-bottom:1.5px dashed #E3D4B8}
+.A .tr .amt{margin-left:auto;font:700 16px 'Nanum Gothic Coding'}
+.A .arrow{font:700 16px Pretendard;color:#B0472F}
+
+/* ───────── B 캠핑장 ───────── */
+.B{background:#F5F1E8;color:#1E2A22;font-family:Pretendard,sans-serif}
+.B .scene{position:absolute;left:0;right:0;top:0;height:470px;overflow:hidden}
+.B .scene svg{width:100%;height:100%}
+.B .hd{position:absolute;top:48px;left:18px;right:18px;display:flex;align-items:center;z-index:5}
+.B .logo{font:400 24px Jua;color:#FFF6E4;text-shadow:0 2px 0 rgba(0,0,0,.25)}
+.B .me{margin-left:auto;width:46px;height:46px;border-radius:50%;background:rgba(255,246,228,.95);display:flex;align-items:center;justify-content:center;box-shadow:0 3px 10px rgba(0,0,0,.25)}
+.B .sign{position:absolute;left:18px;top:108px;z-index:5;background:#7A4E2D;color:#FFF0D6;font:400 17px Jua;padding:8px 14px;border-radius:8px;box-shadow:0 4px 0 #4F311B}
+.B .sign small{display:block;font:700 12px Pretendard;color:#F4C98A;margin-top:2px}
+.B .bubble{position:absolute;z-index:6;background:#FFFDF6;color:#1E2A22;font:700 13px Pretendard;padding:9px 12px;border-radius:14px;box-shadow:0 4px 12px rgba(0,0,0,.2)}
+.B .bubble::after{content:"";position:absolute;bottom:-7px;left:22px;border:7px solid transparent;border-top-color:#FFFDF6;border-bottom:0}
+.B .sheet{position:absolute;left:0;right:0;top:420px;bottom:0;background:#F5F1E8;border-radius:28px 28px 0 0;padding:22px 20px 0;box-shadow:0 -8px 24px rgba(0,0,0,.18)}
+.B .grab{position:absolute;top:9px;left:50%;width:40px;height:5px;margin-left:-20px;border-radius:3px;background:#D5CCBA}
+.B .ttl{display:flex;align-items:flex-end}
+.B .ttl h2{font:400 26px Jua;line-height:1.1}
+.B .ttl .sub{font:600 13px Pretendard;color:#6B6A5E;margin-top:4px}
+.B .ttl .sum{margin-left:auto;text-align:right}
+.B .ttl .sum b{font:800 24px Pretendard;letter-spacing:-.5px}
+.B .ttl .sum span{display:block;font:600 12px Pretendard;color:#6B6A5E}
+.B .cta{margin-top:16px;height:58px;border-radius:18px;background:#2F6B45;color:#fff;display:flex;align-items:center;justify-content:center;gap:8px;font:800 18px Pretendard;box-shadow:0 6px 16px rgba(47,107,69,.35)}
+.B .cta.ok{background:#C2672D;box-shadow:0 6px 16px rgba(194,103,45,.35)}
+.B .cta svg{width:24px;height:24px}
+.B .qk{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-top:12px}
+.B .qk div{height:64px;border-radius:16px;background:#fff;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;font:700 13px Pretendard;border:1px solid #E6DFD0}
+.B .qk svg{width:24px;height:24px}
+.B .card{background:#fff;border-radius:18px;border:1px solid #E6DFD0;padding:4px 14px}
+.B .li{display:flex;align-items:center;gap:10px;min-height:58px;border-bottom:1px solid #F0EADF}
+.B .li:last-child{border-bottom:0}
+.B .li b{font:700 15px Pretendard}.B .li i{display:block;font-style:normal;font:500 12px Pretendard;color:#6B6A5E}
+.B .li .amt{margin-left:auto;font:800 15px Pretendard}
+.B .h3{display:flex;align-items:center;margin:18px 2px 8px;font:400 19px Jua}
+.B .h3 a{margin-left:auto;font:700 13px Pretendard;color:#2F6B45;min-height:44px;display:flex;align-items:center}
+.B .tab{background:#FFFDF6;border-top:1px solid #E6DFD0;color:#7D7A6C}
+.B .tab .on{color:#2F6B45}
+.B .nav{position:absolute;top:48px;left:16px;right:16px;display:flex;align-items:center;gap:10px;z-index:6}
+.B .rb{width:46px;height:46px;border-radius:50%;background:rgba(255,253,246,.95);display:flex;align-items:center;justify-content:center;font:700 20px Pretendard;box-shadow:0 3px 10px rgba(0,0,0,.2);color:#1E2A22}
+.B .chip{display:inline-flex;align-items:center;gap:5px;height:28px;padding:0 10px;border-radius:8px;font:700 12px Pretendard;background:#E9F1E6;color:#2F6B45}
+.B .chip.w{background:#FBE9D8;color:#9A4A16}
+.B .photos{display:grid;grid-template-columns:2fr 1fr;grid-template-rows:80px 80px;gap:8px}
+.B .photos img,.B .photos .noimg{width:100%;height:100%;object-fit:cover;border-radius:14px}
+.B .photos img:first-child,.B .photos .noimg:first-child{grid-row:1/3}
+.B .noimg{background:#EDE6D6;display:flex;align-items:center;justify-content:center;flex-direction:column;font:700 12px Pretendard;color:#7D7A6C;gap:4px}
+.flick{animation:flick .18s infinite alternate;transform-origin:50% 100%;transform-box:fill-box}
+@keyframes flick{from{transform:scale(1,1)}to{transform:scale(.94,1.07)}}
+.twinkle{animation:tw 2.4s infinite alternate}@keyframes tw{from{opacity:.25}to{opacity:1}}
+
+/* ───────── C 잡지·티켓 ───────── */
+.C{background:#F2EFE7;color:#111;font-family:'IBM Plex Sans KR',Pretendard,sans-serif}
+.C .mast{position:absolute;top:44px;left:0;right:0;display:flex;align-items:center;padding:8px 20px;z-index:6;color:#fff}
+.C .mast b{font:700 22px 'Gowun Batang';letter-spacing:-.5px}
+.C .mast span{margin-left:10px;font:500 11px 'IBM Plex Sans KR';letter-spacing:2px;opacity:.85}
+.C .mast .me{margin-left:auto;width:44px;height:44px;border-radius:50%;border:1.5px solid currentColor;display:flex;align-items:center;justify-content:center;background:rgba(255,255,255,.12)}
+.C .cover{position:relative;height:468px;overflow:hidden;background:#111}
+.C .cover img{width:100%;height:100%;object-fit:cover;filter:saturate(.9) contrast(1.05)}
+.C .cover::after{content:"";position:absolute;inset:0;background:linear-gradient(180deg,rgba(0,0,0,.45) 0%,rgba(0,0,0,0) 26%,rgba(0,0,0,0) 48%,rgba(0,0,0,.72) 100%)}
+.C .cover .hl{position:absolute;left:20px;right:20px;bottom:22px;color:#fff;z-index:2}
+.C .kick{display:inline-block;font:700 12px 'IBM Plex Sans KR';letter-spacing:3px;color:#fff;background:#E4472A;padding:4px 8px}
+.C .cover h1{font:700 56px/1.02 'Gowun Batang';letter-spacing:-2px;margin-top:6px}
+.C .cover .dk{font:500 14px 'IBM Plex Sans KR';margin-top:10px;opacity:.92}
+.C .typo{background:#E4472A;display:flex;flex-direction:column;justify-content:flex-end}
+.C .typo::after{display:none}
+.C .typo .hl{color:#111}.C .typo .kick{color:#E4472A;background:#111}
+.C .typo .big{position:absolute;right:-30px;top:60px;font:700 260px/1 'Gowun Batang';color:rgba(0,0,0,.12);letter-spacing:-12px}
+.C .stats{display:grid;grid-template-columns:1fr 1fr 1fr;border-bottom:1.5px solid #111;margin:0 20px}
+.C .stats div{padding:14px 0 12px;border-right:1px solid #CFC9BC}
+.C .stats div:last-child{border-right:0;padding-left:12px}.C .stats div:nth-child(2){padding-left:12px}
+.C .stats small{font:500 11px 'IBM Plex Sans KR';letter-spacing:1.5px;color:#6B665C}
+.C .stats b{display:block;font:700 24px 'IBM Plex Sans KR';letter-spacing:-1px;margin-top:2px;font-variant-numeric:tabular-nums}
+.C .cta{margin:16px 20px 0;height:58px;background:#111;color:#F2EFE7;display:flex;align-items:center;padding:0 20px;font:700 17px 'IBM Plex Sans KR';border-radius:4px}
+.C .cta .ar{margin-left:auto;font-size:22px}
+.C .cta.red{background:#E4472A;color:#fff}
+.C .links{display:grid;grid-template-columns:repeat(3,1fr);margin:0 20px;border-bottom:1px solid #CFC9BC}
+.C .links div{display:flex;align-items:center;gap:8px;min-height:54px;font:700 14px 'IBM Plex Sans KR';border-right:1px solid #CFC9BC;padding-left:4px}
+.C .links div:nth-child(2),.C .links div:nth-child(3){padding-left:12px}
+.C .links div:last-child{border-right:0}
+.C .links svg{width:20px;height:20px}
+.C .sec{display:flex;align-items:baseline;margin:22px 20px 6px;border-bottom:1.5px solid #111;padding-bottom:6px}
+.C .sec h3{font:700 20px 'Gowun Batang'}
+.C .sec small{margin-left:8px;font:500 11px 'IBM Plex Sans KR';letter-spacing:2px;color:#6B665C}
+.C .sec a{margin-left:auto;font:700 13px 'IBM Plex Sans KR';min-height:44px;display:flex;align-items:center}
+.C .iss{display:flex;align-items:center;gap:12px;margin:0 20px;min-height:72px;border-bottom:1px solid #CFC9BC}
+.C .iss .no{font:700 28px 'Gowun Batang';width:38px;color:#E4472A}
+.C .iss img,.C .iss .ni{width:54px;height:54px;object-fit:cover;border-radius:2px}
+.C .iss .ni{background:#111;color:#F2EFE7;display:flex;align-items:center;justify-content:center;font:700 18px 'Gowun Batang'}
+.C .iss b{font:700 15px 'IBM Plex Sans KR'}.C .iss i{display:block;font-style:normal;font:500 12px 'IBM Plex Sans KR';color:#6B665C}
+.C .iss .r{margin-left:auto;font:700 14px 'IBM Plex Sans KR';font-variant-numeric:tabular-nums}
+.C .tab{background:#F2EFE7;border-top:1.5px solid #111;color:#6B665C}
+.C .tab .on{color:#111}.C .tab .on span{border-bottom:2px solid #E4472A}
+.C .nav{display:flex;align-items:center;padding:52px 16px 6px;gap:8px}
+.C .rb{width:44px;height:44px;display:flex;align-items:center;justify-content:center;font:700 22px 'IBM Plex Sans KR';border:1.5px solid #111;border-radius:50%}
+.C .tbl .r{display:flex;align-items:center;gap:10px;margin:0 20px;min-height:58px;border-bottom:1px solid #CFC9BC}
+.C .tbl .r b{font:700 15px 'IBM Plex Sans KR'}.C .tbl .r i{display:block;font-style:normal;font:500 12px 'IBM Plex Sans KR';color:#6B665C}
+.C .tbl .r .amt{margin-left:auto;font:700 16px 'IBM Plex Sans KR';font-variant-numeric:tabular-nums}
+.C .av{width:34px;height:34px;border-radius:50%;background:#E6E0D2;display:flex;align-items:center;justify-content:center;overflow:hidden;flex:none}
+.C .two{display:grid;grid-template-columns:1.4fr 1fr;gap:6px;margin:10px 20px 0}
+.C .two img,.C .two .ni{width:100%;height:150px;object-fit:cover}
+.C .two .ni{background:repeating-linear-gradient(90deg,#E6E0D2 0 1px,transparent 1px 14px),#EDE8DC;display:flex;align-items:center;justify-content:center;font:700 13px 'IBM Plex Sans KR';color:#6B665C}
+.C .pass{position:relative;margin:8px 16px 0;background:#FFFDF7;border-radius:10px;box-shadow:0 10px 30px rgba(0,0,0,.12)}
+.C .pass .top{padding:18px 18px 14px;background:#111;color:#F2EFE7;border-radius:10px 10px 0 0;display:flex;align-items:flex-end}
+.C .pass .top h2{font:700 30px/1 'Gowun Batang'}
+.C .pass .top small{display:block;font:500 11px 'IBM Plex Sans KR';letter-spacing:2px;color:#FF7A5C;margin-bottom:6px}
+.C .pass .top .n{margin-left:auto;text-align:right;font:700 13px 'IBM Plex Sans KR'}
+.C .pass .top .n b{display:block;font:700 26px 'IBM Plex Sans KR'}
+.C .pass .body{padding:6px 18px 10px}
+.C .pass .tr{display:flex;align-items:center;gap:8px;min-height:52px;border-bottom:1px dashed #CFC9BC}
+.C .pass .tr .amt{margin-left:auto;font:700 17px 'IBM Plex Sans KR';font-variant-numeric:tabular-nums}
+.C .pass .me{background:#FFF1E8;margin:0 -18px;padding:0 18px;border-bottom:0}
+.C .perf{position:relative;height:0;border-top:2px dashed #BDB6A6;margin:0 14px}
+.C .perf::before,.C .perf::after{content:"";position:absolute;top:-12px;width:22px;height:22px;border-radius:50%;background:#F2EFE7}
+.C .perf::before{left:-26px}.C .perf::after{right:-26px}
+.C .stub{display:flex;align-items:center;padding:14px 18px 16px;gap:14px}
+.C .bar{height:44px;flex:1;background:repeating-linear-gradient(90deg,#111 0 2px,transparent 2px 4px,#111 4px 5px,transparent 5px 8px,#111 8px 11px,transparent 11px 12px)}
+.C .stub b{font:700 13px 'IBM Plex Sans KR';letter-spacing:1px}
+
+/* ───────── D 유리 + 채워 가는 한국 지도 ───────── */
+.D{background:#0F2F35;color:#F2F7F6;font-family:Pretendard,sans-serif}
+.D .bgD{position:absolute;inset:0;background:radial-gradient(120% 60% at 80% 0%,#1E5A60 0%,transparent 60%),radial-gradient(90% 50% at 0% 70%,#174149 0%,transparent 60%),#0F2F35}
+.D .topo{position:absolute;inset:0;opacity:.22}
+.D .hd{position:relative;display:flex;align-items:center;padding:52px 20px 0;z-index:3}
+.D .logo{font:800 22px Pretendard;letter-spacing:-.5px}
+.D .logo i{font-style:normal;color:#FFB45E}
+.D .glass{background:rgba(255,255,255,.14);backdrop-filter:blur(18px) saturate(1.3);-webkit-backdrop-filter:blur(18px) saturate(1.3);border:1px solid rgba(255,255,255,.28);box-shadow:inset 0 1px 0 rgba(255,255,255,.35),0 8px 24px rgba(0,0,0,.25)}
+.D .me{margin-left:auto;width:46px;height:46px;border-radius:50%;display:flex;align-items:center;justify-content:center}
+.D .count{position:relative;z-index:3;padding:14px 20px 0}
+.D .count small{font:700 12px Pretendard;letter-spacing:2px;color:#8FD3C9}
+.D .count h2{font:800 30px/1.15 Pretendard;letter-spacing:-1px;margin-top:4px}
+.D .count h2 em{font-style:normal;color:#FFB45E}
+.D .map{position:relative;height:352px;margin-top:6px;z-index:2}
+.D .map svg{width:100%;height:100%}
+.D .card{position:relative;z-index:3;margin:-6px 16px 0;background:#FDFBF6;color:#16302F;border-radius:22px;padding:16px}
+.D .card .row1{display:flex;align-items:center;gap:12px}
+.D .card .th{width:56px;height:56px;border-radius:14px;object-fit:cover;flex:none}
+.D .card b{font:800 18px Pretendard}.D .card i{display:block;font-style:normal;font:600 13px Pretendard;color:#5A706D;margin-top:2px}
+.D .card .tot{margin-left:auto;text-align:right;font:800 18px Pretendard}.D .card .tot span{display:block;font:600 11px Pretendard;color:#5A706D}
+.D .cta{margin-top:14px;height:56px;border-radius:28px;background:linear-gradient(180deg,#FFC277,#F39A3A);color:#3A1E00;display:flex;align-items:center;justify-content:center;gap:8px;font:800 17px Pretendard;box-shadow:inset 0 1px 0 rgba(255,255,255,.6),0 6px 16px rgba(243,154,58,.4)}
+.D .cta svg{width:22px;height:22px}
+.D .qk{display:flex;justify-content:center;gap:12px;margin-top:12px}
+.D .qk div{display:flex;flex-direction:column;align-items:center;gap:5px;min-width:72px;font:700 12px Pretendard;color:#16302F}
+.D .qk .c{width:50px;height:50px;border-radius:16px;background:#E8F1EF;display:flex;align-items:center;justify-content:center}
+.D .qk svg{width:24px;height:24px}
+.D .tab{left:14px;right:14px;bottom:14px;height:68px;border-radius:34px;padding-top:0;align-items:center;color:rgba(242,247,246,.8);background:rgba(15,47,53,.62)!important}
+.D .tab .on{color:#fff}.D .tab .on svg{stroke:#FFB45E}
+.D .nav{position:relative;display:flex;align-items:center;gap:10px;padding:50px 16px 0;z-index:4}
+.D .rb{width:46px;height:46px;border-radius:50%;display:flex;align-items:center;justify-content:center;font:700 20px Pretendard}
+.D .nav .t{font:800 20px Pretendard}
+.D .sheetD{position:absolute;left:0;right:0;bottom:0;background:#FDFBF6;color:#16302F;border-radius:28px 28px 0 0;padding:20px 18px 120px}
+.D .li{display:flex;align-items:center;gap:10px;min-height:56px;border-bottom:1px solid #ECE6DA}
+.D .li b{font:700 15px Pretendard}.D .li i{display:block;font-style:normal;font:500 12px Pretendard;color:#5A706D}
+.D .li .amt{margin-left:auto;font:800 15px Pretendard}
+.D .h3{display:flex;align-items:center;font:800 17px Pretendard;margin:14px 0 4px}
+.D .h3 a{margin-left:auto;font:700 13px Pretendard;color:#B5651D;min-height:44px;display:flex;align-items:center}
+.D .floatcta{position:absolute;left:18px;right:18px;bottom:100px;z-index:10}
+.D .pin{animation:pin 1.6s ease-in-out infinite}@keyframes pin{0%,100%{transform:translateY(0)}50%{transform:translateY(-5px)}}
+.D .pulse{animation:pulse 1.8s ease-out infinite;transform-origin:center;transform-box:fill-box}@keyframes pulse{from{opacity:.9;transform:scale(1)}to{opacity:0;transform:scale(1.6)}}
+
+/* 순간(모먼트) 공통 */
+.m-run .stampIn{animation:stampIn .55s cubic-bezier(.2,1.6,.4,1) 1.0s both}
+@keyframes stampIn{0%{transform:translateY(-120px) rotate(-30deg) scale(2.2);opacity:0}60%{opacity:1}100%{transform:rotate(-14deg) scale(1);opacity:1}}
+.m-run .shake{animation:shake .3s ease 1.5s}
+@keyframes shake{0%,100%{transform:translate(0)}25%{transform:translate(-3px,2px)}50%{transform:translate(3px,-1px)}75%{transform:translate(-1px,1px)}}
+.m-run .hop{animation:hop .5s ease-out 1.7s 2}
+@keyframes hop{0%,100%{transform:translateY(0)}45%{transform:translateY(-14px)}}
+.m-run .splat{animation:splat .5s ease-out 1.52s both}@keyframes splat{from{opacity:0;transform:scale(.4)}to{opacity:1;transform:scale(1)}}
+.m-run .fadeUp{animation:fadeUp .5s ease-out 2.1s both}@keyframes fadeUp{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
+.m-run .lan{animation:lan 3.2s ease-in 1.2s both}@keyframes lan{0%{transform:translateY(40px);opacity:0}15%{opacity:1}100%{transform:translateY(-420px);opacity:.95}}
+.m-run .burst{animation:burst 1.2s ease-out .6s both;transform-origin:center;transform-box:fill-box}@keyframes burst{0%{transform:scale(.6,.4)}35%{transform:scale(1.6,2.1)}100%{transform:scale(1.1,1.25)}}
+.m-run .glow{animation:glow 2.6s ease-out .6s both}@keyframes glow{0%{opacity:0}25%{opacity:1}100%{opacity:.55}}
+.m-run .tear{animation:tear 1s cubic-bezier(.5,0,.6,1) 1.1s both;transform-origin:0 0}@keyframes tear{0%{transform:none}25%{transform:rotate(-3deg) translateY(6px)}100%{transform:translate(30px,260px) rotate(18deg);opacity:.0}}
+.m-run .punch{animation:splat .25s ease-out .9s both}
+.m-run .flip{animation:flip .9s ease-in-out 1s both;transform-origin:center;transform-box:fill-box}@keyframes flip{0%{transform:scaleX(1)}50%{transform:scaleX(0)}100%{transform:scaleX(1)}}
+.m-run .reveal{animation:reveal .01s linear 1.45s both}@keyframes reveal{from{opacity:0}to{opacity:1}}
+.m-run .ring{animation:ring 1.4s ease-out 1.6s both;transform-origin:center;transform-box:fill-box}@keyframes ring{from{opacity:.9;transform:scale(1)}to{opacity:0;transform:scale(2.4)}}
+.m-run .cnt{animation:fadeUp .4s ease-out 1.9s both}
+</style></head><body>
+<div class="ctl" id="ctl"></div>
+<div class="lead" id="lead"></div>
+<div class="row" id="row"></div>
+<script src="critters.js"></script>
+<script>
+const q=new URLSearchParams(location.hash.slice(1));
+const S={v:q.get('v')||'A',np:q.get('np')==='1',only:q.get('only')||'',done:q.get('done')==='1',scene:q.get('scene')||'live'};
+/* 같은 가상 내용(4안 공통) */
+const MEM=[{n:'나',k:2,c:'#E2553A'},{n:'민준',k:3,c:'#2F6FB0'},{n:'서연',k:1,c:'#F2B33D'},{n:'지호',k:0,c:'#1F7A74'},{n:'유나',k:6,c:'#8E5BB5'},{n:'하늘',k:4,c:'#D9437A'}];
+const EXP=[['숙소 (오션뷰 2박)',0,180000,'12. 30'],['저녁 회·매운탕',1,96000,'12. 30'],['안목 카페거리',2,42400,'12. 31']];
+const TRF=[[3,0,53067],[4,0,53067],[5,1,42933],[2,0,10667],[5,0,10134]];
+const won=n=>n.toLocaleString('ko-KR')+'원';
+const P=k=>S.np?null:{coast:'img/coast.jpg',forest:'img/forest.jpg',hanok:'img/hanok.jpg',islands:'img/islands.jpg'}[k];
+const cr=(i,w,face='normal')=>critSVG(MEM[i].k,MEM[i].c,face,0,w);
+const I={plus:'<path d="M12 5v14M5 12h14"/>',calc:'<rect x="5" y="3" width="14" height="18" rx="3"/><path d="M8 7h8M8 12h2M14 12h2M8 16h2M14 16h2"/>',
+ dice:'<rect x="4" y="4" width="16" height="16" rx="4"/><circle cx="8.5" cy="8.5" r="1.2" fill="currentColor"/><circle cx="15.5" cy="15.5" r="1.2" fill="currentColor"/><circle cx="15.5" cy="8.5" r="1.2" fill="currentColor"/><circle cx="8.5" cy="15.5" r="1.2" fill="currentColor"/><circle cx="12" cy="12" r="1.2" fill="currentColor"/>',
+ cam:'<rect x="3" y="7" width="18" height="13" rx="3"/><circle cx="12" cy="13.5" r="3.5"/><path d="M8.5 7l1.5-3h4l1.5 3"/>',flag:'<path d="M6 21V4M6 4h11l-2 4 2 4H6"/>',
+ more:'<circle cx="5" cy="12" r="1.5" fill="currentColor"/><circle cx="12" cy="12" r="1.5" fill="currentColor"/><circle cx="19" cy="12" r="1.5" fill="currentColor"/>',
+ send:'<path d="M4 12l16-8-6 16-3-7z"/>',home:'<path d="M4 11l8-7 8 7v9H4z"/>',group:'<circle cx="9" cy="8" r="3"/><path d="M3 20c0-3 3-5 6-5s6 2 6 5"/><circle cx="17" cy="9" r="2.4"/>',
+ trip:'<path d="M3 17l6-10 4 6 3-4 5 8z"/>',map:'<path d="M12 21s-6-6-6-11a6 6 0 0 1 12 0c0 5-6 11-6 11z"/><circle cx="12" cy="10" r="2"/>',friend:'<circle cx="10" cy="8" r="3.4"/><path d="M3 20c0-3.5 3-6 7-6"/><path d="M18 13v6M15 16h6"/>',bell:'<path d="M6 16V11a6 6 0 0 1 12 0v5l2 2H4z"/><path d="M10 20a2 2 0 0 0 4 0"/>'};
+const ic=(k,st='')=>`<svg class="ic" viewBox="0 0 24 24" style="${st}">${I[k]}</svg>`;
+const sb=(dark)=>`<div class="sb" style="color:${dark?'#fff':'#111'}"><span>9:41</span><span>●●● ▮</span></div>`;
+const tab=(on,extra='')=>`<div class="tab ${extra}">${[['group','모임'],['trip','여행'],['home','홈'],['map','지도'],['friend','친구']].map(([k,n])=>`<div class="${n===on?'on':''} ${k==='map'?'off':''}">${ic(k)}<span>${n}</span>${n===on?'<span class="dot"></span>':''}</div>`).join('')}</div>`;
+/* 모닥불 로고(로고 v5 모양을 단순화) */
+const fire=(w,run)=>`<svg width="${w}" height="${w}" viewBox="0 0 40 40"><path d="M8 33l24-6M8 27l24 6" stroke="#7A4E2D" stroke-width="3.4" stroke-linecap="round"/><path class="${run?'flick':''}" d="M20 4c3 6 9 9 9 17a9 9 0 0 1-18 0c0-5 3-7 4-11 1 3 3 4 3 4 0-4 0-7 2-10z" fill="#F28C38"/><path class="${run?'flick':''}" d="M20 14c2 3 5 5 5 9a5 5 0 0 1-10 0c0-3 2-4 3-6 1 2 2 2 2 2z" fill="#FFD36B"/></svg>`;
+
+/* ═══════════ A 스크랩북 ═══════════ */
+const A={
+home(){return `<div class="paper"></div>${sb()}<div class="scroll">
+ <div class="hd">${fire(34)}<div class="logo">모여<i>Go</i></div><div class="me">${cr(0,30)}</div></div>
+ <div class="ticket"><div class="peek">${[0,1,2,3,4,5].map(i=>`<div style="margin-top:${[4,0,6,2,5,1][i]}px">${cr(i,34)}</div>`).join('')}</div><div class="tape"></div>
+  <div class="tk-main"><div class="tk-top">${ic('trip','width:14px;height:14px')}대학 동기 · 6명 탑승</div>
+   <div class="tk-route"><b>강릉행</b><span>1박 2일</span></div>
+   <div class="tk-meta"><div>출발<b>12. 30</b></div><div>도착<b>12. 31</b></div><div>지출<b>318,400</b></div></div></div>
+  <div class="tk-stub"><div style="font:700 11px Pretendard;letter-spacing:2px">여행 중</div><div class="stub-big">2일째</div><div class="stub-s">D+1</div></div></div>
+ <div class="cta">${ic('plus')}지출 기록하기</div>
+ <div class="stickers"><div class="stk"><div class="c" style="background:#F2B33D">${ic('calc')}</div><span>정산 보기</span></div><div class="stk"><div class="c" style="background:#8FC3D9">${ic('dice')}</div><span>내기 하기</span></div><div class="stk"><div class="c" style="background:#B9D99A">${ic('flag')}</div><span>여행 종료</span></div></div>
+ <div class="sec"><h3>지난 여행</h3><span class="hand">우리 앨범</span><a>모두 보기 ›</a></div>
+ <div class="pols">
+  ${[['islands','제주 2박',-6,18,8,1],['hanok','전주 당일',5,178,24,0]].map(([p,t,r,x,y,st])=>`<div class="pol" style="left:${x}px;top:${y}px;transform:rotate(${r}deg)">${P(p)?`<img src="${P(p)}">`:`<div class="noimg">${cr(st?4:5,46)}<span class="hand" style="font-size:15px">사진 기다리는 중</span></div>`}<div class="cp">${t}${st?'':' <span style="font:600 12px Pretendard;color:#8B6B47">정산 중</span>'}</div>${st?'<div class="mini-stamp">정산<br>끝</div>':''}</div>`).join('')}
+ </div></div>${tab('홈')}`},
+trip(){return `<div class="paper"></div>${sb()}<div class="scroll">
+ <div class="nav"><div class="rb">‹</div><div class="t">강릉행 티켓</div><div class="rb" style="margin-left:auto">${ic('more','width:22px;height:22px')}</div><div class="rb">${cr(0,28)}</div></div>
+ <div class="ticket" style="height:128px;margin-top:22px"><div class="tape" style="right:auto;left:30px"></div>
+  <div class="tk-main" style="padding:14px 16px"><div class="tk-top">대학 동기 · 12. 30 – 12. 31</div><div class="tk-route" style="margin-top:4px"><b style="font-size:32px">318,400원</b></div><div class="tk-meta" style="margin-top:8px"><div>1인 평균<b>53,067원</b></div><div>지출<b>3건</b></div></div></div>
+  <div class="tk-stub" style="width:92px"><div style="font:700 11px Pretendard;letter-spacing:2px">여행 중</div><div class="stub-big" style="font-size:28px">2일째</div></div></div>
+ <div class="cta" style="margin-top:20px">${ic('plus')}지출 기록하기</div>
+ <div class="stickers" style="margin-top:16px"><div class="stk"><div class="c" style="background:#F2B33D">${ic('calc')}</div><span>정산 보기</span></div><div class="stk"><div class="c" style="background:#8FC3D9">${ic('dice')}</div><span>내기 하기</span></div><div class="stk"><div class="c" style="background:#B9D99A">${ic('flag')}</div><span>여행 종료</span></div></div>
+ <div class="sec" style="margin-top:22px"><h3>영수증</h3><span class="hand">누가 냈더라?</span></div>
+ <div class="receipt"><div class="rc-h">MOYEOGO · 강릉 · 3건</div>
+  ${EXP.map(([t,w,a,d])=>`<div class="rc-r">${cr(w,30)}<div><div class="nm">${t}</div><div class="who">${MEM[w].n} 결제 · ${d}</div></div><span class="lead"></span><b>${a.toLocaleString()}</b></div>`).join('')}
+  <div class="rc-tot"><span>합계</span><span>318,400</span></div></div>
+ <div class="sec"><h3>사진</h3><span class="hand">3장</span><div class="small">${ic('cam')}사진 추가</div></div>
+ <div class="grid3">${['coast','forest','hanok'].map((p,i)=>`<div class="pol" style="transform:rotate(${[-3,2,-1][i]}deg)">${P(p)?`<img src="${P(p)}">`:`<div class="noimg">${cr(i+3,34)}</div>`}</div>`).join('')}</div>
+ </div>${tab('여행')}`},
+settle(m){const done=m||S.done;return `<div class="paper"></div>${sb()}<div class="scroll">
+ <div class="nav"><div class="rb">‹</div><div class="t">정산서</div></div>
+ <div style="margin:12px 20px 10px;display:flex;align-items:flex-end"><div><div class="hand" style="font-size:18px">강릉 1박 2일 · 6명</div><div style="font:400 34px Jua;line-height:1.1">송금 5번이면 끝</div></div></div>
+ <div class="receipt ${m?'shake':''}" style="padding-bottom:24px"><div class="rc-h">정산서 · 2026. 12. 31</div>
+  <div style="font:700 17px 'Gowun Dodum';padding:8px 0 10px">나는 <span class="hl" style="font-weight:700">126,933원</span> 받아요</div>
+  ${TRF.map(([f,t,a])=>`<div class="tr"><span style="display:flex;align-items:center;gap:4px">${cr(f,28)}<span style="font:700 14px Pretendard">${MEM[f].n}</span></span><span class="arrow">→</span><span style="display:flex;align-items:center;gap:4px">${cr(t,28)}<span style="font:700 14px Pretendard">${MEM[t].n}</span></span><span class="amt">${a.toLocaleString()}</span></div>`).join('')}
+  <div class="rc-tot"><span>합계</span><span>318,400</span></div><div style="height:104px"></div>
+  ${done?`<div class="stamp ${m?'stampIn':''}"><span>정산</span><span>완료</span><small>12. 31</small></div>${m?`<svg class="splat" style="position:absolute;right:50%;margin-right:-80px;bottom:-2px" width="160" height="160" viewBox="0 0 160 160">${[[20,30,3],[140,40,4],[30,130,2.5],[150,120,3],[80,8,2],[10,80,2]].map(([x,y,r])=>`<circle cx="${x}" cy="${y}" r="${r}" fill="#C23A2B" opacity=".7"/>`).join('')}</svg>`:''}`:`<div class="stampzone">모두 보내면<br>도장 쾅!</div>`}
+ </div>
+ ${m?`<div style="display:flex;justify-content:center;gap:4px;margin-top:22px">${[0,1,2,3,4,5].map(i=>`<div class="hop" style="animation-delay:${1.7+i*.07}s">${cr(i,44,'first')}</div>`).join('')}</div><div class="fadeUp" style="text-align:center;font:400 22px Jua;margin-top:8px">강릉 여행, 깔끔하게 끝!</div>`:
+ `<div style="position:absolute;left:18px;right:18px;bottom:26px"><div class="small" style="margin:0 auto 12px;display:flex;width:max-content">${ic('flag')}정산 완료 처리</div><div class="cta" style="margin:0">${ic('send')}송금 요청 보내기</div></div>`}
+ </div>`},
+moment(){return this.settle(true)},
+noun:'정산 끝 도장 — 마지막 송금이 확인되면 빨간 도장이 쾅 찍히고(0.55초, 튕김), 영수증이 흔들리고 잉크가 튀고, 동물 6마리가 두 번 뜀.'
+};
+
+/* ═══════════ B 캠핑장 세계 ═══════════ */
+const SKY={plan:['#9FD6F0','#E9F5F2','#FFF7DD'],live:['#3B3A6B','#C2678A','#F6B06B'],end:['#0D1433','#1D2A57','#3A3F73'],done:['#FDD9A8','#F7B7A3','#B8D8E8']};
+function camp(st,run,h=470,fireScale=1){const s=SKY[st],night=st==='end'||st==='live';
+ const tree=(x,y,sc,c)=>`<g transform="translate(${x} ${y}) scale(${sc})"><rect x="-3" y="0" width="6" height="14" fill="#3B2A1E"/><path d="M0-60L22-14H-22Z M0-44L18-4H-18Z" fill="${c}"/></g>`;
+ const sitters=[[95,0,-1],[145,1,-1],[245,2,1],[295,3,1],[120,4,0],[270,5,0]];
+ return `<svg viewBox="0 0 390 ${h}" preserveAspectRatio="xMidYMax slice"><defs><linearGradient id="sk${st}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${s[0]}"/><stop offset=".6" stop-color="${s[1]}"/><stop offset="1" stop-color="${s[2]}"/></linearGradient>
+ <radialGradient id="fg"><stop offset="0" stop-color="#FFC56B" stop-opacity=".75"/><stop offset="1" stop-color="#FFC56B" stop-opacity="0"/></radialGradient></defs>
+ <rect width="390" height="${h}" fill="url(#sk${st})"/>
+ ${night?[...Array(26)].map((_,i)=>`<circle class="twinkle" style="animation-delay:${(i%7)*.3}s" cx="${(i*67)%390}" cy="${(i*41)%180+10}" r="${i%3?1:1.6}" fill="#fff"/>`).join(''):''}
+ ${st==='end'?'<circle cx="320" cy="80" r="22" fill="#FFF3C4"/><circle cx="330" cy="74" r="20" fill="#1D2A57"/>':st==='done'?'<circle cx="300" cy="'+(h-200)+'" r="38" fill="#FFE9A8"/>':st==='plan'?'<circle cx="320" cy="90" r="30" fill="#FFF2B0"/>':'<circle cx="300" cy="'+(h-190)+'" r="30" fill="#FFD27A" opacity=".9"/>'}
+ <path d="M0 ${h-210}L70 ${h-270}L140 ${h-220}L220 ${h-300}L300 ${h-230}L390 ${h-280}V${h}H0Z" fill="${night?'#2B2F55':'#9DB8C4'}" opacity=".85"/>
+ <path d="M0 ${h-170}L90 ${h-220}L170 ${h-180}L260 ${h-235}L390 ${h-175}V${h}H0Z" fill="${night?'#22284A':'#7FA28C'}"/>
+ ${tree(30,h-150,1.2,night?'#1B3B33':'#3F7A55')}${tree(360,h-160,1.4,night?'#1B3B33':'#3F7A55')}${tree(338,h-130,1,night?'#214A3E':'#4E8F63')}${tree(58,h-120,.9,night?'#214A3E':'#4E8F63')}
+ <path d="M0 ${h-120}Q195 ${h-150} 390 ${h-120}V${h}H0Z" fill="${night?'#2E4A3A':'#9CC48A'}"/>
+ <g transform="translate(300 ${h-170})">${st==='plan'?'<rect x="0" y="44" width="40" height="14" rx="4" fill="#C9763C"/><rect x="44" y="38" width="22" height="20" rx="5" fill="#2F6FB0"/>':'<path d="M0 60L34 0L68 60Z" fill="#E2553A"/><path d="M34 0L34 60L24 60Z" fill="#9F3622"/><path d="M28 60L34 30L40 60Z" fill="#3A1D14"/>'}</g>
+ ${st==='done'?`<g transform="translate(60 ${h-190})"><rect x="0" y="0" width="3" height="60" fill="#5B3A22"/><path d="M3 2h36l-7 9 7 9H3z" fill="#2F6B45"/><text x="7" y="16" font-family="Jua" font-size="10" fill="#fff">정산끝</text></g>`:''}
+ <ellipse cx="195" cy="${h-78}" rx="${st==='plan'?0:90*fireScale}" ry="${40*fireScale}" fill="url(#fg)" class="${run?'glow':''}"/>
+ ${sitters.map(([x,i,f])=>{const y=h-(f===0?118:96);return `<g transform="translate(${x-26} ${y}) scale(${f===0?1.05:1.3})">${critter(MEM[i].k,MEM[i].c,run?'first':'normal',0)}</g>`}).join('')}
+ ${st==='plan'?`<g transform="translate(170 ${h-92})"><path d="M2 26l46-10M2 16l46 10" stroke="#7A4E2D" stroke-width="5" stroke-linecap="round"/></g>`:
+  `<g transform="translate(168 ${h-128})"><path d="M2 46l50-10M2 36l50 10" stroke="#7A4E2D" stroke-width="5" stroke-linecap="round"/>
+   <g class="${run?'burst':''}" style="transform-origin:27px 44px"><path class="flick" d="M27 ${st==='end'?24:2}c5 9 14 14 14 26a14 14 0 0 1-28 0c0-8 5-11 6-17 2 5 4 6 4 6 0-6 1-10 4-15z" fill="${st==='end'?'#C0502A':'#F28C38'}"/><path class="flick" d="M27 ${st==='end'?32:18}c3 5 8 8 8 14a8 8 0 0 1-16 0c0-5 3-6 4-9 1 3 3 3 3 3z" fill="#FFD36B"/></g></g>`}
+ ${run?[...Array(7)].map((_,i)=>`<g class="lan" style="animation-delay:${1.2+i*.22}s;animation-duration:${2.6+(i%3)*.5}s"><rect x="${40+i*48}" y="${h-150}" width="16" height="20" rx="5" fill="#FFC56B" style="filter:drop-shadow(0 0 6px #FFB347)"/><rect x="${43+i*48}" y="${h-146}" width="10" height="12" rx="3" fill="#FFF1C6"/></g>`).join(''):''}
+ </svg>`}
+const B={
+home(){const st=S.scene;const L={plan:['캠프 준비 중','D-8 · 12. 30 출발'],live:['강릉 캠프','여행 2일째 · 저녁'],end:['캠프 정리 중','여행 끝 · 정산 전'],done:['강릉 캠프','정산까지 끝!']}[st];
+ return `<div class="scene">${camp(st)}</div>${sb(st!=='plan'&&st!=='done')}
+ <div class="hd"><div class="logo" style="${st==='plan'||st==='done'?'color:#1E2A22;text-shadow:none':''}">모여Go</div><div class="me">${cr(0,32)}</div></div>
+ <div class="sign">${L[0]}<small>${L[1]}</small></div>
+ <div class="bubble" style="left:178px;top:236px">${{plan:'짐은 다 쌌어?',live:'오늘 저녁 회 기록했어!',end:'정산하고 자자~',done:'다음엔 어디 갈까?'}[st]}</div>
+ <div class="sheet"><div class="grab"></div>
+  <div class="ttl"><div><h2>강릉 1박 2일</h2><div class="sub">대학 동기 · 6명 · 12. 30 – 12. 31</div></div><div class="sum"><b>318,400원</b><span>지금까지 지출</span></div></div>
+  <div class="cta">${ic('plus')}지출 추가</div>
+  <div class="qk"><div>${ic('calc')}정산 보기</div><div>${ic('dice')}내기 하기</div><div>${ic('flag')}여행 종료</div></div>
+  <div class="h3">최근 지출<a>전체 3건 ›</a></div>
+  <div class="card">${EXP.slice(1).map(([t,w,a,d])=>`<div class="li"><div style="width:36px">${cr(w,34)}</div><div><b>${t}</b><i>${MEM[w].n} · ${d}</i></div><span class="amt">${won(a)}</span></div>`).join('')}</div>
+ </div>${tab('홈')}`},
+trip(){return `<div class="scene" style="height:250px">${camp('live',false,250)}</div>${sb(true)}
+ <div class="nav"><div class="rb">‹</div><div style="font:400 22px Jua;color:#FFF6E4;text-shadow:0 2px 0 rgba(0,0,0,.25)">강릉 캠프</div><div class="rb" style="margin-left:auto">${ic('more','width:22px;height:22px')}</div><div class="rb">${cr(0,28)}</div></div>
+ <div class="sheet" style="top:214px;overflow:hidden"><div class="grab"></div>
+  <div class="ttl"><div><h2>318,400원</h2><div class="sub">1인 53,067원 · 지출 3건</div></div><div class="sum" style="display:flex;flex-direction:column;align-items:flex-end;gap:6px"><span class="chip">여행 중 · 2일째</span><span class="chip w">정산 전</span></div></div>
+  <div class="cta">${ic('plus')}지출 추가</div>
+  <div class="qk"><div>${ic('calc')}정산 보기</div><div>${ic('dice')}내기 하기</div><div>${ic('flag')}여행 종료</div></div>
+  <div class="h3">지출 3건<a>＋ 추가</a></div>
+  <div class="card">${EXP.map(([t,w,a,d])=>`<div class="li"><div style="width:36px">${cr(w,34)}</div><div><b>${t}</b><i>${MEM[w].n} 결제 · 6명 · ${d}</i></div><span class="amt">${won(a)}</span></div>`).join('')}</div>
+  <div class="h3">캠프 사진<a>${ic('cam','width:18px;height:18px;margin-right:4px')}사진 추가</a></div>
+  <div class="photos">${['coast','forest','hanok'].map((p,i)=>P(p)?`<img src="${P(p)}">`:`<div class="noimg">${i===0?cr(4,44)+'첫 사진을 남겨요':''}</div>`).join('')}</div>
+ </div>`},
+settle(m){const done=m||S.done;return `<div class="scene" style="height:${m?844:230}px">${camp(done?(m?'end':'done'):'end',m,m?844:230,m?1.6:1)}</div>${sb(true)}
+ <div class="nav"><div class="rb">‹</div><div style="font:400 22px Jua;color:#FFF6E4">정산 회의</div></div>
+ ${m?`<div class="fadeUp" style="position:absolute;top:150px;left:0;right:0;text-align:center;color:#FFF6E4"><div style="font:400 40px Jua">정산 끝!</div><div style="font:700 15px Pretendard;margin-top:6px;opacity:.9">5번 송금 모두 확인 · 이제 불멍만 남았어요</div></div>`:
+ `<div class="sheet" style="top:196px"><div class="grab"></div>
+  <div style="background:#2F6B45;color:#fff;border-radius:18px;padding:14px 16px;display:flex;align-items:center;gap:12px">${cr(0,40)}<div style="font:700 16px Pretendard;line-height:1.4">나는 <b style="font-size:20px">126,933원</b> 받아요<br><span style="font:500 12px Pretendard;opacity:.85">송금 5번이면 모두 끝나요</span></div></div>
+  <div class="h3">보낼 돈</div>
+  <div class="card">${TRF.map(([f,t,a])=>`<div class="li"><div style="display:flex;align-items:center">${cr(f,30)}<span style="margin:0 4px;color:#9A9584">→</span>${cr(t,30)}</div><div><b>${MEM[f].n} → ${MEM[t].n}</b></div><span class="amt">${won(a)}</span></div>`).join('')}</div>
+  <div style="position:absolute;left:20px;right:20px;bottom:30px"><div style="text-align:center;margin-bottom:8px"><span style="display:inline-flex;align-items:center;gap:6px;height:44px;padding:0 16px;border-radius:14px;background:#fff;border:1px solid #E6DFD0;font:700 14px Pretendard">${ic('flag','width:18px;height:18px')}정산 완료 처리</span></div><div class="cta" style="margin:0">${ic('send')}송금 요청 보내기</div></div>
+ </div>`}`},
+moment(){return this.settle(true)},
+noun:'정산 끝 불꽃 — 마지막 송금이 확인되면 모닥불이 크게 타오르고(0.4초) 등불 7개가 하늘로 떠오르며 동물들이 웃는 얼굴로 바뀜.'
+};
+
+/* ═══════════ C 잡지·티켓 ═══════════ */
+const C={
+home(){const p=P('coast');return `${sb(true)}<div class="scroll">
+ <div class="mast" style="${p?'':'color:#111'}"><b>모여Go</b><span>VOL.07 · 겨울호</span><div class="me">${cr(0,30)}</div></div>
+ <div class="cover ${p?'':'typo'}">${p?`<img src="${p}">`:'<div class="big">강릉</div>'}<div class="hl"><div class="kick">NOW TRAVELING · DAY 2</div><h1>강릉,<br>겨울 바다</h1><div class="dk">대학 동기 6명 · 12. 30 — 12. 31</div></div>
+  <div style="position:absolute;right:16px;bottom:26px;z-index:3;display:flex">${[0,1,2,3].map(i=>`<div style="width:34px;height:34px;border-radius:50%;background:#F2EFE7;border:2px solid #111;margin-left:-8px;display:flex;align-items:center;justify-content:center;overflow:hidden">${cr(i,26)}</div>`).join('')}<div style="width:34px;height:34px;border-radius:50%;background:#111;color:#fff;border:2px solid #F2EFE7;margin-left:-8px;font:700 12px 'IBM Plex Sans KR';display:flex;align-items:center;justify-content:center">+2</div></div></div>
+ <div class="stats"><div><small>지출</small><b>318,400</b></div><div><small>1인</small><b>53,067</b></div><div><small>기록</small><b>3건</b></div></div>
+ <div class="cta">${ic('plus','width:22px;height:22px;margin-right:10px')}지출 기록하기<span class="ar">→</span></div>
+ <div class="links"><div>${ic('calc')}정산 보기</div><div>${ic('dice')}내기 하기</div><div>${ic('flag')}여행 종료</div></div>
+ <div class="sec"><h3>지난 호</h3><small>ARCHIVE</small><a>전체 ›</a></div>
+ ${[['06','islands','제주 2박','회사 동기 · 정산 완료','482,000'],['05','hanok','전주 당일','고향 친구 · 정산 중','96,500']].map(([n,ph,t,s,a])=>`<div class="iss"><span class="no">${n}</span>${P(ph)?`<img src="${P(ph)}">`:`<div class="ni">${t[0]}</div>`}<div><b>${t}</b><i>${s}</i></div><span class="r">${a}</span></div>`).join('')}
+ </div>${tab('홈')}`},
+trip(){return `${sb()}<div class="scroll">
+ <div class="nav"><div class="rb">‹</div><div style="margin-left:auto;display:flex;gap:8px"><div class="rb">${ic('more','width:22px;height:22px')}</div><div class="rb" style="overflow:hidden">${cr(0,28)}</div></div></div>
+ <div style="padding:6px 20px 0"><div class="kick" style="color:#fff">VOL.07 · DAY 2 · 여행 중</div><h1 style="font:700 44px/1.05 'Gowun Batang';letter-spacing:-1.5px;margin-top:6px">강릉,<br>겨울 바다</h1><div style="font:500 14px 'IBM Plex Sans KR';color:#6B665C;margin-top:8px">대학 동기 6명 · 12. 30 — 12. 31 · 총무 나</div></div>
+ <div class="stats" style="margin-top:14px;border-top:1.5px solid #111"><div><small>지출</small><b>318,400</b></div><div><small>1인</small><b>53,067</b></div><div><small>정산</small><b style="color:#E4472A">전</b></div></div>
+ <div class="cta">${ic('plus','width:22px;height:22px;margin-right:10px')}지출 기록하기<span class="ar">→</span></div>
+ <div class="links"><div>${ic('calc')}정산 보기</div><div>${ic('dice')}내기 하기</div><div>${ic('flag')}여행 종료</div></div>
+ <div class="sec"><h3>지출</h3><small>EXPENSES · 3</small><a>＋ 추가</a></div>
+ <div class="tbl">${EXP.map(([t,w,a,d])=>`<div class="r"><div class="av">${cr(w,28)}</div><div><b>${t}</b><i>${MEM[w].n} 결제 · ${d}</i></div><span class="amt">${a.toLocaleString()}</span></div>`).join('')}</div>
+ <div class="sec"><h3>사진</h3><small>PHOTOS · 3</small><a>${ic('cam','width:18px;height:18px;margin-right:4px')}사진 추가</a></div>
+ <div class="two">${P('coast')?`<img src="${P('coast')}"><img src="${P('hanok')}">`:'<div class="ni">아직 사진이 없어요</div><div class="ni">첫 장을 남겨요</div>'}</div>
+ </div>`},
+settle(m){const done=m||S.done;return `${sb()}<div class="scroll">
+ <div class="nav"><div class="rb">‹</div><span style="margin-left:10px;font:700 12px 'IBM Plex Sans KR';letter-spacing:3px">SETTLEMENT</span></div>
+ <div style="padding:4px 20px 8px"><h1 style="font:700 36px/1.1 'Gowun Batang';letter-spacing:-1px">송금 다섯 번이면<br>끝납니다</h1></div>
+ <div class="pass"><div class="top"><div><small>강릉 · VOL.07</small><h2>정산 티켓</h2></div><div class="n">총 지출<b>318,400</b></div></div>
+  <div class="body"><div class="tr me"><b style="font:700 15px 'IBM Plex Sans KR'">나는 받아요</b><span class="amt" style="color:#E4472A">+126,933</span></div>
+  ${TRF.map(([f,t,a])=>`<div class="tr"><div class="av" style="width:30px;height:30px">${cr(f,24)}</div><span style="font:700 14px 'IBM Plex Sans KR'">${MEM[f].n}</span><span style="color:#9A9384">——→</span><span style="font:700 14px 'IBM Plex Sans KR'">${MEM[t].n}</span><span class="amt">${a.toLocaleString()}</span></div>`).join('')}</div>
+  <div class="${m?'tear':''}" style="position:relative"><div class="perf"></div><div class="stub"><div class="bar"></div><div><b>${done&&!m?'정산 완료':'ADMIT 6'}</b><div style="font:500 11px 'IBM Plex Sans KR';color:#6B665C">12. 31 · 대학 동기</div></div></div></div>
+ </div>
+ ${m?`<div class="fadeUp" style="margin:18px 20px 0;display:flex;align-items:center;gap:12px"><div style="width:56px;height:56px;border-radius:50%;background:#E4472A;color:#fff;display:flex;align-items:center;justify-content:center;font:700 13px 'IBM Plex Sans KR';text-align:center;line-height:1.1">정산<br>완료</div><div><div style="font:700 20px 'Gowun Batang'">VOL.07 강릉, 마감.</div><div style="font:500 13px 'IBM Plex Sans KR';color:#6B665C">지난 호 서가에 꽂혔어요</div></div></div>`:
+ `<div style="position:absolute;left:20px;right:20px;bottom:30px"><div style="text-align:center;margin-bottom:10px"><span style="display:inline-flex;align-items:center;gap:6px;height:44px;padding:0 14px;border-bottom:1.5px solid #111;font:700 14px 'IBM Plex Sans KR'">정산 완료 처리 →</span></div><div class="cta red" style="margin:0">${ic('send','width:22px;height:22px;margin-right:10px')}송금 요청 보내기<span class="ar">→</span></div></div>`}
+ </div>`},
+moment(){return this.settle(true)},
+noun:'티켓 마감 — 마지막 송금이 확인되면 정산 티켓 아래 칸이 절취선을 따라 찢겨 떨어지고(1초), "VOL.07 강릉, 마감." 문구와 함께 지난 호 서가로 들어감.'
+};
+
+/* ═══════════ D 유리 + 채워 가는 지도 ═══════════ */
+const HEX=[['인천',0,0],['서울',1,0],['강원',2,0],['경기',.5,1],['충북',1.5,1],['경북',2.5,1],['충남',0,2],['세종',1,2],['대전',2,2],['대구',3,2],['전북',.5,3],['경남',2.5,3],['울산',3.5,3],['광주',0,4],['전남',1,4],['부산',3,4],['제주',.5,5.35]];
+const VIS={'제주':'islands','전북':'hanok','강원':'coast','서울':'forest'};
+function korea(run,cur='강원'){const R=40,W=R*Math.sqrt(3),ox=90,oy=34,hx=(c,r)=>[ox+c*W,oy+r*R*1.5];
+ const pts=(x,y,r=R-3)=>[...Array(6)].map((_,i)=>{const a=Math.PI/180*(60*i-30);return `${(x+r*Math.cos(a)).toFixed(1)},${(y+r*Math.sin(a)).toFixed(1)}`}).join(' ');
+ let defs='',g='';
+ HEX.forEach(([n,c,r],i)=>{const [x,y]=hx(c,r),v=VIS[n],isNew=run&&n===cur,ph=v&&P(v);
+  defs+=`<clipPath id="h${i}"><polygon points="${pts(x,y)}"/></clipPath>`;
+  if(v&&!(run&&n===cur&&false)){
+   const filled=`${ph?`<image href="${ph}" x="${x-R}" y="${y-R}" width="${2*R}" height="${2*R}" preserveAspectRatio="xMidYMid slice" clip-path="url(#h${i})"/>`:`<polygon points="${pts(x,y)}" fill="${['#F39A3A','#E2553A','#2FA39A','#7C6BD6'][Object.keys(VIS).indexOf(n)]}"/>`}<polygon points="${pts(x,y)}" fill="${ph?'rgba(10,30,34,.18)':'none'}" stroke="#FFE2B8" stroke-width="2.5"/>`;
+   g+=isNew?`<g><polygon points="${pts(x,y)}" fill="rgba(255,255,255,.08)" stroke="rgba(255,255,255,.35)" stroke-width="1.5" stroke-dasharray="4 4"/></g><g class="flip"><g class="reveal">${filled}</g></g><polygon class="ring" points="${pts(x,y)}" fill="none" stroke="#FFB45E" stroke-width="4"/>`:filled;
+  }else g+=`<polygon points="${pts(x,y)}" fill="rgba(255,255,255,.07)" stroke="rgba(255,255,255,.30)" stroke-width="1.5"/>`;
+  g+=`<text x="${x}" y="${y+5}" text-anchor="middle" font-family="Pretendard" font-weight="800" font-size="${v?14:13}" fill="${v?'#fff':'rgba(242,247,246,.7)'}" style="${v?'paint-order:stroke;stroke:rgba(0,0,0,.45);stroke-width:3px':''}" ${isNew?'class="reveal"':''}>${n}</text>`});
+ const [cx,cy]=hx(2,0);
+ const pin=!run?`<g class="pin"><circle cx="${cx}" cy="${cy}" r="${R}" class="pulse" fill="none" stroke="#FFB45E" stroke-width="3"/><g transform="translate(${cx+34} ${cy-14}) scale(.95)">${critter(MEM[0].k,MEM[0].c,'normal',0)}</g><g transform="translate(${cx+66} ${cy-6}) scale(.85)">${critter(MEM[1].k,MEM[1].c,'normal',0)}</g><g transform="translate(${cx+40} ${cy+30})"><rect width="62" height="22" rx="11" fill="#FFB45E"/><text x="31" y="15" text-anchor="middle" font-family="Pretendard" font-weight="800" font-size="11" fill="#3A1E00">지금 여기</text></g></g>`:'';
+ return `<svg viewBox="0 0 390 400"><defs>${defs}</defs>${g}${pin}</svg>`}
+const topo=`<svg class="topo" viewBox="0 0 390 844" preserveAspectRatio="none">${[...Array(14)].map((_,i)=>`<path d="M-20 ${60*i+20}C80 ${60*i-20} 160 ${60*i+70} 250 ${60*i+20}S380 ${60*i-10} 420 ${60*i+30}" fill="none" stroke="#8FD3C9" stroke-width="1"/>`).join('')}</svg>`;
+const D={
+home(){return `<div class="bgD"></div>${topo}${sb(true)}<div class="scroll">
+ <div class="hd"><div class="logo">모여<i>Go</i></div><div class="me glass" style="margin-left:auto">${ic('bell','width:22px;height:22px')}</div><div class="me glass" style="margin-left:10px">${cr(0,30)}</div></div>
+ <div class="count"><small>우리가 함께 간 곳</small><h2>17곳 중 <em>4곳</em> 채웠어요</h2></div>
+ <div class="map">${korea(false)}</div>
+ <div class="card"><div class="row1">${P('coast')?`<img class="th" src="${P('coast')}">`:`<div class="th" style="background:#2FA39A;display:flex;align-items:center;justify-content:center">${cr(0,36)}</div>`}<div><b>강릉 1박 2일</b><i>여행 2일째 · 대학 동기 6명</i></div><div class="tot">318,400원<span>지출</span></div></div>
+  <div class="cta glass" style="background:linear-gradient(180deg,#FFC277,#F39A3A)">${ic('plus')}지출 추가</div>
+  <div class="qk"><div><div class="c">${ic('calc')}</div>정산 보기</div><div><div class="c">${ic('dice')}</div>내기 하기</div><div><div class="c">${ic('flag')}</div>여행 종료</div></div></div>
+ </div>${tab('홈','glass')}`},
+trip(){return `<div class="bgD"></div>${topo}${sb(true)}
+ <div class="nav"><div class="rb glass">‹</div><div class="t">강릉 1박 2일</div><div class="rb glass" style="margin-left:auto">${ic('more','width:22px;height:22px')}</div><div class="rb glass">${cr(0,28)}</div></div>
+ <div style="position:relative;z-index:3;padding:14px 20px 0;display:flex;align-items:flex-end"><div><div style="font:700 12px Pretendard;letter-spacing:2px;color:#8FD3C9">강원 · 여행 2일째</div><div style="font:800 36px Pretendard;letter-spacing:-1px;margin-top:4px">318,400원</div><div style="font:600 13px Pretendard;color:#B7D6D1">1인 53,067원 · 지출 3건 · 정산 전</div></div>
+  <svg width="92" height="92" viewBox="0 0 92 92" style="margin-left:auto"><defs><clipPath id="tk"><polygon points="${[...Array(6)].map((_,i)=>{const a=Math.PI/180*(60*i-30);return `${46+42*Math.cos(a)},${46+42*Math.sin(a)}`}).join(' ')}"/></clipPath></defs>${P('coast')?`<image href="${P('coast')}" width="92" height="92" preserveAspectRatio="xMidYMid slice" clip-path="url(#tk)"/>`:`<rect width="92" height="92" fill="#2FA39A" clip-path="url(#tk)"/>`}<polygon points="${[...Array(6)].map((_,i)=>{const a=Math.PI/180*(60*i-30);return `${46+42*Math.cos(a)},${46+42*Math.sin(a)}`}).join(' ')}" fill="none" stroke="#FFE2B8" stroke-width="3"/></svg></div>
+ <div class="sheetD" style="top:258px;padding-bottom:180px"><div class="qk" style="margin-top:0"><div><div class="c">${ic('calc')}</div>정산 보기</div><div><div class="c">${ic('dice')}</div>내기 하기</div><div><div class="c">${ic('flag')}</div>여행 종료</div></div>
+  <div class="h3">지출 3건<a>＋ 추가</a></div>
+  ${EXP.map(([t,w,a,d])=>`<div class="li">${cr(w,32)}<div><b>${t}</b><i>${MEM[w].n} 결제 · ${d}</i></div><span class="amt">${won(a)}</span></div>`).join('')}
+  <div class="h3">사진<a>${ic('cam','width:18px;height:18px;margin-right:4px')}사진 추가</a></div>
+  <div style="display:flex;gap:8px">${['coast','forest','hanok'].map(p=>P(p)?`<img src="${P(p)}" style="width:100px;height:72px;object-fit:cover;border-radius:12px">`:`<div style="width:100px;height:72px;border-radius:12px;background:#E8F1EF"></div>`).join('')}</div>
+ </div>
+ <div class="floatcta"><div class="cta glass" style="margin:0">${ic('plus')}지출 추가</div></div>${tab('여행','glass')}`},
+settle(m){if(m)return `<div class="bgD"></div>${topo}${sb(true)}<div class="scroll"><div class="count" style="padding-top:60px"><small>정산 끝 · 새 지역</small><h2 class="cnt">17곳 중 <em>4곳</em> 채웠어요</h2></div><div class="map" style="height:470px;margin-top:10px">${korea(true)}</div>
+ <div class="fadeUp card" style="margin-top:0"><div class="row1"><div style="font:800 18px Pretendard">강원이 우리 지도에 들어왔어요</div></div><div style="font:600 13px Pretendard;color:#5A706D;margin-top:6px">강릉 1박 2일 · 정산 완료 12. 31 · 사진 3장</div></div></div>`;
+ return `<div class="bgD"></div>${topo}${sb(true)}
+ <div class="nav"><div class="rb glass">‹</div><div class="t">정산</div></div>
+ <div style="position:relative;z-index:3;padding:16px 20px 0"><div style="font:700 12px Pretendard;letter-spacing:2px;color:#8FD3C9">강릉 1박 2일 · 6명</div><div style="font:800 30px/1.2 Pretendard;letter-spacing:-1px;margin-top:6px">나는 <span style="color:#FFB45E">126,933원</span><br>받아요</div><div style="font:600 13px Pretendard;color:#B7D6D1;margin-top:6px">송금 5번이면 모두 끝나요</div></div>
+ <div class="sheetD" style="top:226px"><div class="h3" style="margin-top:0">보낼 돈 5건</div>
+  ${TRF.map(([f,t,a])=>`<div class="li"><div style="display:flex;align-items:center">${cr(f,28)}<span style="margin:0 3px;color:#9AB0AC">→</span>${cr(t,28)}</div><div><b>${MEM[f].n} → ${MEM[t].n}</b><i>아직</i></div><span class="amt">${won(a)}</span></div>`).join('')}
+ </div>
+ <div class="floatcta" style="bottom:30px"><div style="text-align:center;margin-bottom:8px"><span style="display:inline-flex;align-items:center;gap:6px;height:44px;padding:0 16px;border-radius:22px;background:#E8F1EF;color:#16302F;font:700 14px Pretendard">${ic('flag','width:18px;height:18px')}정산 완료 처리</span></div><div class="cta glass" style="margin:0">${ic('send')}송금 요청 보내기</div></div>`},
+moment(){return this.settle(true)},
+noun:'지도 한 칸 채우기 — 정산이 끝나면 그 여행 지역 육각 칸이 뒤집히며(0.9초) 대표 사진으로 채워지고 주황 물결이 퍼지며 "17곳 중 N곳" 숫자가 올라감.'
+};
+const V={A:['A 동물 친구 스크랩북','여행은 기차표, 지출은 영수증, 사진은 폴라로이드, 정산이 끝나면 도장. 친구마다 자기 동물.',A],
+ B:['B 동물 친구들의 캠핑장','홈이 모닥불 캠핑장 장면. 여행 상태·시간에 따라 하늘과 불이 바뀜. 내용 판은 단순.',B],
+ C:['C 여행 잡지·티켓','여행 한 번 = 잡지 한 호. 큰 명조 제목, 사진·여백 중심, 정산은 탑승권. 캐릭터는 작게.',C],
+ D:['D 유리 + 채워 가는 한국 지도','홈의 주인공은 육각 칸 한국 지도. 다녀온 지역이 사진으로 채워짐. 유리는 메뉴·버튼에만.',D]};
+function ctl(){return ['A','B','C','D'].map(k=>`<button class="${S.v===k?'on':''}" onclick="S.v='${k}';draw()">${V[k][0]}</button>`).join('')+`<span class="sep"></span><button class="${S.np?'on':''}" onclick="S.np=!S.np;draw()">사진 없을 때</button>`+(S.v==='B'?`<span class="sep"></span>${[['plan','예정·낮'],['live','여행 중·저녁'],['end','끝남·밤'],['done','정산 완료·아침']].map(([k,n])=>`<button class="${S.scene===k?'on':''}" onclick="S.scene='${k}';draw()">${n}</button>`).join('')}`:'')}
+function draw(){document.getElementById('ctl').innerHTML=ctl();const v=V[S.v],X=v[2];
+ document.getElementById('lead').innerHTML=`<h1>${v[0]}</h1><p>${v[1]}</p>`;
+ const scr=[['home','홈'],['trip','여행 상세 (여행 중)'],['settle','정산 결과 (총무, 요청 전)'],['moment','우리 앱만의 순간 — '+X.noun]];
+ document.getElementById('row').innerHTML=scr.filter(([k])=>!S.only||S.only.split(',').includes(k)).map(([k,n])=>`<div><div class="cap" style="max-width:390px">${n}</div><div class="ph ${S.v} ${k==='moment'?'m-run':''}" id="ph_${k}">${X[k]()}</div>${k==='moment'?'<button class="replay" onclick="replay()">순간 다시 보기</button>':''}</div>`).join('')}
+function replay(){const el=document.getElementById('ph_moment');el.classList.remove('m-run');void el.offsetWidth;el.innerHTML=V[S.v][2].moment();el.classList.add('m-run')}
+draw();
+</script></body></html>

@@ -1,5 +1,5 @@
-import { useRef, type ReactNode } from 'react';
-import { Image, Modal, Platform, Pressable, ScrollView, StyleSheet, View, useWindowDimensions, type StyleProp, type ViewStyle } from 'react-native';
+import { useRef, useState, type ReactNode, type Ref } from 'react';
+import { Image, Modal, Platform, Pressable, ScrollView, StyleSheet, TextInput, View, useWindowDimensions, type StyleProp, type TextInputInstance, type TextInputProps, type ViewStyle } from 'react-native';
 import Svg, { Path } from 'react-native-svg';
 import { makeStyleHook, useTheme } from '../theme/ThemeContext';
 import type { Theme } from '../theme/themes';
@@ -7,7 +7,8 @@ import { LAYOUT, PHOTO, ROW, SPACE, typeStyle } from '../theme/typography';
 import { GLASS_SHEET_RADIUS, ModalGlassScope } from './GlassSurface';
 import { GlassToggle } from './GlassButton';
 import { GlassText } from './GlassText';
-import { SkyBand } from './BParts';
+import { SkyBand, useInputFont } from './BParts';
+import { ActionIcon, type ActionIconName } from './ScreenActions';
 
 // B안 나머지 화면 부품 (작업지시 261222_54a, 규격 docs/02_디자인/B안_규격.md §4-3·4-4·4-8·4-11).
 // 색은 테마 토큰만, 크기는 src/theme/typography.ts(ROW·SPACE·LAYOUT)만. 판·테두리·그림자 없음(시트만 그림자).
@@ -200,6 +201,57 @@ export function BSheet({ visible, title, onClose, children, footer, closeDisable
   );
 }
 
+/**
+ * 입력칸 (규격 4-2, 앱 Field flat과 같은 모양): 상자 없음, 이름 small muted, 글자 body ink 높이 48, 아래 선 1px fieldEdge,
+ * 입력 중 2px accent. 여러 줄은 최소 120. 부품 파일(시트·내기)에서 쓰는 작은 판 (261222_54b)
+ */
+export function BField({ label, multiline = false, style, inputRef, ...input }: Omit<TextInputProps, 'style'> & { label: string; multiline?: boolean; style?: StyleProp<ViewStyle>; inputRef?: Ref<TextInputInstance> }) {
+  const styles = useStyles();
+  const { theme } = useTheme();
+  const font = useInputFont();
+  const [focused, setFocused] = useState(false);
+  return (
+    <View style={[styles.field, style]}>
+      <GlassTextLabel text={label} />
+      <TextInput
+        {...input}
+        ref={inputRef}
+        multiline={multiline}
+        textAlignVertical={multiline ? 'top' : 'center'}
+        placeholderTextColor={theme.placeholder}
+        selectionColor={theme.accent}
+        cursorColor={theme.accent}
+        keyboardAppearance={theme.keyboardAppearance}
+        onFocus={(event) => { setFocused(true); input.onFocus?.(event); }}
+        onBlur={(event) => { setFocused(false); input.onBlur?.(event); }}
+        style={[styles.fieldInput, font, multiline && styles.fieldMulti, focused ? styles.fieldFocused : styles.fieldIdle]}
+        accessibilityLabel={input.accessibilityLabel ?? label}
+      />
+    </View>
+  );
+}
+
+function GlassTextLabel({ text }: { text: string }) {
+  const styles = useStyles();
+  return <GlassText style={styles.fieldLabel}>{text}</GlassText>;
+}
+
+/** 아이콘 버튼 (규격 4-1): 44×44, 아이콘 24, 눌림 soft 원, 읽어 주는 이름 필수. back = 뒤로 꺾쇠 */
+export function BIconButton({ icon, label, onPress, disabled = false, color }: { icon: ActionIconName | 'back'; label: string; onPress: () => void; disabled?: boolean; color?: string }) {
+  const styles = useStyles();
+  const { theme } = useTheme();
+  const tint = disabled ? theme.disabledText : color ?? theme.ink;
+  return (
+    <Pressable onPress={onPress} disabled={disabled} style={({ pressed }) => [styles.iconButton, pressed && styles.pressedRound]} accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ disabled }} hitSlop={2}>
+      {icon === 'back' ? (
+        <Svg width={ROW.checkIcon} height={ROW.checkIcon} viewBox="0 0 24 24" accessible={false}>
+          <Path d="M15 5l-7 7 7 7" stroke={tint} strokeWidth={1.5} fill="none" strokeLinecap="round" strokeLinejoin="round" />
+        </Svg>
+      ) : <ActionIcon name={icon} size={ROW.checkIcon} color={tint} />}
+    </Pressable>
+  );
+}
+
 /** 시트를 먼저 닫고 동작을 부르는 도우미(확인 창이 시트 위에 겹치지 않게). ExpenseDetailSheet와 같은 방식 */
 export function useCloseThen(onClose: () => void) {
   const pending = useRef<(() => void) | null>(null);
@@ -239,6 +291,12 @@ const useStyles = makeStyleHook((t: Theme) => StyleSheet.create({
   handle: { width: 36, height: 4, borderRadius: 2, backgroundColor: t.line },
   sheetTitle: { ...typeStyle('section', t.isDark), color: t.ink, textAlign: 'center', paddingHorizontal: SPACE.side, marginBottom: SPACE.smallGap },
   sheetBody: { paddingHorizontal: SPACE.side, paddingBottom: SPACE.side },
+  field: { marginBottom: ROW.fieldGap },
+  fieldLabel: { ...typeStyle('small', t.isDark), color: t.muted },
+  fieldInput: { ...typeStyle('body', t.isDark), color: t.ink, minHeight: ROW.fieldHeight, paddingHorizontal: 0, paddingVertical: SPACE.smallGap },
+  fieldMulti: { minHeight: ROW.fieldMulti },
+  fieldIdle: { borderBottomWidth: 1, borderColor: t.fieldEdge },
+  fieldFocused: { borderBottomWidth: 2, borderColor: t.accent },
   sheetFooter: { paddingHorizontal: SPACE.side, paddingTop: SPACE.smallGap, paddingBottom: SPACE.side + SPACE.smallGap },
 }));
 

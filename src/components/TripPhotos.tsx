@@ -1,22 +1,39 @@
-import { useImperativeHandle, useRef, useState, type Ref } from 'react';
-import { Alert, Image, Platform, Pressable, ScrollView, Text, View } from 'react-native';
+import { useEffect, useImperativeHandle, useRef, useState, type Ref } from 'react';
+import { Alert, Image, Modal, Platform, Pressable, ScrollView, StatusBar, View, useWindowDimensions } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Directory, File, Paths } from 'expo-file-system';
 import * as ImagePicker from 'expo-image-picker';
 import type { TripPhoto } from '../domain/models';
 import { coordinatesFromExif } from '../domain/photoLocation';
 import { appendTripPhotos, copyTripPhotoBatch, isTripPhotoDraft, removeTripPhoto, TripPhotoBatchError } from '../data/localGroupPhotos';
 import { createIdempotencyKey } from '../data/remoteTripSync';
+import { useTheme } from '../theme/ThemeContext';
+import { LAYOUT, PHOTO, SPACE } from '../theme/typography';
 import { useTripPhotosStyles } from './TripPhotos.styles';
-import { GlassSurface } from './GlassSurface';
+import { GlassText as Text } from './GlassText';
+import { BadgeShade, ScreenGradient } from './BParts';
+import { BIconButton } from './BForm';
+import { MoreSheet, SmallAction } from './ScreenActions';
 
 /** 261222_53 B안: 여행 상세 아래 버튼 줄 "사진"이 이 부품의 사진 추가(위치 확인 포함)를 그대로 부른다 */
 export type TripPhotosControl = { addPhotos: () => void };
 
-export function TripPhotos({ accountId, groupId, tripId, photos, coverPhotoId, shared, onChange, onCoverPhotoChange, onSharePhotos, onRemovePhoto, controlRef, collapsed = false }: {
+/** 크게 보기 아래 줄: 공유·위치 상태 (문구는 예전 사진 카드 그대로) */
+const photoStatusLine = (photo: TripPhoto, shared: boolean) => {
+  const location = photo.latitude !== undefined && photo.longitude !== undefined ? `${photo.latitude.toFixed(3)}, ${photo.longitude.toFixed(3)}` : '위치 정보 없음';
+  const draft = shared && isTripPhotoDraft(photo)
+    ? photo.latitude === undefined || photo.longitude === undefined ? '미공유 · 위치 정보 없음' : photo.shareLocation ? '미공유 · 공유 시 위치 포함' : '미공유 · 공유 시 위치 제외'
+    : null;
+  return [new Date(photo.addedAt).toLocaleDateString('ko-KR'), draft ?? location].join(' · ');
+};
+
+export function TripPhotos({ accountId, groupId, tripId, photos, coverPhotoId, shared, onChange, onCoverPhotoChange, onSharePhotos, onRemovePhoto, controlRef, collapsed = false, onClose }: {
   /** 바깥 버튼에서 사진 추가를 부를 때 */
   controlRef?: Ref<TripPhotosControl>;
-  /** true면 목록을 그리지 않는다(사진 추가 동작만 살아 있음). B안 여행 상세는 "모두 보기"를 누를 때 펼친다 */
+  /** true면 화면을 그리지 않는다(사진 추가 동작만 살아 있음). B안(261222_54b 규격 8-3): false = 전체 화면 "사진 모두 보기" */
   collapsed?: boolean;
+  /** 모두 보기 화면의 뒤로(머리줄·기기 뒤로 가기) */
+  onClose?: () => void;
   accountId: string;
   groupId: string;
   tripId: string;
@@ -146,57 +163,124 @@ export function TripPhotos({ accountId, groupId, tripId, photos, coverPhotoId, s
 
   useImperativeHandle(controlRef, () => ({ addPhotos: () => { void addPhotos(); } }));
 
+  // ── B안 규격 8-3: 모두 보기(3칸 격자, 펼침 5칸) → 크게 보기(좌우로 밀어 다음 사진) ──
+  const { theme } = useTheme();
+  const insets = useSafeAreaInsets();
+  const { width, height } = useWindowDimensions();
+  const [viewerIndex, setViewerIndex] = useState<number | null>(null);
+  const [moreOpen, setMoreOpen] = useState(false);
+  const columns = width >= LAYOUT.twoColumnMinWidth ? PHOTO.gridColsWide : PHOTO.gridCols;
+  const cell = Math.floor((width - PHOTO.gridGap * (columns - 1)) / columns);
+  const viewerPhoto = viewerIndex !== null ? photos[Math.min(viewerIndex, photos.length - 1)] : undefined;
+
+  // 크게 보는 사진이 지워져 목록이 줄면 범위 안으로, 다 지워지면 격자로
+  useEffect(() => {
+    if (viewerIndex === null) return;
+    if (photos.length === 0) setViewerIndex(null);
+    else if (viewerIndex > photos.length - 1) setViewerIndex(photos.length - 1);
+  }, [photos.length, viewerIndex]);
+  useEffect(() => { if (collapsed) { setViewerIndex(null); setMoreOpen(false); } }, [collapsed]);
+
+  const back = () => {
+    if (viewerIndex !== null) setViewerIndex(null);
+    else onClose?.();
+  };
+
   if (collapsed) return null;
-  return (
-    // 표지 사진 위에서도 제목·안내가 읽히게 유리 판 안에 (261218_27)
-    <GlassSurface kind="panel" style={styles.container}>
-      <View style={styles.heading}>
-        <View style={styles.headingText}>
-          <Text style={styles.title}>여행 사진</Text>
-          <Text style={styles.note}>위치 정보는 지도에 표시돼요. 대표를 설정하지 않으면 첫 사진을 보여줘요.</Text>
-        </View>
-        <Pressable style={styles.addButton} onPress={addPhotos} disabled={busy} accessibilityRole="button">
-          <Text style={styles.addButtonText}>{busy ? '처리 중' : '사진 추가'}</Text>
-        </Pressable>
+
+  const header = (
+    <View style={[styles.header, { paddingTop: insets.top }]}>
+      <BIconButton icon="back" label={viewerIndex !== null ? '사진 모두 보기로' : '뒤로'} onPress={back} />
+      <View style={styles.headerSpacer} />
+      {viewerIndex !== null
+        ? <BIconButton icon="more" label="더 보기" disabled={busy || !viewerPhoto} onPress={() => setMoreOpen(true)} />
+        : <BIconButton icon="plus" label="사진 추가" disabled={busy} onPress={() => { void addPhotos(); }} />}
+    </View>
+  );
+
+  const grid = (
+    <ScrollView contentContainerStyle={[styles.body, { paddingBottom: insets.bottom + SPACE.endWithBar }]}>
+      <View style={styles.col}>
+        <Text style={styles.title} accessibilityRole="header">사진 {photos.length}장</Text>
+        <Text style={styles.meta}>위치 정보는 지도에 표시돼요. 대표를 설정하지 않으면 첫 사진을 보여줘요.</Text>
+        {shared && drafts.length > 0 ? (
+          <SmallAction label={`미공유 사진 ${drafts.length}장 모임에 공유`} accent floating={false} disabled={busy} onPress={() => runPhotoAction(() => onSharePhotos(drafts))} style={styles.share} />
+        ) : null}
       </View>
-      {shared && drafts.length > 0 ? (
-        <Pressable style={styles.setCoverButton} disabled={busy} onPress={() => runPhotoAction(() => onSharePhotos(drafts))} accessibilityRole="button">
-          <Text style={styles.setCoverButtonText}>미공유 사진 {drafts.length}장 모임에 공유</Text>
-        </Pressable>
-      ) : null}
-      {photos.length === 0 ? (
-        <View style={styles.empty}>
-          <Text style={styles.emptyTitle}>아직 추가한 사진이 없어요</Text>
-          <Text style={styles.emptyText}>휴대폰 사진을 골라 여행 기록에 남겨 보세요.</Text>
-        </View>
+      {photos.length === 0 && !busy ? (
+        <Text style={[styles.meta, styles.col, styles.empty]}>아직 추가한 사진이 없어요</Text>
       ) : (
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.photoList}>
-          {photos.map((photo) => (
-            <View key={photo.id} style={styles.photoCard}>
-              {photo.uri ? <Image source={{ uri: photo.uri }} style={styles.photo} />
-                : <View style={styles.photo}><Text style={styles.photoLocation}>사진 다운로드 대기 중</Text></View>}
-              {coverPhotoId === photo.id ? (
-                <View style={styles.coverBadge}><Text style={styles.coverBadgeText}>대표 사진</Text></View>
-              ) : null}
-              <Pressable style={styles.removeButton} disabled={busy} onPress={() => removePhoto(photo)} accessibilityRole="button" accessibilityLabel="사진 삭제">
-                <Text style={styles.removeButtonText}>×</Text>
+        <View style={styles.grid}>
+          {photos.map((photo, index) => {
+            const isCover = coverPhotoId === photo.id;
+            const mine = shared && isTripPhotoDraft(photo);
+            return (
+              <Pressable key={photo.id} onPress={() => setViewerIndex(index)} style={{ width: cell, height: cell }}
+                accessibilityRole="imagebutton" accessibilityLabel={`사진 ${index + 1}${isCover ? ', 대표' : ''}${mine ? ', 나만 보기' : ''} 크게 보기`}>
+                {photo.uri ? <Image source={{ uri: photo.uri }} style={styles.cellImage} />
+                  : <View style={[styles.cellImage, styles.skeleton, styles.cellWait]}><Text style={styles.small}>사진 다운로드 대기 중</Text></View>}
+                {isCover || mine ? (
+                  <>
+                    <BadgeShade />
+                    <Text style={styles.badge}>{isCover ? '대표' : '나만 보기'}</Text>
+                  </>
+                ) : null}
               </Pressable>
-              <Text style={styles.photoLocation} numberOfLines={1}>
-                {photo.latitude !== undefined && photo.longitude !== undefined ? `${photo.latitude.toFixed(3)}, ${photo.longitude.toFixed(3)}` : '위치 정보 없음'}
-              </Text>
-              <Text style={styles.photoDate}>{new Date(photo.addedAt).toLocaleDateString('ko-KR')}</Text>
-              {shared && isTripPhotoDraft(photo) ? <Text style={styles.photoLocation}>{photo.latitude === undefined || photo.longitude === undefined ? '미공유 · 위치 정보 없음' : photo.shareLocation ? '미공유 · 공유 시 위치 포함' : '미공유 · 공유 시 위치 제외'}</Text> : null}
-              {coverPhotoId === photo.id ? (
-                <Text style={styles.coverSelected}>대표로 표시 중</Text>
-              ) : (!shared || photo.storageKey) && (
-                <Pressable style={styles.setCoverButton} disabled={busy} onPress={() => runPhotoAction(async () => { await onCoverPhotoChange(photo.id); })} accessibilityRole="button">
-                  <Text style={styles.setCoverButtonText}>대표로 설정</Text>
-                </Pressable>
-              )}
-            </View>
-          ))}
-        </ScrollView>
+            );
+          })}
+          {/* 추가 중: 새로 들어올 칸 skeleton */}
+          {busy ? <View style={[styles.skeleton, { width: cell, height: cell }]} accessibilityLabel="사진 처리 중" /> : null}
+        </View>
       )}
-    </GlassSurface>
+    </ScrollView>
+  );
+
+  const viewer = viewerIndex !== null ? (
+    <View style={styles.viewer}>
+      <ScrollView
+        horizontal
+        pagingEnabled
+        showsHorizontalScrollIndicator={false}
+        contentOffset={{ x: viewerIndex * width, y: 0 }}
+        onMomentumScrollEnd={(event) => setViewerIndex(Math.max(0, Math.min(photos.length - 1, Math.round(event.nativeEvent.contentOffset.x / width))))}
+      >
+        {photos.map((photo) => {
+          const maxHeight = Math.round(height * PHOTO.viewerMaxRatio);
+          const natural = photo.width && photo.height ? Math.round(width * (photo.height / photo.width)) : maxHeight;
+          return (
+            <View key={photo.id} style={{ width }}>
+              {photo.uri ? <Image source={{ uri: photo.uri }} style={{ width, height: Math.min(maxHeight, natural) }} resizeMode="contain" accessibilityIgnoresInvertColors />
+                : <View style={[styles.skeleton, styles.cellWait, { width, height: maxHeight }]}><Text style={styles.small}>사진 다운로드 대기 중</Text></View>}
+              <Text style={[styles.meta, styles.col, styles.viewerMeta]}>{photoStatusLine(photo, shared)}</Text>
+            </View>
+          );
+        })}
+      </ScrollView>
+      {viewerPhoto ? (
+        <View style={[styles.bar, { paddingBottom: insets.bottom + LAYOUT.barBottom }]}>
+          {coverPhotoId === viewerPhoto.id ? (
+            <SmallAction label="대표로 표시 중" floating={false} disabled onPress={() => undefined} />
+          ) : !shared || viewerPhoto.storageKey ? (
+            <SmallAction label="대표로 설정" floating={false} disabled={busy} onPress={() => runPhotoAction(async () => { await onCoverPhotoChange(viewerPhoto.id); })} />
+          ) : null}
+        </View>
+      ) : null}
+    </View>
+  ) : null;
+
+  return (
+    <Modal visible transparent={false} animationType="fade" statusBarTranslucent onRequestClose={back}>
+      <View style={styles.screen}>
+        <StatusBar barStyle={theme.statusBar === 'light' ? 'light-content' : 'dark-content'} />
+        <ScreenGradient />
+        {header}
+        {viewer ?? grid}
+      </View>
+      <MoreSheet
+        visible={moreOpen && viewerPhoto !== undefined}
+        items={viewerPhoto ? [{ key: 'remove', label: '사진 삭제…', icon: 'trash', danger: true, onPress: () => { void removePhoto(viewerPhoto); } }] : []}
+        onClose={() => setMoreOpen(false)}
+      />
+    </Modal>
   );
 }

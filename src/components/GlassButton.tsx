@@ -62,8 +62,13 @@ type GlassButtonProps = {
   shape?: GlassButtonShape;
   /** 사진 위에 떠 있는 버튼이면 흐림 30을 쓴다. 판 위 버튼은 false(기본) */
   floating?: boolean;
+  /** 261222_45: 둥근 네모(빠른 메뉴 칸 20 등). 없으면 알약·원(999) */
+  radius?: number;
+  /** 261222_45: 그림자 없앰(비활성 빠른 메뉴 칸) */
+  flat?: boolean;
   style?: StyleProp<ViewStyle>;
   accessibilityLabel?: string;
+  accessibilityHint?: string;
   accessibilityState?: AccessibilityState;
   children: ReactNode;
 };
@@ -75,8 +80,11 @@ export function GlassButton({
   showDisabled = disabled,
   shape = 'pill',
   floating = false,
+  radius,
+  flat = false,
   style,
   accessibilityLabel,
+  accessibilityHint,
   accessibilityState,
   children,
 }: GlassButtonProps) {
@@ -115,16 +123,18 @@ export function GlassButton({
       disabled={disabled}
       style={[
         styles.base,
-        glass ? { boxShadow: glassShadow(theme) } : solidStyle,
+        glass ? (flat ? null : { boxShadow: glassShadow(theme) }) : solidStyle,
+        radius !== undefined ? { borderRadius: radius } : null,
         style,
         { transform: [{ scale }] },
       ]}
       accessibilityRole="button"
       accessibilityLabel={accessibilityLabel}
+      accessibilityHint={accessibilityHint}
       accessibilityState={accessibilityState ?? { disabled }}
     >
       {glass ? (
-        <GlassButtonLayers tone={tone} shape={shape} pressed={pressed} blur={blur && floating} floating={floating} target={target} />
+        <GlassButtonLayers tone={tone} shape={shape} pressed={pressed} blur={blur && floating} floating={floating} target={target} radius={radius} />
       ) : null}
       <GlassButtonLabelContext.Provider value={label}>{children}</GlassButtonLabelContext.Provider>
     </AnimatedPressable>
@@ -135,11 +145,15 @@ export function GlassButton({
  * 누르지 않는 보조 유리 알약·원 (v4d H3 머리줄: 제목 알약, 알림·내 정보 원의 바탕). 생김새는 떠 있는 보조 GlassButton과 같고
  * 누르기·접근성은 안쪽 children(Pressable 등)이 맡는다. 유리 효과 줄이기 → surfaceAlt 단색.
  */
-export function GlassPill({ shape = 'pill', floating = true, blurOff = false, style, children }: {
+export function GlassPill({ shape = 'pill', floating = true, blurOff = false, radius, flat = false, style, children }: {
   shape?: GlassButtonShape;
   floating?: boolean;
   /** 261222_42: 사진 위 받침(photoSecondaryGlass)은 두고 흐림만 끈다 — 화면당 흐림 12 넘을 때 소제목 알약부터 */
   blurOff?: boolean;
+  /** 261222_45: 둥근 네모(빠른 메뉴 칸). 없으면 999 */
+  radius?: number;
+  /** 261222_45: 그림자 없앰(비활성 칸) */
+  flat?: boolean;
   style?: StyleProp<ViewStyle>;
   children: ReactNode;
 }) {
@@ -150,8 +164,8 @@ export function GlassPill({ shape = 'pill', floating = true, blurOff = false, st
   const glass = !reduced;
   const label = useMemo<GlassButtonLabel>(() => ({ glass, color: glass ? textColor : undefined }), [glass, textColor]);
   return (
-    <View style={[styles.base, glass ? { boxShadow: glassShadow(theme) } : styles.secondary, style]}>
-      {glass ? <GlassButtonLayers tone="secondary" shape={shape} pressed={false} blur={blur && floating && !blurOff} floating={floating} target={target} /> : null}
+    <View style={[styles.base, glass ? (flat ? null : { boxShadow: glassShadow(theme) }) : styles.secondary, radius !== undefined ? { borderRadius: radius } : null, style]}>
+      {glass ? <GlassButtonLayers tone="secondary" shape={shape} pressed={false} blur={blur && floating && !blurOff} floating={floating} target={target} radius={radius} /> : null}
       <GlassButtonLabelContext.Provider value={label}>{children}</GlassButtonLabelContext.Provider>
     </View>
   );
@@ -161,7 +175,7 @@ function glassShadow(theme: Theme): string {
   return `0px 6px 16px ${theme.buttonShadow}`;
 }
 
-function GlassButtonLayers({ tone, shape, pressed, blur, floating, target }: {
+function GlassButtonLayers({ tone, shape, pressed, blur, floating, target, radius }: {
   tone: GlassButtonTone;
   shape: GlassButtonShape;
   pressed: boolean;
@@ -169,16 +183,18 @@ function GlassButtonLayers({ tone, shape, pressed, blur, floating, target }: {
   /** 사진 위에 바로 놓인 버튼·알약 (흐림 가능 여부와 무관하게 받침을 올린다) */
   floating: boolean;
   target: ReturnType<typeof useGlassBlurAvailable>['target'];
+  radius?: number;
 }) {
   const styles = useGlassButtonStyles();
   const { theme } = useTheme();
+  const radiusStyle = radius !== undefined ? { borderRadius: radius } : null;
   // 261222_42: 사진 위(floating) 보조는 받침을 올린 photoSecondaryGlass*, 판 안 보조는 기존 secondaryGlass*
   const secondaryFill = floating ? theme.photoSecondaryGlass : theme.secondaryGlass;
   const secondaryCore = floating ? theme.photoSecondaryGlassCore : theme.secondaryGlassCore;
   const fill = tone === 'primary' ? theme.primaryGlass : tone === 'success' ? theme.successGlass : secondaryFill;
   const core = tone === 'primary' ? theme.primaryGlassCore : tone === 'success' ? theme.successGlassCore : secondaryCore;
   return (
-    <View pointerEvents="none" style={styles.layers}>
+    <View pointerEvents="none" style={[styles.layers, radiusStyle]}>
       {blur ? (
         <BlurView
           tint={theme.chromeTint}
@@ -205,7 +221,7 @@ function GlassButtonLayers({ tone, shape, pressed, blur, floating, target }: {
         locations={[0, 0.45]}
         style={StyleSheet.absoluteFill}
       />
-      <View style={styles.rim} />
+      <View style={[styles.rim, radiusStyle]} />
     </View>
   );
 }

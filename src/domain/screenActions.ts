@@ -1,0 +1,151 @@
+// 화면별 "어떤 버튼을 어디에 보일지" 규칙 (작업지시 261222_45, 정본 docs/02_디자인/배경버튼_개편안.md §4·§5).
+// 조건은 지금 앱 코드의 조건을 그대로 받는다(권한·정산 계산은 여기서 바꾸지 않음). 여기서는 자리만 정한다:
+//   primary = 폭 전체 주 버튼 1개, quick = 빠른 메뉴 칸(2~4, 1개면 작은 버튼), sheet = 머리줄 ⋯ 시트 항목.
+// 권한이 없으면 목록에서 빠짐(숨김), 상태 때문에 잠시 못 쓰면 disabled: true (진짜 비활성, 토스트 없음).
+
+export type ActionItem<Id extends string> = { id: Id; disabled?: boolean };
+export type SheetItem<Id extends string> = { id: Id; danger?: boolean };
+
+// ── 여행 상세 ──
+export type TripPhase = 'planned' | 'inProgress' | 'ended';
+export type TripActionId = 'addExpense' | 'startTrip' | 'openSettlement' | 'bet' | 'endTrip';
+export type TripSheetId = 'editTrip' | 'reopenTrip' | 'deleteTrip';
+
+export type TripActionInput = {
+  phase: TripPhase;
+  settled: boolean;
+  expenseCount: number;
+  /** 예정 + 시작 요청 알림이 있는 참여 중 회원 (지금 "여행 시작 확인" 조건) */
+  canConfirmStart: boolean;
+  /** 지금 "여행 삭제" 버튼이 보이는 조건(서버 모임·모임장·참여 중·최신 확인) */
+  canDeleteTrip: boolean;
+};
+
+export type TripActions = {
+  primary: ActionItem<TripActionId> & { tone: 'primary' | 'success' };
+  quick: ActionItem<TripActionId>[];
+  sheet: SheetItem<TripSheetId>[];
+  /** 지출 내역 제목 줄 "＋ 추가" (원칙 8 예외 + pm 보충: 주 버튼이 지출 추가면 숨김) */
+  showListAdd: boolean;
+};
+
+export function tripDetailActions(input: TripActionInput): TripActions {
+  const { phase, settled, expenseCount, canConfirmStart, canDeleteTrip } = input;
+  const noExpense = expenseCount === 0;
+  const settlement: ActionItem<TripActionId> = { id: 'openSettlement', disabled: noExpense };
+  const bet: ActionItem<TripActionId> = { id: 'bet' };
+
+  let primary: TripActions['primary'];
+  let quick: ActionItem<TripActionId>[];
+  if (settled) {
+    primary = { id: 'openSettlement', tone: 'success', disabled: noExpense };
+    quick = [bet];
+  } else if (phase === 'planned' && canConfirmStart) {
+    primary = { id: 'startTrip', tone: 'primary' };
+    quick = [{ id: 'addExpense' }, settlement, bet];
+  } else if (phase === 'ended' && !noExpense) {
+    primary = { id: 'openSettlement', tone: 'primary' };
+    quick = [bet];
+  } else {
+    primary = { id: 'addExpense', tone: 'primary' };
+    quick = [settlement, bet];
+  }
+  // "여행 종료"는 진행 중일 때 빠른 메뉴에만. 지금 코드는 정산 완료여도 진행 중이면 여행 종료를 보여 주므로 남긴다
+  if (phase === 'inProgress') quick.push({ id: 'endTrip' });
+
+  const sheet: SheetItem<TripSheetId>[] = [{ id: 'editTrip' }];
+  if (phase === 'ended' && !settled) sheet.push({ id: 'reopenTrip' });
+  if (canDeleteTrip) sheet.push({ id: 'deleteTrip', danger: true });
+
+  const showListAdd = expenseCount > 0 && !settled && primary.id !== 'addExpense';
+  return { primary, quick, sheet, showListAdd };
+}
+
+// ── 모임 상세 ──
+export type GroupActionId = 'createTrip' | 'issueInvite' | 'inviteLink' | 'editGroup';
+export type GroupSheetId = 'deleteGroup' | 'leaveGroup';
+
+export type GroupActionInput = {
+  canEditGroup: boolean;
+  isGroupOwner: boolean;
+  /** 서버에 있는 모임(remoteGroupDbIds) */
+  isServerGroup: boolean;
+  isAccountMember: boolean;
+  /** 초대 이름 입력 칸이 열려 있음 */
+  inviteOpen: boolean;
+};
+
+export type GroupActions = {
+  primary: GroupActionId;
+  /** 주 버튼이 초대 발급이면 "새 여행 만들기"는 작은 버튼 */
+  createTripSmall: boolean;
+  quick: ActionItem<GroupActionId>[];
+  sheet: SheetItem<GroupSheetId>[];
+};
+
+export function groupDetailActions(input: GroupActionInput): GroupActions {
+  const canInvite = input.isGroupOwner && input.isServerGroup;
+  const inviteOpen = canInvite && input.inviteOpen;
+  const quick: ActionItem<GroupActionId>[] = [];
+  if (canInvite) quick.push({ id: 'inviteLink' });
+  if (input.canEditGroup) quick.push({ id: 'editGroup' });
+  const sheet: SheetItem<GroupSheetId>[] = input.isGroupOwner ? [{ id: 'deleteGroup', danger: true }]
+    : input.isAccountMember ? [{ id: 'leaveGroup', danger: true }] : [];
+  return { primary: inviteOpen ? 'issueInvite' : 'createTrip', createTripSmall: inviteOpen, quick, sheet };
+}
+
+// ── 홈 ──
+export type HomeActions = {
+  primary: 'createFirstGroup' | 'createTrip';
+  /** 새 여행 만들기 대상: 모임 1개면 바로, 2개 이상이면 모임 고르기 시트 */
+  createTripTarget: 'none' | 'single' | 'pick';
+  showCoverAdd: boolean;
+};
+
+export function homeActions(input: { groupCount: number; hasHomeTrip: boolean; hasCover: boolean }): HomeActions {
+  const { groupCount } = input;
+  return {
+    primary: groupCount === 0 ? 'createFirstGroup' : 'createTrip',
+    createTripTarget: groupCount === 0 ? 'none' : groupCount === 1 ? 'single' : 'pick',
+    showCoverAdd: input.hasHomeTrip && !input.hasCover,
+  };
+}
+
+// ── 모임 목록 ──
+export function groupsListActions(input: { invitePasteOpen: boolean }) {
+  return input.invitePasteOpen
+    ? { primary: 'confirmInvite' as const, createGroupSmall: true }
+    : { primary: 'createGroup' as const, createGroupSmall: false };
+}
+
+// ── 정산 결과 아래 버튼 줄 ──
+export type SettlementBarInput = {
+  loading: boolean;
+  loadFailed: boolean;
+  busy: boolean;
+  /** 정산 상태 버튼 조건 (!공유 모임 || 동기화 가능) */
+  statusSyncOk: boolean;
+  /** 송금 요청 보내기 활성 조건 (canSyncSelectedTrip) */
+  canSync: boolean;
+  hasRequest: boolean;
+  settled: boolean;
+  isTreasurer: boolean;
+  transferCount: number;
+};
+
+export type SettlementBar = {
+  primary: null | { id: 'sendRequest' | 'markComplete'; disabled?: boolean };
+  small: null | 'markComplete' | 'reopen';
+};
+
+export function settlementBarActions(input: SettlementBarInput): SettlementBar {
+  const { loading, loadFailed, busy, statusSyncOk, canSync, hasRequest, settled, isTreasurer, transferCount } = input;
+  // 지금 코드 조건 그대로: 상태 버튼(정산 완료 처리/다시 열기), 송금 요청 보내기
+  const statusVisible = !loading && !loadFailed && !busy && statusSyncOk && (!hasRequest || settled);
+  const sendVisible = !loading && !loadFailed && !hasRequest && transferCount > 0 && !settled && isTreasurer;
+  if (sendVisible) {
+    return { primary: { id: 'sendRequest', disabled: busy || !canSync }, small: statusVisible ? 'markComplete' : null };
+  }
+  if (!statusVisible) return { primary: null, small: null };
+  return settled ? { primary: null, small: 'reopen' } : { primary: { id: 'markComplete' }, small: null };
+}

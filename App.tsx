@@ -130,7 +130,10 @@ import {
   rollbackExpenseOperation, rollbackSettlementOperation,
   tripSyncCommandStatusFromError,
 } from './src/domain/tripSyncRecovery';
-import { runSettlementPrecheckFlow, settlementPrecheckNoticeMessage, type SettlementPrecheckBaseline } from './src/domain/settlementPrecheckFlow';
+import {
+  isSettlementCompleteApplied, isSettlementRequestApplied, resolveSettlementRpcFailure, runSettlementPrecheckFlow,
+  settlementPrecheckNoticeMessage, type SettlementPrecheckBaseline,
+} from './src/domain/settlementPrecheckFlow';
 import { TripSyncStatusGeneration } from './src/domain/tripSyncStatusGeneration';
 import * as Notifications from 'expo-notifications';
 import { Directory, File, Paths } from 'expo-file-system';
@@ -414,6 +417,8 @@ function AppContent() {
   }));
   const [expenseSaving, setExpenseSaving] = useState(false);
   const expenseDraftAction = useRef<symbol | null>(null);
+  // 261222_50: 지출 초안 저장·제출 중인 여행(`groupId:tripId`). expenseDraftAction이 있을 때만 의미 있음
+  const expenseDraftActionTripKey = useRef<string | null>(null);
   const [authUser, setAuthUser] = useState<User | null>(null);
   const [authStatus, setAuthStatus] = useState<'checking' | 'unconfigured' | 'signed-out' | 'signed-in'>('checking');
   // 로그인·가입·비밀번호 찾기(로그아웃 상태)는 표지 사진 위 사진 유리 카드로 그린다 → 흰 글자·흰 입력칸 테마 (구성안 §5)
@@ -1311,6 +1316,7 @@ function AppContent() {
     settlementPrecheckInFlight.current = true;
     setSettlementChecking('sendRequest');
     let precheckDone = false;
+    let sentInputVersion: number | undefined;
     try {
       const outcome = await runSettlementPrecheck(group.id, trip.id, remoteGroupDbIds[group.id], baseline, sync.isCurrent);
       settlementPrecheckInFlight.current = false;
@@ -1320,6 +1326,7 @@ function AppContent() {
       setSettlementRequestBusy(true);
       // 261222_49: 방금 서버에서 확인한 입력 버전을 쓴다(첫 시도가 옛 버전으로 실패하지 않게)
       const inputVersion = outcome.snapshot.inputVersion;
+      sentInputVersion = inputVersion;
       const request = await requestRemoteSettlement(supabase, remoteGroupDbIds[group.id], trip.id, inputVersion, transfers);
       if (!sync.isCurrent()) return;
       setSettlementRequest(request);
@@ -1327,25 +1334,43 @@ function AppContent() {
       Alert.alert('정산 요청을 보냈어요', '송금해야 하는 멤버가 각 송금을 완료로 확인하면 정산이 완료됩니다.');
     } catch (error) {
       if (!sync.isCurrent()) return;
-      try {
+      // 261222_50: 응답만 끊겼을 수 있으면(연결 오류) 다시 불러와 요청이 서버에 있는지 확인. 자동 재요청 없음
+      const client = supabase;
+      const reload = async () => {
         const [existingRequest, snapshot] = await Promise.all([
-          loadRemoteSettlementRequest(supabase, remoteGroupDbIds[group.id], trip.id),
-          loadRemoteTripSync(supabase, remoteGroupDbIds[group.id], trip.id),
+          loadRemoteSettlementRequest(client, remoteGroupDbIds[group.id], trip.id),
+          loadRemoteTripSync(client, remoteGroupDbIds[group.id], trip.id),
         ]);
-        if (!sync.isCurrent()) return;
+        if (!sync.isCurrent()) return existingRequest;
         await applyTripSyncSnapshot(snapshot, group.id, trip.id, remoteGroupDbIds[group.id]);
-        if (!sync.isCurrent()) return;
-        if (authUser?.id) void refreshRemoteGroupData(authUser.id);
-        if (existingRequest) {
-          setSettlementRequest(existingRequest);
-          setSettlementRequestLoadFailed(false);
-          Alert.alert('기존 정산 요청을 불러왔어요', '이미 진행 중인 정산 요청과 확인 상태를 이어서 표시합니다.');
-          return;
-        }
-      } catch {
-        // Preserve the original request error when the authoritative read also fails.
+        if (sync.isCurrent() && authUser?.id) void refreshRemoteGroupData(authUser.id);
+        return existingRequest;
+      };
+      const resolution = sentInputVersion === undefined
+        ? await reload().then((reloaded) => ({ status: 'failed' as const, reloaded }), () => ({ status: 'failed' as const, reloaded: undefined }))
+        : await resolveSettlementRpcFailure({
+          error, reload, isCurrent: sync.isCurrent,
+          isApplied: (existingRequest) => isSettlementRequestApplied(existingRequest, sentInputVersion!),
+        });
+      if (!sync.isCurrent() || resolution.status === 'stale') return;
+      if (resolution.status === 'applied') {
+        setSettlementRequest(resolution.reloaded);
+        setSettlementRequestLoadFailed(false);
+        Alert.alert('정산 요청을 보냈어요', '송금해야 하는 멤버가 각 송금을 완료로 확인하면 정산이 완료됩니다.');
+        return;
       }
-      if (sync.isCurrent()) Alert.alert('정산 요청 실패', tripSyncFailureMessage(error, '서버에 정산 요청을 저장하지 못했습니다.'));
+      if (resolution.status === 'unconfirmed') {
+        const { title, body } = settlementPrecheckNoticeMessage({ kind: 'unconfirmed' });
+        Alert.alert(title, body);
+        return;
+      }
+      if (resolution.reloaded) {
+        setSettlementRequest(resolution.reloaded);
+        setSettlementRequestLoadFailed(false);
+        Alert.alert('기존 정산 요청을 불러왔어요', '이미 진행 중인 정산 요청과 확인 상태를 이어서 표시합니다.');
+        return;
+      }
+      Alert.alert('정산 요청 실패', tripSyncFailureMessage(error, '서버에 정산 요청을 저장하지 못했습니다.'));
     } finally {
       if (!precheckDone) { settlementPrecheckInFlight.current = false; setSettlementChecking(null); }
       if (sync.isCurrent()) setSettlementRequestBusy(false);
@@ -1520,18 +1545,20 @@ function AppContent() {
     if (tripSyncOperations.current.get(key) === operationId) tripSyncOperations.current.delete(key);
   };
 
+  // 261222_50: 다시 불러와 반영한 서버 상태를 돌려준다(못 불러왔거나 반영하지 않았으면 undefined). 결과 확인용
   const recoverFailedTripSyncEntity = async (args:
     | { kind: 'expense'; groupId: string; tripId: string; dbId: string; expenseId: string; previous?: Expense; optimistic?: Expense; operationKey: string; operationId: number; revisionAtStart: number }
     | { kind: 'settlement'; groupId: string; tripId: string; dbId: string; previous?: string; optimistic?: string; operationKey: string; operationId: number; revisionAtStart: number },
-  ) => {
-    if (tripSyncOperations.current.get(args.operationKey) !== args.operationId || !supabase) return;
+  ): Promise<RemoteTripSyncSnapshot | undefined> => {
+    if (tripSyncOperations.current.get(args.operationKey) !== args.operationId || !supabase) return undefined;
     try {
       const snapshot = await loadRemoteTripSync(supabase, args.dbId, args.tripId);
       const latestRevision = tripSyncRevisions.current.get(`${args.groupId}:${args.tripId}`) ?? -1;
-      if (tripSyncOperations.current.get(args.operationKey) !== args.operationId || snapshot.groupRevision < latestRevision) return;
+      if (tripSyncOperations.current.get(args.operationKey) !== args.operationId || snapshot.groupRevision < latestRevision) return undefined;
       const tripKey = `${args.groupId}:${args.tripId}`;
       tripSyncRevisions.current.set(tripKey, snapshot.groupRevision);
       await applyTripSyncSnapshot(snapshot, args.groupId, args.tripId, args.dbId);
+      return snapshot;
     } catch {
       const tripKey = `${args.groupId}:${args.tripId}`;
       const revisionUnchanged = (tripSyncRevisions.current.get(tripKey) ?? -1) === args.revisionAtStart;
@@ -1631,7 +1658,13 @@ function AppContent() {
     const tripPrefix = `${groupId}:${tripId}:`;
     return runSettlementPrecheckFlow({
       baseline,
-      hasPendingOps: () => [...tripSyncOperations.current.keys()].some((key) => key.startsWith(tripPrefix)),
+      // 261222_50: 저장 중 → 새 지출 초안 저장·제출 중 → 못 보낸 초안 순. 초안은 정산 합계에서 빠지므로 멈춘다
+      hasPendingOps: () => {
+        if ([...tripSyncOperations.current.keys()].some((key) => key.startsWith(tripPrefix))) return 'saving';
+        if (expenseDraftAction.current && expenseDraftActionTripKey.current === `${groupId}:${tripId}`) return 'expense-busy';
+        const currentTrip = latestPhotoGroups.current.find(({ id }) => id === groupId)?.trips.find(({ id }) => id === tripId);
+        return currentTrip?.expenseDrafts?.length ? 'drafts' : null;
+      },
       load: () => loadRemoteTripSync(client, dbId, tripId),
       isCurrent,
       apply: (snapshot) => applyTripSyncSnapshot(snapshot, groupId, tripId, dbId),
@@ -4800,6 +4833,7 @@ function AppContent() {
     };
 
     expenseDraftAction.current = action;
+    expenseDraftActionTripKey.current = `${groupId}:${tripId}`;
     setExpenseDraftBusy(true);
     try {
       if (actionType !== 'resend') {
@@ -5113,12 +5147,14 @@ function AppContent() {
               return;
             }
             let localSaved = false;
+            let completeSent: { inputVersion: number; expectedVersion: number } | undefined;
             try {
               await persistTripCommandSnapshot(update);
               localSaved = true;
               const expectedVersion = tripSyncVersions.current.get(key)?.settlementVersion ?? 0;
               const inputVersion = checkedInputVersion ?? tripSyncVersions.current.get(key)?.inputVersion;
               if (completed && inputVersion === undefined) throw new Error('최신 정산 입력 버전을 확인하지 못했습니다. 여행 정보를 새로고침해 주세요.');
+              if (completed) completeSent = { inputVersion: inputVersion!, expectedVersion };
               const result = completed
                 ? await completeRemoteSettlement(supabase, remoteGroupDbIds[group.id], trip.id,
                     inputVersion!, expectedVersion)
@@ -5147,9 +5183,39 @@ function AppContent() {
               }
               if (ownsSyncStatus) showSettlementStatusToast(completed, 'saved');
             } catch (error) {
-              if (localSaved) await recoverFailedTripSyncEntity({ kind: 'settlement', groupId: group.id, tripId: trip.id, dbId: remoteGroupDbIds[group.id], previous: previousSettledAt, optimistic: optimisticSettledAt, operationKey, operationId, revisionAtStart });
+              const recover = () => recoverFailedTripSyncEntity({ kind: 'settlement', groupId: group.id, tripId: trip.id, dbId: remoteGroupDbIds[group.id], previous: previousSettledAt, optimistic: optimisticSettledAt, operationKey, operationId, revisionAtStart });
+              // 261222_50: 완료 RPC 응답만 끊겼을 수 있으면(연결 오류) 다시 불러와 서버에 완료됐는지 확인. 자동 재요청 없음
+              let resolution: 'applied' | 'unconfirmed' | 'failed' = 'failed';
+              if (localSaved && completeSent) {
+                const sent = completeSent;
+                const outcome = await resolveSettlementRpcFailure({
+                  error,
+                  reload: async () => {
+                    const snapshot = await recover();
+                    if (!snapshot) throw new Error('settlement_reload_failed');
+                    return snapshot;
+                  },
+                  isApplied: (snapshot) => isSettlementCompleteApplied(snapshot, sent.inputVersion, sent.expectedVersion),
+                  isCurrent: () => true,
+                });
+                if (outcome.status === 'applied' || outcome.status === 'unconfirmed') resolution = outcome.status;
+              } else if (localSaved) await recover();
               const ownsSyncStatus = tripSyncOperations.current.get(operationKey) === operationId;
               finishTripSyncOperation(operationKey, operationId);
+              if (resolution === 'applied') {
+                if (ownsSyncStatus && tripSyncStatusGenerations.current.isCurrent(key, statusGeneration)) {
+                  setTripSyncMessage('');
+                  setTripSyncOutcomeFor(group.id, trip.id, 'applied');
+                }
+                if (ownsSyncStatus) showSettlementStatusToast(completed, 'saved');
+                return;
+              }
+              if (resolution === 'unconfirmed') {
+                if (ownsSyncStatus && tripSyncStatusGenerations.current.isCurrent(key, statusGeneration)) setTripSyncOutcomeFor(group.id, trip.id, 'unknown');
+                const { title, body } = settlementPrecheckNoticeMessage({ kind: 'unconfirmed' });
+                Alert.alert(title, body);
+                return;
+              }
               const status = tripSyncCommandStatusFromError(error, localSaved);
               if (ownsSyncStatus && tripSyncStatusGenerations.current.isCurrent(key, statusGeneration)) setTripSyncOutcomeFor(group.id, trip.id, status.failureStage === 'local_save' ? 'local-save-failed' : status.remoteState === 'rejected' ? 'rejected' : 'unknown', status.commandId);
               if (ownsSyncStatus && tripSyncStatusGenerations.current.isCurrent(key, statusGeneration)) setTripSyncMessage(tripSyncFailureMessage(error, '정산 상태를 다른 기기와 동기화하지 못했어요.'));

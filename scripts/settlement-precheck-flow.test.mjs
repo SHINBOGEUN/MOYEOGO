@@ -2,6 +2,9 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   classifySettlementPrecheckError,
+  isSettlementCompleteApplied,
+  isSettlementRequestApplied,
+  resolveSettlementRpcFailure,
   runSettlementPrecheckFlow,
   settlementPrecheckNoticeMessage,
   SETTLEMENT_PRECHECK_TIMEOUT_MS,
@@ -130,4 +133,107 @@ test('화면을 옮기면(isCurrent=false) 조용히 멈춤: 반영·안내 없�
   const outcome = await runSettlementPrecheckFlow(deps);
   assert.deepEqual(outcome, { status: 'stopped', reason: 'stale' });
   assert.deepEqual(log, ['pending?']);
+});
+
+// 261222_50 R1: 새 지출 초안 저장·제출 중이거나 못 보낸 초안이 있으면 멈춤
+test('261222_50: 지출 초안 저장·제출 중이면 불러오기 전에 멈추고 "저장하는 중" 안내', async () => {
+  const notices = [];
+  const { deps, log } = makeDeps({
+    hasPendingOps: () => { log.push('pending?'); return 'expense-busy'; },
+    notify: (notice) => { notices.push(notice); },
+  });
+  const outcome = await runSettlementPrecheckFlow(deps);
+  assert.deepEqual(outcome, { status: 'stopped', reason: 'pending' });
+  assert.deepEqual(log, ['pending?']);
+  assert.deepEqual(notices, [{ kind: 'pending', pending: 'expense-busy' }]);
+  const message = settlementPrecheckNoticeMessage(notices[0]);
+  assert.match(`${message.title} ${message.body}`, /지출을 저장하는 중이에요/);
+  assert.match(message.body, /끝난 뒤 다시 눌러 주세요/);
+});
+
+test('261222_50: 못 보낸 지출 초안이 있으면 멈추고 "저장하거나 지운 뒤" 안내 (불러오는 사이 생겨도)', async () => {
+  const before = makeDeps({ hasPendingOps: () => 'drafts' });
+  const notices = [];
+  before.deps.notify = (notice) => notices.push(notice);
+  assert.deepEqual(await runSettlementPrecheckFlow(before.deps), { status: 'stopped', reason: 'pending' });
+  assert.deepEqual(notices, [{ kind: 'pending', pending: 'drafts' }]);
+  assert.deepEqual(settlementPrecheckNoticeMessage(notices[0]),
+    { title: '아직 저장되지 않은 지출이 있어요', body: '저장하거나 지운 뒤 다시 눌러 주세요.' });
+
+  let drafts = false;
+  const after = makeDeps({
+    hasPendingOps: () => { after.log.push('pending?'); return drafts ? 'drafts' : null; },
+    load: async () => { after.log.push('load'); drafts = true; return sameSnapshot; },
+  });
+  assert.deepEqual(await runSettlementPrecheckFlow(after.deps), { status: 'stopped', reason: 'pending' });
+  assert.deepEqual(after.log, ['pending?', 'load', 'pending?', 'notify:pending']);
+  // true(예전 값)는 저장 중으로 본다
+  assert.equal(settlementPrecheckNoticeMessage({ kind: 'pending' }).title, '저장 중인 변경이 있어요');
+});
+
+// 261222_50 R2: 요청·완료 RPC 응답만 끊김 → 다시 불러와 확인
+const connectionError = new TypeError('Network request failed');
+
+test('261222_50: 연결 오류 뒤 다시 불러오니 서버에 반영돼 있으면 성공(applied)', async () => {
+  const request = { requestId: 'r1', inputVersion: 7, transfers: [] };
+  const sentRequest = await resolveSettlementRpcFailure({
+    error: connectionError, reload: async () => request, isCurrent: () => true,
+    isApplied: (loaded) => isSettlementRequestApplied(loaded, 7),
+  });
+  assert.deepEqual(sentRequest, { status: 'applied', reloaded: request });
+
+  const settled = { settledAt: '2026-12-22T00:00:00Z', inputVersion: 7, settlementVersion: 4 };
+  const completed = await resolveSettlementRpcFailure({
+    error: remoteError('remote_trip_sync_failed'), reload: async () => settled, isCurrent: () => true,
+    isApplied: (snapshot) => isSettlementCompleteApplied(snapshot, 7, 3),
+  });
+  assert.equal(completed.status, 'applied');
+});
+
+test('261222_50: 연결 오류 뒤 다시 불러오기도 실패·시간 초과면 unconfirmed + "처리됐는지 확인하지 못했어요"', async () => {
+  const failed = await resolveSettlementRpcFailure({
+    error: connectionError, reload: async () => { throw new TypeError('Network request failed'); },
+    isApplied: () => true, isCurrent: () => true,
+  });
+  assert.deepEqual(failed, { status: 'unconfirmed' });
+  const slow = await resolveSettlementRpcFailure({
+    error: connectionError, reload: () => new Promise(() => {}), isApplied: () => true, isCurrent: () => true, timeoutMs: 20,
+  });
+  assert.deepEqual(slow, { status: 'unconfirmed' });
+  assert.deepEqual(settlementPrecheckNoticeMessage({ kind: 'unconfirmed' }),
+    { title: '처리됐는지 확인하지 못했어요', body: '연결을 확인한 뒤 여행을 다시 열어 주세요.' });
+});
+
+test('261222_50: 서버에 반영 안 됐거나 권한·그 밖 오류면 failed(기존 안내 유지), 자동 재요청 없음', async () => {
+  let reloads = 0;
+  const reload = async () => { reloads += 1; return null; };
+  const notApplied = await resolveSettlementRpcFailure({
+    error: connectionError, reload, isApplied: (loaded) => isSettlementRequestApplied(loaded, 7), isCurrent: () => true,
+  });
+  assert.deepEqual(notApplied, { status: 'failed', reloaded: null });
+  // 권한 오류: 서버에 있어도 applied로 바꾸지 않음(기존 안내), 불러오기 실패해도 unconfirmed 아님
+  const permission = await resolveSettlementRpcFailure({
+    error: remoteError('trip_not_found_or_forbidden'), reload: async () => ({ inputVersion: 7 }),
+    isApplied: () => true, isCurrent: () => true,
+  });
+  assert.equal(permission.status, 'failed');
+  const other = await resolveSettlementRpcFailure({
+    error: remoteError('sync_version_conflict'), reload: async () => { throw new Error('x'); },
+    isApplied: () => true, isCurrent: () => true,
+  });
+  assert.deepEqual(other, { status: 'failed' });
+  assert.equal(reloads, 1);
+  const stale = await resolveSettlementRpcFailure({
+    error: connectionError, reload: async () => ({}), isApplied: () => true, isCurrent: () => false,
+  });
+  assert.deepEqual(stale, { status: 'stale' });
+});
+
+test('261222_50: 반영 판정 — 요청은 입력 버전 일치, 완료는 완료 상태·입력 버전 일치·정산 버전 증가', () => {
+  assert.equal(isSettlementRequestApplied(null, 7), false);
+  assert.equal(isSettlementRequestApplied({ inputVersion: 6 }, 7), false);
+  assert.equal(isSettlementCompleteApplied({ inputVersion: 7, settlementVersion: 4 }, 7, 3), false);
+  assert.equal(isSettlementCompleteApplied({ settledAt: 'x', inputVersion: 8, settlementVersion: 4 }, 7, 3), false);
+  assert.equal(isSettlementCompleteApplied({ settledAt: 'x', inputVersion: 7, settlementVersion: 3 }, 7, 3), false);
+  assert.equal(isSettlementCompleteApplied({ settledAt: 'x', inputVersion: 7, settlementVersion: 4 }, 7, 3), true);
 });

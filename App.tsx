@@ -5320,10 +5320,9 @@ function AppContent() {
         busy={settlementRequestBusy}
         disabled={settlementBar.primary.disabled}
         onPress={() => { void sendSettlementRequest(settlementTransfersForBar.map(({ fromMemberId, toMemberId, amount }) => ({ fromMemberId, toMemberId, amount }))); }}
-        style={styles.bottomBarPrimary}
       />
     ) : settlementBar.primary?.id === 'markComplete' ? (
-      <PrimaryAction label="정산 완료 처리" icon="check" tone="success" onPress={() => updateSettlementStatus(!trip.settledAt)} style={styles.bottomBarPrimary} />
+      <PrimaryAction label="정산 완료 처리" icon="check" tone="success" onPress={() => updateSettlementStatus(!trip.settledAt)} />
     ) : null}
   </View> : null;
   // 261222_45: 홈·모임 상세·여행 상세의 주 버튼·빠른 메뉴·⋯ 시트. 보일지 규칙은 src/domain/screenActions.ts, 동작·확인창은 기존 함수 그대로
@@ -7836,8 +7835,7 @@ const createAppStyles = (t: Theme) => StyleSheet.create({
   // 261222_45: 안내 줄은 안내 판 안 13/600, 줄 높이 19, 왼쪽 정렬
   settlementNote: { color: t.ink, fontSize: 13, fontWeight: '600', lineHeight: 19, textAlign: 'left' },
   settlementNotePanel: { paddingHorizontal: 16, paddingVertical: 12, gap: 6, marginBottom: 14 },
-  bottomBarStack: { alignItems: 'stretch', gap: 10 },
-  bottomBarPrimary: { marginBottom: 20 },
+  bottomBarStack: { alignItems: 'stretch', gap: 10, paddingBottom: 20 },
   homeCoverAdd: { marginBottom: ACTION.quickGapBelow },
   groupsCreateSmall: { marginBottom: ACTION.quickGapBelow },
   settledLockLine: { marginTop: 10, paddingHorizontal: 12, paddingVertical: 8, borderRadius: 12, backgroundColor: t.successPale },

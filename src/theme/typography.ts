@@ -193,3 +193,40 @@ export const BET = {
   stageLight: 0.55,
   stageLightNight: 0.18,
 } as const;
+
+/** 규격 4-10·4-11·5·8-15·8-17 로그인·앱 전체 상태 (작업지시 261222_54c) */
+export const STATE = {
+  /** 토스트: 탭바·버튼 줄 위 16, 알약 모서리 26, 높이 48, 좌우 22, 2.6초 + 사라짐 .25초 */
+  toastGap: 16,
+  toastRadius: 26,
+  toastHeight: 48,
+  toastPadX: 22,
+  toastMs: 2600,
+  toastFadeMs: 250,
+  /** 불러오는 중: 밝기 1↔.55 1.4초 반복, .3초 안에 끝나면 보이지 않음 */
+  skeletonDim: 0.55,
+  skeletonCycleMs: 1400,
+  skeletonDelayMs: 300,
+  /** 앱 시작·계정 확인 중: 1초 넘으면 아래 meta 문구 */
+  gateMetaDelayMs: 1000,
+  /** 로그인 사진: 폭 전체, 높이 화면의 40%, 아래 80을 바탕색으로. 키보드가 올라오면 16%로 줄임 */
+  loginPhotoRatio: 0.4,
+  loginPhotoKeyboardRatio: 0.16,
+  loginPhotoFade: 80,
+  /** 간편 로그인 버튼 높이 48, 모서리 24, 회사 표식 24 */
+  socialHeight: 48,
+  socialRadius: 24,
+  socialMark: 24,
+  /** 인증번호 칸: 글자 26, 자간 8 */
+  otpSize: 26,
+  otpTrack: 8,
+  /** 비밀번호 조건 줄의 점·체크 칸 */
+  reqMark: 16,
+} as const;
+
+/** 규격 8-5 날짜·지역 고르기 시트 (작업지시 261222_54c): 날짜 칸 46, 시작·끝 원·사이 띠 42, 오늘 점 4 */
+export const PICKER = {
+  dayCell: 46,
+  dayMark: 42,
+  todayDot: 4,
+} as const;

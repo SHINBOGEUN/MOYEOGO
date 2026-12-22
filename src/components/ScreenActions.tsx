@@ -5,9 +5,9 @@ import { makeStyleHook, useTheme } from '../theme/ThemeContext';
 import type { Theme } from '../theme/themes';
 import { wideColumnInset } from '../domain/screenActions';
 import { ACTION } from './actionTokens';
-import { LAYOUT } from '../theme/typography';
+import { LAYOUT, ROW, SPACE, typeStyle } from '../theme/typography';
 import { GlassButton, GlassPill, useGlassButtonTextColor } from './GlassButton';
-import { GLASS_SHEET_RADIUS, GlassSurface, ModalGlassScope } from './GlassSurface';
+import { GLASS_SHEET_RADIUS, ModalGlassScope } from './GlassSurface';
 import { GlassText } from './GlassText';
 
 // 주 버튼 1개 + 빠른 메뉴 + ⋯ 시트 (작업지시 261222_45, 배경버튼_개편안.md §4).
@@ -242,7 +242,7 @@ export function MoreSheet({ visible, title, items, onClose }: {
   const normal = items.filter((item) => !item.danger);
   const danger = items.filter((item) => item.danger);
   const renderItem = (item: MoreSheetItem, index: number) => {
-    const color = item.danger ? theme.dangerOnGlass : theme.ink;
+    const color = item.danger ? theme.danger : theme.ink;
     return (
       <Pressable
         key={item.key}
@@ -272,7 +272,7 @@ export function MoreSheet({ visible, title, items, onClose }: {
           {/* 바깥 누르기 = 닫기(손가락용). 스크린리더는 아래 손잡이 "닫기"로 닫는다 */}
           <Pressable style={StyleSheet.absoluteFill} onPress={onClose} importantForAccessibility="no" accessibilityElementsHidden />
           {/* 261222_46: 펼침 최대 540 가운데, 항목이 많으면 시트 안 스크롤(제목은 위에 고정) */}
-          <GlassSurface kind="strong" radius={GLASS_SHEET_RADIUS} style={[styles.sheet, { maxHeight: Math.round(windowHeight * ACTION.sheetMaxHeightRatio) }]} accessibilityViewIsModal>
+          <View style={[styles.sheet, { maxHeight: Math.round(windowHeight * ACTION.sheetMaxHeightRatio) }]} accessibilityViewIsModal>
             <Pressable onPress={onClose} hitSlop={{ top: 10, bottom: 10, left: 40, right: 40 }} style={styles.handleHit} accessibilityRole="button" accessibilityLabel="닫기">
               <View style={styles.handle} />
             </Pressable>
@@ -282,7 +282,7 @@ export function MoreSheet({ visible, title, items, onClose }: {
               {danger.length > 0 && normal.length > 0 ? <View style={styles.separator} /> : null}
               {danger.map((item, index) => renderItem(item, normal.length + index))}
             </ScrollView>
-          </GlassSurface>
+          </View>
         </View>
       </ModalGlassScope>
     </Modal>
@@ -309,15 +309,16 @@ const useStyles = makeStyleHook((t: Theme) => StyleSheet.create({
   quickLabel: { fontSize: ACTION.quickLabelFontSize, lineHeight: ACTION.quickLabelLineHeight, fontWeight: '800', textAlign: 'center' },
   more: { width: ACTION.moreSize, height: ACTION.moreSize },
   morePress: { width: ACTION.moreSize, height: ACTION.moreSize },
-  backdrop: { flex: 1, justifyContent: 'flex-end', backgroundColor: t.scrim, paddingHorizontal: 8, paddingBottom: 8 },
-  sheet: { width: '100%', maxWidth: ACTION.wideMaxWidth, alignSelf: 'center', paddingHorizontal: 8, paddingTop: 2, paddingBottom: 10 },
+  // 261222_54c B안 규격 4-8·4-9: 아래에 붙은 시트(surface, 위 모서리 22, 그림자), 손잡이 36×4 line, 제목 section, 줄 48·글자 16, 위험은 맨 아래 danger
+  backdrop: { flex: 1, justifyContent: 'flex-end', backgroundColor: t.scrim },
+  sheet: { width: '100%', maxWidth: LAYOUT.columnMax, alignSelf: 'center', backgroundColor: t.surface, borderTopLeftRadius: GLASS_SHEET_RADIUS, borderTopRightRadius: GLASS_SHEET_RADIUS, boxShadow: `0px 8px 28px ${t.glassShadow}`, paddingTop: 2, paddingBottom: SPACE.side },
   sheetScroll: { flexGrow: 0, flexShrink: 1 },
-  handleHit: { alignSelf: 'center', paddingVertical: 8, paddingHorizontal: 20, marginBottom: 2 },
-  handle: { width: 40, height: 4, borderRadius: 2, backgroundColor: t.glassMuted, opacity: 0.4 },
-  sheetTitle: { color: t.ink, fontSize: ACTION.sheetItemFontSize, fontWeight: '800', paddingHorizontal: 14, paddingTop: 4, paddingBottom: 8 },
-  sheetItem: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: ACTION.sheetItemHeight, paddingHorizontal: 14, borderRadius: ACTION.sheetItemRadius },
-  sheetItemPressed: { backgroundColor: t.buttonPressLift },
-  sheetItemText: { flexShrink: 1, fontSize: ACTION.sheetItemFontSize, fontWeight: '800' },
-  sheetItemDetail: { marginLeft: 'auto', color: t.glassMuted, fontSize: 13, fontWeight: '700' },
-  separator: { height: StyleSheet.hairlineWidth * 2, backgroundColor: t.glassMuted, opacity: 0.25, marginVertical: 6, marginHorizontal: 10 },
+  handleHit: { alignSelf: 'center', paddingVertical: 10, paddingHorizontal: 20 },
+  handle: { width: 36, height: 4, borderRadius: 2, backgroundColor: t.line },
+  sheetTitle: { ...typeStyle('section', t.isDark), color: t.ink, textAlign: 'center', paddingHorizontal: SPACE.side, paddingBottom: SPACE.smallGap },
+  sheetItem: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: ROW.fieldHeight, paddingHorizontal: SPACE.side },
+  sheetItemPressed: { backgroundColor: t.surfaceAlt },
+  sheetItemText: { ...typeStyle('body', t.isDark), flexShrink: 1, fontSize: 16 },
+  sheetItemDetail: { ...typeStyle('small', t.isDark), marginLeft: 'auto', color: t.muted },
+  separator: { height: 1, backgroundColor: t.line, marginVertical: SPACE.smallGap, marginHorizontal: SPACE.side },
 }));

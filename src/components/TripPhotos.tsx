@@ -141,7 +141,7 @@ export function TripPhotos({ accountId, groupId, tripId, photos, coverPhotoId, s
     // 표지 사진 위에서도 제목·안내가 읽히게 유리 판 안에 (261218_27)
     <GlassSurface kind="panel" style={styles.container}>
       <View style={styles.heading}>
-        <View>
+        <View style={styles.headingText}>
           <Text style={styles.title}>여행 사진</Text>
           <Text style={styles.note}>위치 정보는 지도에 표시돼요. 대표를 설정하지 않으면 첫 사진을 보여줘요.</Text>
         </View>

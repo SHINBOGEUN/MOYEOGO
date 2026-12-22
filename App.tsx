@@ -5621,7 +5621,13 @@ function AppContent() {
     isTreasurer: Boolean(authUser && currentMemberIdForTrip(group.id, remoteMemberAccounts, authUser.id) === trip.treasurerId),
     transferCount: settlementTransfersForBar.length,
   }) : null;
-  const settlementBarAction = group && trip && settlementBar && (settlementBar.primary || settlementBar.small) ? <View style={styles.bottomBarStack}>
+  const settlementBarAction = group && trip && settlementBar && (settlementBar.primary || settlementBar.small || settlementBar.statusHiddenReason) ? <View style={styles.bottomBarStack}>
+    {/* 261223_55 (기능 점검 낮음 1): 완료·다시 열기가 서버 연결 때문에 숨으면 그 자리에 이유 한 줄(조건·동작은 그대로) */}
+    {settlementBar.statusHiddenReason ? (
+      <Text style={[styles.bSmallCenter, styles.bBarReason]} accessibilityLiveRegion="polite">
+        {trip.settledAt ? '서버에 연결되지 않아 지금은 정산을 다시 열 수 없어요' : '서버에 연결되지 않아 지금은 정산 완료 처리를 할 수 없어요'}
+      </Text>
+    ) : null}
     {settlementBar.small ? (
       <SmallAction
         label={settlementBar.small === 'reopen' ? '정산 다시 열기' : settlementChecking === 'markComplete' ? '확인 중…' : '정산 완료 처리'}
@@ -6659,6 +6665,7 @@ function AppContent() {
                   key={`${authUser?.id}:${group.id}:${trip.id}`}
                   controlRef={tripPhotosControl}
                   collapsed={!tripPhotosOpen}
+                  inlineShare
                   onClose={() => setTripPhotosOpen(false)}
                   accountId={authUser!.id}
                   groupId={group.id}
@@ -6958,7 +6965,8 @@ function AppContent() {
                   ? <Text style={styles.bMetaCenter}>지출을 수정하려면 정산을 다시 열어 주세요.</Text>
                   : transfers.length > 0
                     ? <Text style={styles.bMetaCenter}>{settlementNoteLine(transfers.length, trip.name, tripTotal)}</Text>
-                    : null}
+                    // 261223_55 (기능 점검 낮음 2): 0건 안내 되살림(예전 문구 그대로)
+                    : <Text style={styles.bMetaCenter}>서로 주고받을 금액이 없습니다.</Text>}
                 {trip.settledAt ? null : <Text style={styles.bSmallCenter}>송금을 모두 마친 뒤 정산 완료로 표시해 주세요.</Text>}
               </View>
               <View style={bColumn}>
@@ -8463,6 +8471,7 @@ const createAppStyles = (t: Theme) => StyleSheet.create({
   // 261223_55 (점검 2): 모임·여행 목록 사진 아래 글자 가운데(규격). 상태·금액 줄도 가운데로 모아 사이 16
   bRowTextCenter: { alignItems: 'center' },
   bAfterTitle: { marginTop: SPACE.descToContent },
+  bBarReason: { paddingHorizontal: SPACE.side, paddingVertical: SPACE.smallGap },
   bTextCenter: { textAlign: 'center' },
   bRowLineCenter: { justifyContent: 'center', gap: SPACE.smallGap * 2 },
   bRowLine: { flexDirection: 'row', alignItems: 'baseline', justifyContent: 'space-between', gap: SPACE.smallGap },

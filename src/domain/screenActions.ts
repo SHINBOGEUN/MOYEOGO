@@ -174,6 +174,8 @@ export type SettlementBarInput = {
 export type SettlementBar = {
   primary: null | { id: 'sendRequest' | 'markComplete'; disabled?: boolean };
   small: null | 'markComplete' | 'reopen';
+  /** 261223_55 (기능 점검 낮음 1): 공유 모임인데 서버 연결이 없어 완료·다시 열기가 숨은 경우, 그 자리에 이유 한 줄 */
+  statusHiddenReason?: 'noServer';
 };
 
 export function settlementBarActions(input: SettlementBarInput): SettlementBar {
@@ -181,9 +183,12 @@ export function settlementBarActions(input: SettlementBarInput): SettlementBar {
   // 지금 코드 조건 그대로: 상태 버튼(정산 완료 처리/다시 열기), 송금 요청 보내기
   const statusVisible = !loading && !loadFailed && !busy && statusSyncOk && (!hasRequest || settled);
   const sendVisible = !loading && !loadFailed && !hasRequest && transferCount > 0 && !settled && isTreasurer;
+  // 다른 조건은 다 되는데 서버 연결(statusSyncOk)만 없어서 숨은 경우
+  const noServer = !loading && !loadFailed && !busy && !statusSyncOk && (!hasRequest || settled);
+  const reason = noServer ? { statusHiddenReason: 'noServer' as const } : {};
   if (sendVisible) {
-    return { primary: { id: 'sendRequest', disabled: busy || !canSync }, small: statusVisible ? 'markComplete' : null };
+    return { primary: { id: 'sendRequest', disabled: busy || !canSync }, small: statusVisible ? 'markComplete' : null, ...reason };
   }
-  if (!statusVisible) return { primary: null, small: null };
+  if (!statusVisible) return { primary: null, small: null, ...reason };
   return settled ? { primary: null, small: 'reopen' } : { primary: { id: 'markComplete' }, small: null };
 }

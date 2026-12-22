@@ -104,7 +104,12 @@ test('정산 결과: 단계 × 총무 여부', () => {
   assert.deepEqual(bar({ loading: true }), { primary: null, small: null });
   assert.deepEqual(bar({ loadFailed: true }), { primary: null, small: null });
   // 동기화 불가: 송금 요청 비활성, 상태 버튼 숨김
-  assert.deepEqual(bar({ canSync: false, statusSyncOk: false }), { primary: { id: 'sendRequest', disabled: true }, small: null });
+  assert.deepEqual(bar({ canSync: false, statusSyncOk: false }), { primary: { id: 'sendRequest', disabled: true }, small: null, statusHiddenReason: 'noServer' });
+  // 261223_55: 서버 연결만 없어 숨으면 이유 한 줄(버튼 조건은 그대로)
+  assert.deepEqual(bar({ isTreasurer: false, statusSyncOk: false, canSync: false }), { primary: null, small: null, statusHiddenReason: 'noServer' });
+  assert.deepEqual(bar({ settled: true, statusSyncOk: false, canSync: false }), { primary: null, small: null, statusHiddenReason: 'noServer' });
+  assert.deepEqual(bar({ loading: true, statusSyncOk: false }), { primary: null, small: null });
+  assert.deepEqual(bar({ hasRequest: true, statusSyncOk: false }), { primary: null, small: null });
 });
 
 test('261222_46: 정산 완료면 지출 줄 수정·삭제 숨김, 그 밖은 보임', () => {

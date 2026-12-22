@@ -1,5 +1,6 @@
 import { StatusBar } from 'expo-status-bar';
-import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type ReactNode } from 'react';
+import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
+import { createContext, useCallback, useContext, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type ReactNode } from 'react';
 import MapView, { PROVIDER_GOOGLE } from 'react-native-maps';
 import {
   ActivityIndicator,
@@ -45,9 +46,10 @@ import { KeyboardActionAccessory } from './src/components/KeyboardActionAccessor
 import { PaymentPasteSheet } from './src/components/PaymentPasteSheet';
 import { RegionPicker } from './src/components/RegionPicker';
 import { TripPhotos, type TripPhotosControl } from './src/components/TripPhotos';
-import { ExpenseDetailSheet, InlineBand, NumberPad, PhotoOrSky, Pill, SkyBand, TopShade, applyPadKey, useInputFont } from './src/components/BParts';
-import { expenseSplitLine, homeHeadline, memberPaidUsed, perPersonLine, remainderLine, settledOnLine, settlementNoteLine, transferProgressLine, tripBarSlots, tripPeopleLine, withSubject } from './src/domain/bScreens';
-import { AMOUNT_MIN_SIZE, B_RADIUS, FORM, LAYOUT, PHOTO, SPACE, typeStyle } from './src/theme/typography';
+import { BottomFade, ExpenseDetailSheet, InlineBand, NumberPad, PhotoOrSky, Pill, SkyBand, TopShade, applyPadKey, useInputFont } from './src/components/BParts';
+import { BAvatar, BCheckRow, BEmpty, BListRow, BSectionHead, BSheet, BSwitchRow } from './src/components/BForm';
+import { expenseSplitLine, homeHeadline, memberPaidUsed, perPersonLine, remainderLine, settledOnLine, settlementNoteLine, transferProgressLine, tripBarSlots, tripPeopleLine, withSubject, tripCountLine, tripStatusWord, migrationProgress, statusBarStyleFor, type PhotoUnderStatusBar } from './src/domain/bScreens';
+import { AMOUNT_MIN_SIZE, B_RADIUS, FORM, LAYOUT, PHOTO, ROW, SPACE, typeStyle } from './src/theme/typography';
 import { PhotoMapMarker } from './src/components/PhotoMapMarker';
 import { MapMemoryPoc } from './src/components/MapMemoryPoc';
 import { getMapPhotoRegion, getTripMapRepresentatives, hasMapCoordinates } from './src/domain/photoLocation';
@@ -161,6 +163,8 @@ const ENABLE_MAP_POC = false;
 const BOTTOM_NAV_SIDE = 0;
 const BOTTOM_NAV_GAP = 20;
 const BOTTOM_NAV_HEIGHT = 64;
+/** 본문 글자 행간(알림 읽지 않음 점 세로 맞춤용, 규격 §2 body 27) */
+const TYPE_BODY_LINE = 27;
 // 목록 끝 여백 = 탭 높이 + 아래 여백 + 16 (마지막 항목도 탭 위에서 끝까지 보임)
 const BOTTOM_NAV_CONTENT_PADDING = BOTTOM_NAV_HEIGHT + BOTTOM_NAV_GAP + 16;
 // 내기 시작 막대(높이 약 74 + 아래 14) 뒤로 내용이 숨지 않게
@@ -445,6 +449,10 @@ function AppContent() {
   const wideInset = useWideColumnInset();
   // 261222_53 B안 5화면: 창 크기(접음·펼침 배치, 사진 높이), 사진이 머리줄 밑을 지났는지, 여행 상세 펼침에서 고른 사진, 정산 표 펼침, 지출 상세 시트, 활동 내역 더 보기
   const windowSize = useWindowDimensions();
+  // 1단계 캡처 피드백: 아래 안전 영역(제스처 막대·3버튼 막대) 높이. 탭 막대·아래 버튼 줄이 그만큼 위로
+  const safeInsets = useSafeAreaInsets();
+  const navGap = Math.max(BOTTOM_NAV_GAP, safeInsets.bottom);
+  const barSafeExtra = Math.max(0, safeInsets.bottom + SPACE.smallGap - LAYOUT.barBottom);
   const [pastTopPhoto, setPastTopPhoto] = useState(false);
   const pastTopPhotoRef = useRef(false);
   const [tripWidePhotoId, setTripWidePhotoId] = useState<string | null>(null);
@@ -1881,6 +1889,18 @@ function AppContent() {
   );
   const settlementRecords = tripRecords.filter(({ trip: item }) => item.expenses.length > 0);
   const isPrimaryTab = primaryTabs.some((tab) => tab.id === screen);
+  // 261222_54a 규격 §7: 폭 680부터 모임 탭 = 왼쪽 모임 목록 + 오른쪽 고른 모임 상세(처음엔 첫 모임). 뒤로 버튼은 숨김
+  const [removedMembersOpen, setRemovedMembersOpen] = useState(false);
+  const [friendSheet, setFriendSheet] = useState<FriendEntry | null>(null);
+  const groupsTwoColumn = windowSize.width >= LAYOUT.twoColumnMinWidth && (screen === 'groups' || screen === 'group') && groups.length > 0;
+  useEffect(() => {
+    if (!groupsTwoColumn || screen !== 'groups') return;
+    const target = groups.some((item) => item.id === selectedGroupId) ? selectedGroupId : groups[0]?.id;
+    if (!target) return;
+    setSelectedGroupId(target);
+    setSelectedTripId(null);
+    setScreen('group');
+  }, [groupsTwoColumn, screen, groups, selectedGroupId]);
   // 261222_53 B안: 여행 상세는 탭바 대신 아래 버튼 줄(시안 trip .foot) → 탭바 숨김
   const shouldShowBottomNavigation = !['create-group', 'edit-group', 'create-trip', 'edit-trip', 'add-expense', 'edit-expense', 'settlement', 'trip-bet', 'trip'].includes(screen);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
@@ -2979,19 +2999,23 @@ function AppContent() {
     }
   };
 
+  // 261222_54a B안 규격 8-12 첫 안내: 하늘 40% → 제목 → 설명 → 긴 버튼 "친구 ID로 찾기" → 작은 글자 버튼 "내 ID 공유", "나중에 할게요"
   const renderFriendIntro = () => (
     <SafeAreaView style={styles.safeArea}>
-      <View style={styles.authGateHeader}><BrandLogo editorial />{renderBellButton(true)}</View>
-      <View style={styles.friendIntroContent}>
-        <Text style={styles.eyebrow}>TOGETHER</Text>
-        <GlassText style={styles.screenTitle}>친구와 함께 시작해요</GlassText>
-        <Text style={styles.screenDescription}>친구를 연결해 두면 모임을 만들 때 목록에서 여러 명을 쉽게 고를 수 있어요.</Text>
-        <PrimaryButton title="친구 ID로 찾기" onPress={() => { void finishFriendIntro('find'); }} />
-        <SecondaryButton title="내 ID 공유" onPress={() => { void finishFriendIntro('share'); }} />
-        <Pressable style={styles.authModeSwitch} onPress={() => { void finishFriendIntro('home'); }} accessibilityRole="button">
-          <Text style={styles.authModeSwitchAction}>나중에 할게요</Text>
-        </Pressable>
-        <Text style={styles.friendIntroHint}>언제든 하단 친구 탭과 내 계정에서 친구를 관리할 수 있어요.</Text>
+      <ScrollView contentContainerStyle={styles.bIntroContent}>
+        <SkyBand style={{ height: Math.round(windowSize.height * 0.4) }} />
+        <View style={[styles.bCol, styles.bLeadAfterSky]}>
+          <Text style={styles.bTitle} accessibilityRole="header">친구와 함께 시작해요</Text>
+          <Text style={styles.bMetaCenter}>친구를 연결해 두면 모임을 만들 때 목록에서 여러 명을 쉽게 고를 수 있어요.</Text>
+          <PrimaryAction label="친구 ID로 찾기" onPress={() => { void finishFriendIntro('find'); }} style={styles.bLong} />
+          <SmallAction label="내 ID 공유" floating={false} onPress={() => { void finishFriendIntro('share'); }} />
+          <SmallAction label="나중에 할게요" floating={false} onPress={() => { void finishFriendIntro('home'); }} />
+          <Text style={styles.bSmallCenter}>언제든 하단 친구 탭과 내 계정에서 친구를 관리할 수 있어요.</Text>
+        </View>
+      </ScrollView>
+      <View style={[styles.headerBar, styles.headerBarPrimary, { top: 0 }]} pointerEvents="box-none">
+        <ThemeOverride theme={photoChromeTheme(theme)}><BrandLogo editorial /></ThemeOverride>
+        <View style={styles.headerActions}><ThemeOverride theme={photoChromeTheme(theme)}><WithAppStyles render={(hs) => renderBellButton(false, hs)} /></ThemeOverride></View>
       </View>
     </SafeAreaView>
   );
@@ -3057,36 +3081,42 @@ function AppContent() {
     }
   };
 
+  // 261222_54a B안 규격 8-14 이 휴대폰 기록 이전: 제목 → 상태 → 본인 항목(하나만 고르는 목록) → 스위치 줄 → 안내 → 긴 버튼. 진행 중 막대
   const renderLegacyPreview = () => {
-    if (legacyMigration === 'error') return <GlassCard style={styles.accountCard}>
-      <Text style={styles.accountRowDescription}>이 기기의 기존 기록 또는 이전 상태를 읽지 못했습니다.</Text>
-      <SecondaryButton title="다시 읽기" compact onPress={retryLegacyMigrationLoad} />
-    </GlassCard>;
+    if (legacyMigration === 'error') return <View style={[styles.bCol, styles.bBandTop]}>
+      <InlineBand tone="danger" text="이 기기의 기존 기록 또는 이전 상태를 읽지 못했습니다." action={<SmallAction label="다시 읽기" accent floating={false} onPress={retryLegacyMigrationLoad} />} />
+    </View>;
     if (!legacyMigration?.groups.length) return null;
     const preview = previewLocalMigration(legacyMigration.groups);
-    return <GlassCard style={styles.accountCard}>
-      <Text style={styles.cardTitle}>이 휴대폰에 보관된 기록</Text>
-      <Text style={styles.cardDescription}>모임 {preview.groups}개 · 여행 {preview.trips}건 · 지출 {preview.expenses}건 · 사진 {preview.photos}장</Text>
-      <Text style={styles.cardDescription}>여행 종료 {preview.ended}건 · 정산 완료 {preview.settled}건</Text>
-      {legacyMigration.groups.map((item) => <Text key={item.id} style={styles.helperText}>{item.name} · 여행 {item.trips.length}건</Text>)}
-    </GlassCard>;
+    return <View style={[styles.bCol, styles.bSection]}>
+      <BSectionHead title="이 휴대폰에 보관된 기록" />
+      <Text style={styles.bMetaCenter}>모임 {preview.groups}개 · 여행 {preview.trips}건 · 지출 {preview.expenses}건 · 사진 {preview.photos}장</Text>
+      <Text style={styles.bMetaCenter}>여행 종료 {preview.ended}건 · 정산 완료 {preview.settled}건</Text>
+      {legacyMigration.groups.map((item) => <Text key={item.id} style={styles.bSmallCenter}>{item.name} · 여행 {item.trips.length}건</Text>)}
+    </View>;
   };
 
   const renderLocalMigration = () => {
     if (migrationUser !== authUser?.id) return null;
-    if (!legacyMigration) return <ActivityIndicator color={theme.primary} />;
-    if (legacyMigration === 'error') return renderLegacyPreview();
+    const lead = (meta?: string) => (
+      <View style={[styles.bCol, styles.bPageLead]}>
+        <Text style={styles.bTitle} accessibilityRole="header">휴대폰 기록 이전</Text>
+        {meta ? <Text style={styles.bMetaCenter}>{meta}</Text> : null}
+      </View>
+    );
+    if (!legacyMigration) return <>{lead()}<View style={[styles.bCol, styles.bBandTop]}><View style={styles.bSkeletonRow} accessibilityLabel="기록 확인 중" /></View></>;
+    if (legacyMigration === 'error') return <>{lead()}{renderLegacyPreview()}</>;
     const { groups: originals, job } = legacyMigration;
     if (job && job.userId !== authUser?.id) {
-      return <GlassSurface kind="panel" style={styles.statusPanel}><Text style={[styles.cardDescription, styles.statusPanelText]}>다른 계정으로 시작한 이전입니다. 해당 계정으로 로그인하면 진행 상태를 확인할 수 있습니다.</Text></GlassSurface>;
+      return lead('다른 계정으로 시작한 이전입니다. 해당 계정으로 로그인하면 진행 상태를 확인할 수 있습니다.');
     }
-    if (!originals.length) return <GlassSurface kind="panel" style={styles.statusPanel}><Text style={[styles.cardDescription, styles.statusPanelText]}>이전할 기존 기록이 없습니다.</Text></GlassSurface>;
+    if (!originals.length) return lead('이전할 기존 기록이 없습니다.');
     if (job?.complete) return <>
-      <GlassSurface kind="panel" style={styles.pageIntroPanel}>
-        <GlassText style={styles.screenTitle}>이전을 완료했습니다</GlassText>
-        <Text style={[styles.screenDescription, styles.pageIntroDescription]}>서버에서 기록을 확인했습니다. 기존 기록과 사진 원본은 이 휴대폰에 보관됩니다.</Text>
-      </GlassSurface>
-      <PrimaryButton title="내 모임 열기" onPress={() => setScreen('groups')} />
+      {lead()}
+      <View style={[styles.bCol, styles.bBandTop]}>
+        <InlineBand tone="success" text="이전을 완료했습니다. 서버에서 기록을 확인했습니다. 기존 기록과 사진 원본은 이 휴대폰에 보관됩니다." />
+        <PrimaryAction label="내 모임 열기" onPress={() => setScreen('groups')} style={styles.bLong} />
+      </View>
     </>;
 
     const photoCount = previewLocalMigration(originals).photos;
@@ -3094,317 +3124,322 @@ function AppContent() {
       setMigrationChoices((current) => new Map(current).set(groupId, choice));
     };
     const progress = job ? Object.values(job.photoProgress) : [];
+    const uploaded = progress.filter(({ status }) => status === 'uploaded').length;
+    const failed = progress.filter(({ status }) => status === 'failed').length;
+    const bar = job?.includePhotos ? migrationProgress(uploaded, localMigrationPhotos(job).length) : null;
     return <>
-      {/* 제목은 머리줄 제목 알약(headerContext), 설명은 유리 판 안(261221_29) */}
-      <GlassSurface kind="panel" style={styles.statusPanel}><Text style={[styles.cardDescription, styles.statusPanelText]}>받을 계정은 {authUser?.email ?? ownerNickname}입니다. 옮긴 모임의 소유자는 이 계정이며, 기존 멤버는 초대를 수락한 뒤 계정이 연결됩니다.</Text></GlassSurface>
+      {lead(`받을 계정은 ${authUser?.email ?? ownerNickname}입니다. 옮긴 모임의 소유자는 이 계정이며, 기존 멤버는 초대를 수락한 뒤 계정이 연결됩니다.`)}
       {renderLegacyPreview()}
-      {job ? <GlassCard style={styles.accountCard}>
-        <Text style={styles.cardTitle}>선택한 이전 범위</Text>
-        <Text style={styles.cardDescription}>
+      {job ? <View style={[styles.bCol, styles.bSection]}>
+        <BSectionHead title="선택한 이전 범위" />
+        <Text style={styles.bMetaCenter}>
           {job.includePhotos ? `사진 ${localMigrationPhotos(job).length}장 · 위치 ${job.includeLocation ? '포함' : '제외'}` : '사진은 이 휴대폰에 보관'}
         </Text>
-        {job.includePhotos ? <Text style={styles.cardDescription} accessibilityLiveRegion="polite">
-          업로드 {progress.filter(({ status }) => status === 'uploaded').length}장 · 실패 {progress.filter(({ status }) => status === 'failed').length}장
-        </Text> : null}
-        {job.groups.map((item) => <Text key={item.id} style={styles.helperText}>
+        {bar ? <>
+          <Text style={styles.bMetaCenter} accessibilityLiveRegion="polite">{bar.line}{failed ? ` · 실패 ${failed}장` : ''}</Text>
+          <View style={styles.bProgressTrack} accessibilityRole="progressbar" accessibilityValue={{ min: 0, max: 100, now: Math.round(bar.ratio * 100) }}>
+            <View style={[styles.bProgressFill, { width: `${Math.round(bar.ratio * 100)}%` }]} />
+          </View>
+        </> : null}
+        {job.groups.map((item) => <Text key={item.id} style={styles.bSmallCenter}>
           {item.name} · 소유자 {item.members.find(({ id }) => id === item.ownerMemberId)?.name}
         </Text>)}
-      </GlassCard> : <>
+      </View> : <>
         {originals.map((item) => {
           const choice = migrationChoices.get(item.id);
-          return <GlassCard row key={item.id} style={styles.accountCard}>
-            <Text style={styles.cardTitle}>{item.name}</Text>
-            <Text style={styles.fieldLabel}>소유자로 연결할 본인 항목</Text>
-            {item.members.map((member, index) => {
-              const selected = choice && 'memberId' in choice && choice.memberId === member.id;
-              return <Pressable key={member.id} disabled={migrationBusy} accessibilityRole="radio" accessibilityState={{ checked: Boolean(selected) }}
-                onPress={() => chosen(item.id, { memberId: member.id })} style={styles.accountToggleRow}>
-                <Text style={styles.accountRowTitle}>{selected ? '●' : '○'} {index + 1}. {member.name}</Text>
-              </Pressable>;
-            })}
-            <Pressable disabled={migrationBusy} accessibilityRole="radio" accessibilityState={{ checked: Boolean(choice && 'newName' in choice) }}
-              onPress={() => chosen(item.id, { newName: '' })} style={styles.accountToggleRow}>
-              <Text style={styles.accountRowTitle}>{choice && 'newName' in choice ? '●' : '○'} 새 본인 항목 추가</Text>
-            </Pressable>
-            {choice && 'newName' in choice ? <Field label="추가할 본인 이름" placeholder="이름 입력" editable={!migrationBusy}
-              value={choice.newName} onChangeText={(newName) => chosen(item.id, { newName })} /> : null}
-          </GlassCard>;
+          return <View key={item.id} style={styles.bSection}>
+            <View style={styles.bCol}><BSectionHead title={item.name} /></View>
+            <Text style={[styles.bPickLabel, styles.bCol]}>소유자로 연결할 본인 항목</Text>
+            <View accessibilityRole="radiogroup">
+              {item.members.map((member, index) => (
+                <BCheckRow key={member.id} disabled={migrationBusy} label={`${index + 1}. ${member.name}`}
+                  checked={Boolean(choice && 'memberId' in choice && choice.memberId === member.id)}
+                  onPress={() => chosen(item.id, { memberId: member.id })} />
+              ))}
+              <BCheckRow disabled={migrationBusy} label="새 본인 항목 추가" checked={Boolean(choice && 'newName' in choice)} onPress={() => chosen(item.id, { newName: '' })} />
+            </View>
+            {choice && 'newName' in choice ? <View style={styles.bCol}><Field flat label="추가할 본인 이름" placeholder="이름 입력" editable={!migrationBusy}
+              value={choice.newName} onChangeText={(newName) => chosen(item.id, { newName })} /></View> : null}
+          </View>;
         })}
-        {photoCount > 0 ? <GlassCard style={styles.accountCard}>
-          <Pressable disabled={migrationBusy} accessibilityRole="checkbox" accessibilityState={{ checked: migrationPhotos }}
-            onPress={() => { setMigrationPhotos(!migrationPhotos); setMigrationLocation(false); }} style={styles.accountToggleRow}>
-            <Text style={styles.accountRowTitle}>{migrationPhotos ? '☑' : '☐'} 사진 {photoCount}장을 비공개 서버에 저장</Text>
-          </Pressable>
+        {photoCount > 0 ? <View style={styles.bSection}>
+          <BSwitchRow label={`사진 ${photoCount}장을 비공개 서버에 저장`} checked={migrationPhotos} disabled={migrationBusy}
+            onPress={() => { setMigrationPhotos(!migrationPhotos); setMigrationLocation(false); }} />
           {migrationPhotos ? <>
-            <Pressable disabled={migrationBusy} accessibilityRole="checkbox" accessibilityState={{ checked: migrationLocation }}
-              onPress={() => setMigrationLocation(!migrationLocation)} style={styles.accountToggleRow}>
-              <Text style={styles.accountRowTitle}>{migrationLocation ? '☑' : '☐'} 사진에 포함된 위치 정보도 저장</Text>
-            </Pressable>
-            <Text style={styles.helperText}>위치를 제외하면 JPEG·PNG·WebP 복사본에서 위치 메타데이터를 제거합니다. HEIC·HEIF 원본을 올리려면 위치 포함을 선택해야 합니다.</Text>
+            <BSwitchRow label="사진에 포함된 위치 정보도 저장" checked={migrationLocation} disabled={migrationBusy} onPress={() => setMigrationLocation(!migrationLocation)} />
+            <Text style={[styles.bSmallCenter, styles.bCol]}>위치를 제외하면 JPEG·PNG·WebP 복사본에서 위치 메타데이터를 제거합니다. HEIC·HEIF 원본을 올리려면 위치 포함을 선택해야 합니다.</Text>
           </> : null}
-        </GlassCard> : null}
+        </View> : null}
       </>}
-      <GlassSurface kind="panel" style={styles.statusPanel}><Text style={[styles.cardDescription, styles.statusPanelText]}>이전 중이나 완료 후에도 기존 기록과 원본 사진은 이 휴대폰에 보관됩니다.</Text></GlassSurface>
-      {migrationError ? <Text style={styles.formError} accessibilityLiveRegion="polite">{migrationError}</Text> : null}
-      <PrimaryButton title={migrationBusy ? '이전 및 서버 확인 중…' : job ? '이전 다시 시도' : '이 계정으로 이전 시작'}
-        disabled={migrationBusy || (!job && originals.some((item) => !migrationChoices.has(item.id)))}
-        onPress={() => { Keyboard.dismiss(); void startLocalMigration(); }} />
+      <View style={[styles.bCol, styles.bSection]}>
+        <Text style={styles.bSmallCenter}>이전 중이나 완료 후에도 기존 기록과 원본 사진은 이 휴대폰에 보관됩니다.</Text>
+        {migrationError ? <View style={styles.bBandGap}><InlineBand tone="danger" text={migrationError} /></View> : null}
+        <PrimaryAction label={migrationBusy ? '이전 및 서버 확인 중…' : job ? '이전 다시 시도' : '이 계정으로 이전 시작'}
+          busy={migrationBusy}
+          disabled={!job && originals.some((item) => !migrationChoices.has(item.id))}
+          onPress={() => { Keyboard.dismiss(); void startLocalMigration(); }} style={styles.bLong} />
+      </View>
     </>;
   };
 
-  const renderAccountPanel = () => (
+  // 261222_54a B안 규격 8-14 내 계정·설정: 사진 원 96 → 닉네임 → 이메일 → 사진 버튼 → 프로필 → 내 ID → 화면 테마 → 알림 → 기록 이전 → 로그아웃
+  const renderAccountPanel = () => {
+    const nicknameUnchanged = nicknameDraft.trim() === (socialProfile?.nickname ?? '').trim();
+    return (
     <>
-      <GlassCard style={styles.accountProfileCard}>
-        <Pressable style={styles.accountAvatar} onPress={() => { void chooseProfilePhoto(); }} disabled={profilePhotoBusy} accessibilityRole="button" accessibilityLabel={profilePhotoUri ? '프로필 사진 변경' : '프로필 사진 추가'}>
-          {profilePhotoUri ? <Image source={{ uri: profilePhotoUri }} style={styles.accountAvatarImage} /> : <Text style={styles.accountAvatarText}>{socialProfile?.nickname?.slice(0, 1) ?? '모'}</Text>}
-          <View style={styles.accountAvatarEditBadge}><Text style={styles.accountAvatarEditText}>{profilePhotoBusy ? '…' : '+'}</Text></View>
+      <View style={[styles.bCol, styles.bPageLead]}>
+        <Pressable onPress={() => { void chooseProfilePhoto(); }} disabled={profilePhotoBusy} style={styles.bAvatarPress} accessibilityRole="button" accessibilityLabel={profilePhotoUri ? '프로필 사진 변경' : '프로필 사진 추가'}>
+          <BAvatar name={socialProfile?.nickname ?? '모'} uri={profilePhotoUri} size={ROW.avatarL} textSize={ROW.avatarLText} />
         </Pressable>
-        <View style={styles.accountIdentity}>
-          <Text style={styles.accountProfileName}>{socialProfile?.nickname ?? '내 프로필'}</Text>
-          <Text style={styles.accountEmail}>{authUser?.email ?? '이메일 정보 없음'}</Text>
-          <View style={styles.accountPhotoActions}>
-            <Pressable onPress={() => { void chooseProfilePhoto(); }} disabled={profilePhotoBusy} style={styles.accountPhotoAction} accessibilityRole="button">
-              <Text style={styles.accountPhotoActionText}>{profilePhotoBusy ? '사진 저장 중…' : profilePhotoUri ? '사진 변경' : '사진 추가'}</Text>
-            </Pressable>
-            {profilePhotoUri ? <Pressable onPress={removeProfilePhoto} disabled={profilePhotoBusy} style={styles.accountPhotoAction} accessibilityRole="button"><Text style={styles.accountPhotoRemoveText}>삭제</Text></Pressable> : null}
+        <Text style={[styles.bTitle, styles.bTitleAfterAvatar]} accessibilityRole="header">{socialProfile?.nickname ?? '내 프로필'}</Text>
+        <Text style={styles.bSmallCenterTight}>{authUser?.email ?? '이메일 정보 없음'}</Text>
+        <View style={styles.bSmallRow}>
+          <SmallAction label={profilePhotoBusy ? '사진 저장 중…' : profilePhotoUri ? '사진 변경' : '사진 추가'} floating={false} disabled={profilePhotoBusy} onPress={() => { void chooseProfilePhoto(); }} />
+          {profilePhotoUri ? <SmallAction label="삭제" accessibilityLabel="프로필 사진 삭제" danger floating={false} disabled={profilePhotoBusy} onPress={removeProfilePhoto} /> : null}
+        </View>
+        <Text style={styles.bSmallCenterTight}>사진은 이 기기에 저장돼요.</Text>
+      </View>
+
+      <View style={[styles.bCol, styles.bSection]}>
+        <BSectionHead title="프로필" />
+        <View style={styles.bEntryRow}>
+          <View style={styles.bEntryField}><Field flat label="닉네임" value={nicknameDraft} onChangeText={updateNicknameDraft} placeholder="닉네임" /></View>
+          <SmallAction label={profileBusy ? '저장 중…' : '저장'} accessibilityLabel="닉네임 저장" floating={false} disabled={profileBusy || nicknameUnchanged} onPress={() => { void submitProfile(); }} style={styles.bEntryAction} />
+        </View>
+        {nicknameMessage ? <Text style={[styles.bRowSmall, nicknameCheckState === 'available' ? styles.bSuccessText : nicknameCheckState === 'checking' ? null : styles.bDangerText]} accessibilityLiveRegion="polite">{nicknameMessage}</Text> : null}
+      </View>
+
+      <View style={styles.bSection}>
+        <View style={styles.bCol}>
+          <BSectionHead title="내 ID" />
+          <Text style={styles.bIdText} selectable>{socialProfile?.friend_code ?? '불러오는 중…'}</Text>
+          <Text style={styles.bSmallCenterTight}>친구가 이 ID로 나를 찾아 친구 요청을 보낼 수 있어요.</Text>
+          <SmallAction label="공유" accessibilityLabel="내 ID 공유" floating={false} onPress={shareMyFriendId} />
+        </View>
+        <BListRow style={styles.bRowCol} title="친구 관리" sub="친구 찾기와 요청 확인" chevron onPress={() => openFriends()} />
+      </View>
+
+      <View style={styles.bSection}>
+        <View style={styles.bCol}><BSectionHead title="화면 테마" /></View>
+        <ThemePickerCard />
+      </View>
+
+      <View style={styles.bSection}>
+        <View style={styles.bCol}><BSectionHead title="알림" /></View>
+        <BSwitchRow label="알림 받기" sub="친구, 모임, 정산 기기 알림 설정" checked={notificationsEnabled} disabled={profileBusy} onPress={() => { void toggleNotifications(); }} />
+        <ExpenseReminderSettingsRows settings={expenseReminderSettings} notificationsEnabled={notificationsEnabled} onChange={changeExpenseReminderSettings} />
+        {pushMessage ? <Text style={[styles.bSmallCenter, styles.bCol]} accessibilityLiveRegion="polite">{pushMessage}</Text> : null}
+      </View>
+
+      <View style={styles.bSection}>
+        {legacyMigration === 'error' || legacyMigration?.groups.length ? (
+          <BListRow style={styles.bRowCol} title="이 휴대폰 기록 이전" chevron onPress={openLocalMigration} />
+        ) : null}
+        <SmallAction label={authBusy ? '로그아웃 중…' : '로그아웃'} floating={false} disabled={authBusy} onPress={() => { void signOut(); }} />
+        <Text style={[styles.bSmallCenter, styles.bCol]}>여행 기록은 현재 이 기기에 저장돼요.</Text>
+      </View>
+    </>
+    );
+  };
+
+  // 261222_54a B안 규격 8-13 알림: 제목 → 모임 알림(↻) → 친구 알림. 줄 사이 8, 선 없음. 읽지 않음 = 왼쪽 8 점 accent + 제목 굵게
+  const renderNotificationsPanel = () => {
+    const allEmpty = groupNotificationState === 'ready' && groupNotifications.length === 0 && notificationState === 'ready' && friendNotifications.length === 0;
+    const row = (key: string, opts: { title: string; body: string; date: string; read: boolean; onPress: () => void; label: string; actions?: ReactNode }) => (
+      <View key={key} style={styles.bNoticeRow}>
+        <Pressable onPress={opts.onPress} style={({ pressed }) => [styles.bNoticeMain, pressed && styles.bPressed]} accessibilityRole="button" accessibilityLabel={opts.label}>
+          <View style={styles.bNoticeDotSlot}>{opts.read ? null : <View style={styles.bNoticeDot} />}</View>
+          <View style={styles.bListMain}>
+            <Text style={[styles.bRowName, !opts.read && styles.bNoticeUnread]}>{opts.title}</Text>
+            <Text style={styles.bRowMeta}>{opts.body}</Text>
+            <Text style={styles.bRowSmall}>{opts.date}</Text>
           </View>
-          <Text style={styles.accountPhotoHint}>사진은 이 기기에 저장돼요.</Text>
-        </View>
-      </GlassCard>
-
-      <SectionHeadingPill style={styles.accountSectionHeadingPill}><Text style={styles.accountSectionHeading} accessibilityRole="header">프로필</Text></SectionHeadingPill>
-      <GlassCard style={styles.accountSettingsCard}>
-        <Text style={styles.fieldLabel}>닉네임</Text>
-        <Field label="변경할 닉네임" value={nicknameDraft} onChangeText={updateNicknameDraft} placeholder="닉네임" />
-        {nicknameMessage ? <Text style={nicknameCheckState === 'available' ? styles.formSuccess : nicknameCheckState === 'checking' ? styles.nicknameCheckPending : styles.nicknameCheckError}>{nicknameMessage}</Text> : null}
-        <PrimaryButton title={profileBusy ? '저장 중…' : '저장'} onPress={() => { void submitProfile(); }} compact accountCompact />
-      </GlassCard>
-
-      <SectionHeadingPill style={styles.accountSectionHeadingPill}><Text style={styles.accountSectionHeading} accessibilityRole="header">친구 연결</Text></SectionHeadingPill>
-      <GlassCard style={styles.accountSettingsCard}>
-        <Text style={styles.accountRowTitle}>내 ID</Text>
-        <Text style={styles.accountRowDescription}>친구가 이 ID로 나를 찾아 친구 요청을 보낼 수 있어요.</Text>
-        <View style={styles.friendCodeShareRow}>
-          <View style={styles.friendCodeValue}><Text style={styles.friendCodeText}>{socialProfile?.friend_code ?? '불러오는 중…'}</Text></View>
-          <SecondaryButton title="공유" compact accountCompact onPress={shareMyFriendId} />
-        </View>
-        <View style={styles.accountDivider} />
-        <Pressable style={styles.accountNavigationRow} onPress={() => openFriends()} accessibilityRole="button">
-          <View><Text style={styles.accountRowTitle}>친구 관리</Text><Text style={styles.accountRowDescription}>친구 찾기와 요청 확인</Text></View>
-          <Text style={styles.accountChevron}>›</Text>
         </Pressable>
-      </GlassCard>
-
-      <SectionHeadingPill style={styles.accountSectionHeadingPill}><Text style={styles.accountSectionHeading} accessibilityRole="header">앱 설정</Text></SectionHeadingPill>
-      <GlassCard style={styles.accountSettingsCard}>
-        <Pressable
-          style={styles.accountToggleRow}
-          onPress={() => { void toggleNotifications(); }}
-          disabled={profileBusy}
-          accessibilityRole="switch"
-          accessibilityState={{ checked: notificationsEnabled }}
-        >
-          <View style={styles.accountToggleCopy}><Text style={styles.accountRowTitle}>알림 받기</Text><Text style={styles.accountRowDescription}>친구, 모임, 정산 기기 알림 설정</Text></View>
-          <GlassToggle checked={notificationsEnabled} />
-        </Pressable>
-        <ExpenseReminderSettingsRows settings={expenseReminderSettings} notificationsEnabled={notificationsEnabled} onChange={changeExpenseReminderSettings} Chip={ChoiceChip} />
-        {pushMessage ? <Text style={styles.accountFootnote} accessibilityLiveRegion="polite">{pushMessage}</Text> : null}
-      </GlassCard>
-
-      <SectionHeadingPill style={styles.accountSectionHeadingPill}><Text style={styles.accountSectionHeading} accessibilityRole="header">화면 테마</Text></SectionHeadingPill>
-      <ThemePickerCard />
-      {/* 261222_52 B안: 유리 효과가 없어 "유리 효과 줄이기" 카드는 숨김(GlassReduceToggleCard는 남김) */}
-
-      {legacyMigration === 'error' || legacyMigration?.groups.length ? (
-        <SecondaryButton title="이 휴대폰 기록 이전" onPress={openLocalMigration} />
-      ) : null}
-      <GlassButton tone="secondary" style={styles.logoutButton} onPress={() => { void signOut(); }} disabled={authBusy} showDisabled={false}>
-        <Text style={styles.logoutButtonText}>{authBusy ? '로그아웃 중…' : '로그아웃'}</Text>
-      </GlassButton>
-      <GlassSurface kind="panel" style={styles.statusPanel}><Text style={[styles.cardDescription, styles.statusPanelText]}>여행 기록은 현재 이 기기에 저장돼요.</Text></GlassSurface>
-    </>
-  );
-
-  const renderNotificationsPanel = () => (
+        {opts.actions ? <View style={styles.bNoticeActions}>{opts.actions}</View> : null}
+      </View>
+    );
+    return (
     <>
-      {/* 제목은 머리줄 제목 알약(headerContext '알림')(261221_29) */}
-      <SectionTitle title="모임 알림" trailing={groupNotifications.length ? `${groupNotifications.length}개` : undefined} onRefresh={() => { void refreshGroupNotifications(); }} />
-      {groupNotificationState === 'loading' ? <ActivityIndicator color={theme.primary} style={{ marginVertical: 12 }} /> : null}
-      {groupNotificationState === 'error' ? <GlassCard style={styles.accountCard}><Text style={styles.accountRowDescription}>모임 알림을 불러오지 못했어요.</Text><SecondaryButton title="다시 시도" compact onPress={() => { void refreshGroupNotifications(); }} /></GlassCard> : null}
-      {groupNotificationState === 'ready' && groupNotifications.length === 0 ? <GlassSurface kind="panel" style={styles.statusPanel}><Text style={[styles.cardDescription, styles.statusPanelText]}>새 모임 알림이 없어요.</Text></GlassSurface> : null}
-      {groupNotificationState === 'ready' && groupNotifications.map((notification) => {
-        const isInvitation = notification.type === 'group_invitation';
-        const isAccepted = notification.type === 'invitation_accepted';
-        const isTripStarted = notification.type === 'trip_started';
-        const isTripCreated = notification.type === 'trip_created';
-        const isTripStartPrompt = notification.type === 'trip_start_prompt';
-        const isSettlementRequested = notification.type === 'settlement_requested';
-        const promptGroup = isTripStartPrompt ? groups.find((item) => item.id === notification.groupId) : undefined;
-        const promptMemberId = promptGroup && authUser?.id
-          ? Object.entries(remoteMemberAccounts[promptGroup.id] ?? {}).find(([, userId]) => userId === authUser.id)?.[0]
-          : undefined;
-        const canStartPromptTrip = Boolean(authUser && promptMemberId && remoteGroupSnapshotState === 'ready' && remoteMemberStatuses[notification.groupId]?.[promptMemberId] === 'active');
-        if (isTripStartPrompt && !canStartPromptTrip) return null;
-        const title = isSettlementRequested ? '정산 요청' : isTripStartPrompt ? '여행 시작할까요?' : isTripCreated ? '새 여행이 추가됐어요' : isTripStarted ? '여행 시작' : isInvitation ? '모임 초대' : isAccepted ? '초대 수락' : '모임 탈퇴';
-        const body = isSettlementRequested
-          ? `${notification.memberName}님이 ${notification.groupName} 모임의 ${notification.tripName} 정산을 요청했어요. 보낼 금액을 확인해 주세요.`
-          : isTripCreated
-          ? `${notification.groupName} 모임에 ${notification.tripName} 여행이 추가됐어요. 여행 상세를 확인해 보세요.`
-          : isTripStarted
-          ? `${notification.tripName} 여행이 시작됐어요.`
-          : isTripStartPrompt
-            ? `${notification.tripName} 여행 예정일이에요. 시작하려면 아래 버튼을 눌러 주세요.`
-          : isInvitation
-            ? notification.groupName + ' 모임에 ' + notification.memberName + ' 이름으로 초대됐어요. 모임 탭에서 내용을 확인하고 수락할 수 있어요.'
-            : isAccepted
-              ? notification.groupName + ' 모임 초대를 ' + notification.memberName + '님이 수락했어요.'
-              : notification.groupName + '에서 ' + notification.memberName + '님이 탈퇴했어요.';
-        const isRead = Boolean(notification.readAt);
-        return <GlassCard row key={notification.id} style={styles.notificationCard}>
-          <Pressable onPress={() => { void openGroupNotification(notification); }} style={styles.notificationEntry} accessibilityRole="button" accessibilityLabel={title + ': ' + body + (isRead ? ', 읽음' : ', 읽지 않음')}>
-            <View style={styles.notificationCopy}>
-              <View style={styles.notificationTitleRow}>{!isRead ? <View style={styles.notificationUnreadDot} /> : null}<Text style={[styles.notificationTitle, isRead && styles.notificationTitleRead]}>{title}</Text>{!isRead ? <Text style={styles.notificationStatus}>읽지 않음</Text> : null}</View>
-              <Text style={styles.notificationBody}>{body}</Text>
-              <Text style={styles.notificationDate}>{new Date(notification.createdAt).toLocaleString('ko-KR')}</Text>
-            </View>
-            {isInvitation ? <Text style={styles.groupInvitationAcceptText}>초대 확인</Text> : isSettlementRequested ? <Text style={styles.groupInvitationAcceptText}>정산 확인</Text> : isTripStartPrompt ? <Text style={styles.groupInvitationAcceptText}>여행 시작</Text> : <Text style={styles.accountChevron}>›</Text>}
-          </Pressable>
-          {isTripStartPrompt ? <View style={styles.notificationActions}><PrimaryButton title="여행 시작" compact disabled={tripStartBusy} onPress={() => { void markGroupNotificationAsRead(notification.id); confirmStartTrip(notification.groupDbId, notification.groupId, notification.tripId); }} /></View> : null}
-        </GlassCard>;
-      })}
-      {notificationState === 'loading' ? <ActivityIndicator color={theme.primary} style={{ marginTop: 30 }} /> : null}
-      {notificationState === 'error' ? <GlassCard style={styles.accountCard}>
-        <Text style={styles.accountRowDescription}>{notificationMessage}</Text>
-        <SecondaryButton title="다시 시도" compact onPress={() => { void refreshFriendNotifications(); }} />
-      </GlassCard> : null}
-      {notificationState === 'ready' && friendNotifications.length === 0 ? <GlassCard style={styles.accountCard}>
-        <Text style={styles.friendEmptyTitle}>아직 알림이 없어요</Text>
-        <Text style={styles.accountRowDescription}>친구 요청이 오거나 수락되면 여기에 표시돼요.</Text>
-      </GlassCard> : null}
-      {notificationState === 'ready' && friendNotifications.map((notification) => {
-        const pendingRequest = notification.kind === 'friend_request'
-          ? socialData?.requests.find((request) => request.id === notification.source_request_id && request.direction === 'incoming')
-          : null;
-        const isFriend = (socialData?.friends ?? []).some((friend) => friend.user_id === notification.actor_user_id);
-        return <GlassCard row key={notification.id} style={styles.notificationCard}>
-          <Pressable onPress={() => openFriendNotification(notification)} style={styles.notificationEntry} accessibilityRole="button" accessibilityLabel={`${notification.actor_nickname}님의 ${notification.kind === 'friend_request' ? '친구 요청' : '친구 수락'} 알림${notification.read_at ? '' : ', 읽지 않음'}`}>
-            <View style={styles.notificationCopy}>
-              <View style={styles.notificationTitleRow}>
-                {!notification.read_at ? <View style={styles.notificationUnreadDot} /> : null}
-                <Text style={[styles.notificationTitle, Boolean(notification.read_at) && styles.notificationTitleRead]}>{notification.kind === 'friend_request' ? '친구 요청' : '친구 요청 수락'}</Text>
-              </View>
-              <Text style={styles.notificationBody}>{notification.kind === 'friend_request'
-                ? `${notification.actor_nickname}님이 친구 요청을 보냈어요.`
-                : `${notification.actor_nickname}님이 친구 요청을 수락했어요.`}</Text>
-              <Text style={styles.notificationDate}>{new Date(notification.created_at).toLocaleString('ko-KR')}</Text>
-            </View>
-            <Text style={styles.accountChevron}>›</Text>
-          </Pressable>
-          {pendingRequest ? <View style={styles.notificationActions}>
-            <SecondaryButton title="수락" compact disabled={friendBusy} onPress={() => { void handleFriendRequest(pendingRequest.id, true, notification.id); }} />
-            <Pressable onPress={() => { void handleFriendRequest(pendingRequest.id, false, notification.id); }} disabled={friendBusy} style={styles.rejectAction} accessibilityRole="button"><Text style={styles.rejectActionText}>거절</Text></Pressable>
-          </View> : notification.kind === 'friend_request' ? <Text style={styles.notificationStatus}>{isFriend ? '이미 친구가 되었어요.' : '요청을 처리했거나 취소했어요.'}</Text> : null}
-        </GlassCard>;
-      })}
-      {notificationState === 'ready' && notificationMessage ? <GlassSurface kind="panel" style={styles.statusPanel}><Text style={[styles.cardDescription, styles.statusPanelText]} accessibilityLiveRegion="polite">{notificationMessage}</Text></GlassSurface> : null}
+      <View style={[styles.bCol, styles.bPageLead]}>
+        <Text style={styles.bTitle} accessibilityRole="header">알림</Text>
+      </View>
+      {allEmpty ? <BEmpty title="아직 알림이 없어요" meta="친구 요청이나 모임 소식이 오면 여기에 표시돼요." /> : <>
+      <View style={styles.bSection}>
+        <View style={styles.bCol}><BSectionHead title="모임 알림" count={groupNotifications.length ? `${groupNotifications.length}개` : undefined} onRefresh={() => { void refreshGroupNotifications(); }} /></View>
+        {groupNotificationState === 'loading' ? <View style={styles.bCol}><View style={styles.bSkeletonRow} accessibilityLabel="모임 알림 불러오는 중" /></View> : null}
+        {groupNotificationState === 'error' ? <View style={styles.bCol}><InlineBand tone="danger" text="모임 알림을 불러오지 못했어요." action={<SmallAction label="다시 시도" accent floating={false} onPress={() => { void refreshGroupNotifications(); }} />} /></View> : null}
+        {groupNotificationState === 'ready' && groupNotifications.length === 0 ? <Text style={[styles.bMetaCenter, styles.bCol]}>새 모임 알림이 없어요.</Text> : null}
+        {groupNotificationState === 'ready' && groupNotifications.map((notification) => {
+          const isInvitation = notification.type === 'group_invitation';
+          const isAccepted = notification.type === 'invitation_accepted';
+          const isTripStarted = notification.type === 'trip_started';
+          const isTripCreated = notification.type === 'trip_created';
+          const isTripStartPrompt = notification.type === 'trip_start_prompt';
+          const isSettlementRequested = notification.type === 'settlement_requested';
+          const promptGroup = isTripStartPrompt ? groups.find((item) => item.id === notification.groupId) : undefined;
+          const promptMemberId = promptGroup && authUser?.id
+            ? Object.entries(remoteMemberAccounts[promptGroup.id] ?? {}).find(([, userId]) => userId === authUser.id)?.[0]
+            : undefined;
+          const canStartPromptTrip = Boolean(authUser && promptMemberId && remoteGroupSnapshotState === 'ready' && remoteMemberStatuses[notification.groupId]?.[promptMemberId] === 'active');
+          if (isTripStartPrompt && !canStartPromptTrip) return null;
+          const title = isSettlementRequested ? '정산 요청' : isTripStartPrompt ? '여행 시작할까요?' : isTripCreated ? '새 여행이 추가됐어요' : isTripStarted ? '여행 시작' : isInvitation ? '모임 초대' : isAccepted ? '초대 수락' : '모임 탈퇴';
+          const body = isSettlementRequested
+            ? `${notification.memberName}님이 ${notification.groupName} 모임의 ${notification.tripName} 정산을 요청했어요. 보낼 금액을 확인해 주세요.`
+            : isTripCreated
+            ? `${notification.groupName} 모임에 ${notification.tripName} 여행이 추가됐어요. 여행 상세를 확인해 보세요.`
+            : isTripStarted
+            ? `${notification.tripName} 여행이 시작됐어요.`
+            : isTripStartPrompt
+              ? `${notification.tripName} 여행 예정일이에요. 시작하려면 아래 버튼을 눌러 주세요.`
+            : isInvitation
+              ? notification.groupName + ' 모임에 ' + notification.memberName + ' 이름으로 초대됐어요. 모임 탭에서 내용을 확인하고 수락할 수 있어요.'
+              : isAccepted
+                ? notification.groupName + ' 모임 초대를 ' + notification.memberName + '님이 수락했어요.'
+                : notification.groupName + '에서 ' + notification.memberName + '님이 탈퇴했어요.';
+          const isRead = Boolean(notification.readAt);
+          const open = () => { void openGroupNotification(notification); };
+          return row(notification.id, {
+            title, body, read: isRead, onPress: open,
+            date: new Date(notification.createdAt).toLocaleString('ko-KR'),
+            label: title + ': ' + body + (isRead ? ', 읽음' : ', 읽지 않음'),
+            actions: isTripStartPrompt
+              ? <SmallAction label={tripStartBusy ? '여행 시작 중…' : '여행 시작'} accent floating={false} disabled={tripStartBusy} onPress={() => { void markGroupNotificationAsRead(notification.id); confirmStartTrip(notification.groupDbId, notification.groupId, notification.tripId); }} />
+              : isInvitation ? <SmallAction label="초대 확인" accent floating={false} onPress={open} />
+                : isSettlementRequested ? <SmallAction label="정산 확인" accent floating={false} onPress={open} /> : undefined,
+          });
+        })}
+      </View>
+      <View style={styles.bSection}>
+        <View style={styles.bCol}><BSectionHead title="친구 알림" count={friendNotifications.length ? `${friendNotifications.length}개` : undefined} /></View>
+        {notificationState === 'loading' ? <View style={styles.bCol}><View style={styles.bSkeletonRow} accessibilityLabel="친구 알림 불러오는 중" /></View> : null}
+        {notificationState === 'error' ? <View style={styles.bCol}><InlineBand tone="danger" text={notificationMessage || '알림을 불러오지 못했어요.'} action={<SmallAction label="다시 시도" accent floating={false} onPress={() => { void refreshFriendNotifications(); }} />} /></View> : null}
+        {notificationState === 'ready' && friendNotifications.length === 0 ? <Text style={[styles.bMetaCenter, styles.bCol]}>친구 요청이 오거나 수락되면 여기에 표시돼요.</Text> : null}
+        {notificationState === 'ready' && friendNotifications.map((notification) => {
+          const pendingRequest = notification.kind === 'friend_request'
+            ? socialData?.requests.find((request) => request.id === notification.source_request_id && request.direction === 'incoming')
+            : null;
+          const isFriend = (socialData?.friends ?? []).some((friend) => friend.user_id === notification.actor_user_id);
+          return row(notification.id, {
+            title: notification.kind === 'friend_request' ? '친구 요청' : '친구 요청 수락',
+            body: notification.kind === 'friend_request'
+              ? `${notification.actor_nickname}님이 친구 요청을 보냈어요.`
+              : `${notification.actor_nickname}님이 친구 요청을 수락했어요.`,
+            date: new Date(notification.created_at).toLocaleString('ko-KR'),
+            read: Boolean(notification.read_at),
+            onPress: () => openFriendNotification(notification),
+            label: `${notification.actor_nickname}님의 ${notification.kind === 'friend_request' ? '친구 요청' : '친구 수락'} 알림${notification.read_at ? '' : ', 읽지 않음'}`,
+            actions: pendingRequest ? <>
+              <SmallAction label="수락" accent floating={false} disabled={friendBusy} onPress={() => { void handleFriendRequest(pendingRequest.id, true, notification.id); }} />
+              <SmallAction label="거절" floating={false} disabled={friendBusy} onPress={() => { void handleFriendRequest(pendingRequest.id, false, notification.id); }} />
+            </> : notification.kind === 'friend_request' ? <Text style={styles.bRowSmall}>{isFriend ? '이미 친구가 되었어요.' : '요청을 처리했거나 취소했어요.'}</Text> : undefined,
+          });
+        })}
+      </View>
+      </>}
+      {notificationState === 'ready' && notificationMessage ? <Text style={[styles.bSmallCenter, styles.bCol]} accessibilityLiveRegion="polite">{notificationMessage}</Text> : null}
     </>
-  );
+    );
+  };
 
+  // 261222_54a B안 규격 8-12 친구: 제목 → 내 ID + 공유 → 긴 버튼 "친구 추가"(시트) → 알약 세 개 → 목록 줄. 삭제는 줄을 누르면 열리는 시트
   const renderFriendsPanel = () => {
     const requests = socialData?.requests ?? [];
     const friends = visibleFriends;
     const incoming = requests.filter((request) => request.direction === 'incoming');
     const outgoing = requests.filter((request) => request.direction === 'outgoing');
     return <>
-      {/* 제목은 머리줄 제목 알약(headerContext '친구 관리'), 설명은 유리 판 안(261221_29) */}
-      <GlassSurface kind="panel" style={styles.statusPanel}><Text style={[styles.cardDescription, styles.statusPanelText]}>친구 ID로 연결하고, 받은 요청과 보낸 요청을 확인하세요.</Text></GlassSurface>
-      {/* 친구 추가·내 ID는 사진 위 맨 글자 대신 유리 판 안(261221_31) */}
-      <GlassSurface kind="panel" style={styles.friendConnectPanel}>
-        <Pressable style={styles.friendAddAction} onPress={() => {
-          setFriendSearchVisible((visible) => !visible);
-        }} accessibilityRole="button">
-          <Text style={styles.friendAddActionText}>{friendSearchVisible ? '친구 찾기 닫기' : '+ 친구 추가'}</Text>
-        </Pressable>
-        <Pressable style={styles.friendMyIdRow} onPress={shareMyFriendId} accessibilityRole="button" accessibilityLabel={`내 ID ${socialProfile?.friend_code ?? ''} 공유`}>
-          <View style={styles.friendMyIdMain}>
-            <Text style={styles.friendMyIdText}>내 ID</Text>
-            <View style={styles.friendCodeValue}><Text style={styles.friendCodeText}>{socialProfile?.friend_code ?? '불러오는 중…'}</Text></View>
-          </View>
-          <Text style={styles.friendMyIdShare}>공유 ›</Text>
-        </Pressable>
-      </GlassSurface>
-      {friendSearchVisible ? <GlassCard style={styles.accountCard}>
-        <Field label="친구 ID로 찾기" value={friendCodeDraft} onChangeText={(value) => { setFriendCodeDraft(value); setFriendSearchResult(null); setFriendMessage(''); }} placeholder="예: MG-A1B2C3D4" autoCapitalize="characters" inputRef={friendCodeInput} returnKeyType="search" onSubmitEditing={() => { void findFriend(); }} />
-        <PrimaryButton title={friendBusy ? '확인 중…' : '친구 찾기'} onPress={() => { void findFriend(); }} compact />
-        {friendSearchResult ? (
-          <View style={styles.friendResultCard}>
-            <View style={styles.cardMain}><Text style={styles.friendName}>{friendSearchResult.nickname}</Text><Text style={styles.helperText}>{friendSearchResult.friend_code}</Text></View>
-            {friendSearchResult.relation_status === 'accepted' ? <Text style={styles.requestStatus}>친구</Text>
-              : friendSearchResult.relation_status === 'pending' ? <Pressable onPress={() => setFriendSection(requests.some((request) => request.user_id === friendSearchResult.user_id && request.direction === 'incoming') ? 'received' : 'sent')} style={styles.rejectAction} accessibilityRole="button"><Text style={styles.rejectActionText}>요청 확인</Text></Pressable>
-                : <SecondaryButton title="요청 보내기" compact disabled={friendBusy} onPress={() => { void requestFriend(friendSearchResult.friend_code); }} />}
-          </View>
-        ) : null}
-      </GlassCard> : null}
-      {friendMessage ? <GlassSurface kind="panel" style={styles.statusPanel}><Text style={[styles.cardDescription, styles.statusPanelText]} accessibilityLiveRegion="polite">{friendMessage}</Text></GlassSurface> : null}
-      <GlassSurface kind="panel" style={styles.friendTabs}>
+      <View style={[styles.bCol, styles.bPageLead]}>
+        <Text style={styles.bTitle} accessibilityRole="header">친구</Text>
+        <Text style={styles.bMetaCenter}>내 ID {socialProfile?.friend_code ?? '불러오는 중…'}</Text>
+        <SmallAction label="공유" accessibilityLabel={`내 ID ${socialProfile?.friend_code ?? ''} 공유`} floating={false} onPress={shareMyFriendId} />
+        <PrimaryAction label="친구 추가" onPress={() => setFriendSearchVisible(true)} style={styles.bLong} />
+      </View>
+      {friendMessage ? <Text style={[styles.bSmallCenter, styles.bCol]} accessibilityLiveRegion="polite">{friendMessage}</Text> : null}
+      <View style={[styles.bPillWrap, styles.bCol, styles.bBandTop]} accessibilityRole="tablist">
         {([
-          ['friends', `내 친구 ${friends.length}`],
+          ['friends', `친구 ${friends.length}`],
           ['received', `받은 요청 ${incoming.length}`],
           ['sent', `보낸 요청 ${outgoing.length}`],
-        ] as const).map(([section, label]) => <Pressable key={section} onPress={() => setFriendSection(section)} style={[styles.friendTab, friendSection === section && styles.friendTabSelected]} accessibilityRole="tab" accessibilityState={{ selected: friendSection === section }}><Text style={[styles.friendTabText, friendSection === section && styles.friendTabTextSelected]}>{label}</Text></Pressable>)}
-      </GlassSurface>
-      {friendSection === 'friends' ? <GlassCard style={styles.accountCard}>
-        {friends.length === 0 ? <>
-          <Text style={styles.friendEmptyTitle}>아직 연결된 친구가 없어요</Text>
-          <Text style={styles.helperText}>친구 ID로 찾아 요청을 보내거나 내 ID를 공유해 보세요.</Text>
-          <SecondaryButton title="내 ID 공유" compact onPress={shareMyFriendId} />
+        ] as const).map(([section, label]) => <Pill key={section} label={label} selected={friendSection === section} onPress={() => setFriendSection(section)} />)}
+      </View>
+      <View style={styles.bListTop}>
+        {friendSection === 'friends' ? <>
+          {friends.length === 0 ? <View style={styles.bCol}>
+            <Text style={styles.bMetaCenter}>아직 연결된 친구가 없어요</Text>
+            <Text style={styles.bSmallCenterTight}>친구 ID로 찾아 요청을 보내거나 내 ID를 공유해 보세요.</Text>
+            <SmallAction label="내 ID 공유" floating={false} onPress={shareMyFriendId} />
+          </View> : null}
+          {friends.map((friend) => isDevDummyFriendId(friend.user_id)
+            ? <BListRow key={friend.user_id} style={styles.bRowCol} leading={<BAvatar name={friend.nickname} />} title={friend.nickname} sub={friend.friend_code} right={<Text style={styles.bRowSmall}>더미</Text>} />
+            : <BListRow key={friend.user_id} style={styles.bRowCol} leading={<BAvatar name={friend.nickname} />} title={friend.nickname} sub={friend.friend_code} onPress={() => setFriendSheet(friend)} accessibilityLabel={`${friend.nickname}, ${friend.friend_code}, 친구 관리`} />)}
         </> : null}
-        {friends.map((friend) => <View key={friend.user_id} style={styles.friendResultCard}><View style={styles.cardMain}><Text style={styles.friendName}>{friend.nickname}</Text><Text style={styles.helperText}>{friend.friend_code}</Text></View>{isDevDummyFriendId(friend.user_id)
-          ? <Text style={styles.requestStatus}>더미</Text>
-          : <Pressable onPress={() => handleRemoveFriend(friend)} disabled={friendBusy} style={styles.rejectAction} accessibilityRole="button" accessibilityLabel={`${friend.nickname} 친구 삭제`}><Text style={styles.rejectActionText}>삭제</Text></Pressable>}</View>)}
-        {__DEV__ ? <SecondaryButton
-          title={devDummyFriends.length > 0 ? '더미 친구 지우기 (개발용)' : '더미 친구 채우기 (개발용)'}
-          compact
+        {friendSection === 'received' ? <>
+          {incoming.length === 0 ? <Text style={[styles.bMetaCenter, styles.bCol]}>새로 받은 친구 요청이 없어요.</Text> : null}
+          {incoming.map((request) => (
+            <BListRow key={request.id} style={styles.bRowCol} leading={<BAvatar name={request.nickname} />} title={request.nickname} sub={request.friend_code}
+              right={<SmallAction label="수락" accessibilityLabel={`${request.nickname} 친구 요청 수락`} accent floating={false} disabled={friendBusy} onPress={() => { void handleFriendRequest(request.id, true); }} />}
+              below={<View style={styles.bInlineActions}><SmallAction label="거절" accessibilityLabel={`${request.nickname} 친구 요청 거절`} floating={false} disabled={friendBusy} onPress={() => { void handleFriendRequest(request.id, false); }} /></View>} />
+          ))}
+        </> : null}
+        {friendSection === 'sent' ? <>
+          {outgoing.length === 0 ? <Text style={[styles.bMetaCenter, styles.bCol]}>기다리는 친구 요청이 없어요.</Text> : null}
+          {outgoing.map((request) => (
+            <BListRow key={request.id} style={styles.bRowCol} leading={<BAvatar name={request.nickname} />} title={request.nickname} sub={`${request.friend_code} · 수락 대기 중`}
+              right={<SmallAction label="요청 취소" accessibilityLabel={`${request.nickname} 친구 요청 취소`} floating={false} disabled={friendBusy} onPress={() => { void handleCancelFriendRequest(request.id); }} />} />
+          ))}
+        </> : null}
+      </View>
+      {__DEV__ ? <View style={[styles.bCol, styles.bSection]}>
+        <SmallAction
+          label={devDummyFriends.length > 0 ? '더미 친구 지우기 (개발용)' : '더미 친구 채우기 (개발용)'}
+          floating={false}
           onPress={() => setDevDummyFriendsFilled(devDummyFriends.length === 0)}
-        /> : null}
-        {__DEV__ ? <SecondaryButton title="지도 3D 비교 (개발용)" compact onPress={() => setDevMapPocOpen(true)} /> : null}
-        {__DEV__ && devMapPocOpen ? <Modal visible animationType="slide" onRequestClose={() => setDevMapPocOpen(false)}>
-          <SafeAreaView style={{ flex: 1, backgroundColor: appTheme.bg }}>
-            <ScrollView contentContainerStyle={{ padding: 16 }}>
-              <MapMemoryPoc
-                photos={buildDevMapPocPhotos(
-                  tripMapRepresentatives.map(({ group: photoGroup, trip: photoTrip, photo, geotaggedCount }) => ({
-                    key: `${photoGroup.id}-${photoTrip.id}-${photo.id}`,
-                    uri: photo.uri,
-                    latitude: photo.latitude,
-                    longitude: photo.longitude,
-                    title: photoTrip.name,
-                    description: `${photoGroup.name} · ${photoTrip.destination}`,
-                    count: geotaggedCount,
-                  })),
-                  tripRecords.flatMap(({ trip: photoTrip }) => (photoTrip.photos ?? []).map((photo) => photo.uri)).slice(0, 4),
-                  Image.resolveAssetSource(brandMark)?.uri,
-                )}
-                onClose={() => setDevMapPocOpen(false)}
-              />
-            </ScrollView>
-          </SafeAreaView>
-        </Modal> : null}
-      </GlassCard> : null}
-      {friendSection === 'received' ? <GlassCard style={styles.accountCard}>
-        {incoming.length === 0 ? <Text style={styles.helperText}>새로 받은 친구 요청이 없어요.</Text> : null}
-        {incoming.map((request) => (
-          <View key={request.id} style={styles.friendResultCard}>
-            <View style={styles.cardMain}><Text style={styles.friendName}>{request.nickname}</Text><Text style={styles.helperText}>{request.friend_code}</Text></View>
-            <SecondaryButton title="수락" compact disabled={friendBusy} onPress={() => { void handleFriendRequest(request.id, true); }} />
-            <Pressable onPress={() => { void handleFriendRequest(request.id, false); }} disabled={friendBusy} style={styles.rejectAction}><Text style={styles.rejectActionText}>거절</Text></Pressable>
-          </View>
-        ))}
-      </GlassCard> : null}
-      {friendSection === 'sent' ? <GlassCard style={styles.accountCard}>
-        {outgoing.length === 0 ? <Text style={styles.helperText}>기다리는 친구 요청이 없어요.</Text> : null}
-        {outgoing.map((request) => <View key={request.id} style={styles.friendResultCard}><View style={styles.cardMain}><Text style={styles.friendName}>{request.nickname}</Text><Text style={styles.helperText}>{request.friend_code} · 수락 대기 중</Text></View><Pressable onPress={() => { void handleCancelFriendRequest(request.id); }} disabled={friendBusy} style={styles.rejectAction} accessibilityRole="button"><Text style={styles.rejectActionText}>요청 취소</Text></Pressable></View>)}
-      </GlassCard> : null}
+        />
+        <SmallAction label="지도 3D 비교 (개발용)" floating={false} onPress={() => setDevMapPocOpen(true)} />
+      </View> : null}
+      {__DEV__ && devMapPocOpen ? <Modal visible animationType="slide" onRequestClose={() => setDevMapPocOpen(false)}>
+        <SafeAreaView style={{ flex: 1, backgroundColor: appTheme.bg }}>
+          <ScrollView contentContainerStyle={{ padding: 16 }}>
+            <MapMemoryPoc
+              photos={buildDevMapPocPhotos(
+                tripMapRepresentatives.map(({ group: photoGroup, trip: photoTrip, photo, geotaggedCount }) => ({
+                  key: `${photoGroup.id}-${photoTrip.id}-${photo.id}`,
+                  uri: photo.uri,
+                  latitude: photo.latitude,
+                  longitude: photo.longitude,
+                  title: photoTrip.name,
+                  description: `${photoGroup.name} · ${photoTrip.destination}`,
+                  count: geotaggedCount,
+                })),
+                tripRecords.flatMap(({ trip: photoTrip }) => (photoTrip.photos ?? []).map((photo) => photo.uri)).slice(0, 4),
+                Image.resolveAssetSource(brandMark)?.uri,
+              )}
+              onClose={() => setDevMapPocOpen(false)}
+            />
+          </ScrollView>
+        </SafeAreaView>
+      </Modal> : null}
+      {/* 친구 찾기 시트: 제목 → 입력칸 → 긴 버튼 → 찾은 사람 줄 */}
+      <BSheet visible={friendSearchVisible && screen === 'friends'} title="친구 ID로 찾기" onClose={() => setFriendSearchVisible(false)}>
+        <Field flat label="친구 ID" value={friendCodeDraft} onChangeText={(value) => { setFriendCodeDraft(value); setFriendSearchResult(null); setFriendMessage(''); }} placeholder="예: MG-A1B2C3D4" autoCapitalize="characters" inputRef={friendCodeInput} returnKeyType="search" onSubmitEditing={() => { void findFriend(); }} />
+        <PrimaryAction label={friendBusy ? '확인 중…' : '친구 찾기'} busy={friendBusy} onPress={() => { void findFriend(); }} />
+        {friendMessage ? <Text style={styles.bSmallCenter} accessibilityLiveRegion="polite">{friendMessage}</Text> : null}
+        {friendSearchResult ? (
+          <BListRow style={styles.bSheetRow} leading={<BAvatar name={friendSearchResult.nickname} />} title={friendSearchResult.nickname} sub={friendSearchResult.friend_code}
+            right={friendSearchResult.relation_status === 'accepted' ? <Text style={styles.bRowSmall}>친구</Text>
+              : friendSearchResult.relation_status === 'pending' ? <SmallAction label="요청 확인" floating={false} onPress={() => { setFriendSearchVisible(false); setFriendSection(requests.some((request) => request.user_id === friendSearchResult.user_id && request.direction === 'incoming') ? 'received' : 'sent'); }} />
+                : <SmallAction label="요청 보내기" accent floating={false} disabled={friendBusy} onPress={() => { void requestFriend(friendSearchResult.friend_code); }} />} />
+        ) : null}
+      </BSheet>
+      {/* 친구 줄을 누르면: 친구 삭제는 시트의 danger 글자 버튼(기존 확인 창) */}
+      <BSheet visible={Boolean(friendSheet) && screen === 'friends'} title={friendSheet?.nickname ?? ''} onClose={() => setFriendSheet(null)}>
+        <Text style={styles.bMetaCenter}>{friendSheet?.friend_code}</Text>
+        <SmallAction label="친구 삭제" accessibilityLabel={`${friendSheet?.nickname ?? ''} 친구 삭제`} danger floating={false} disabled={friendBusy} onPress={() => {
+          const target = friendSheet;
+          setFriendSheet(null);
+          if (target) setTimeout(() => handleRemoveFriend(target), Platform.OS === 'ios' ? 350 : 0);
+        }} />
+      </BSheet>
     </>;
   };
 
@@ -5582,7 +5617,9 @@ function AppContent() {
   // 261222_45: 정산 결과 아래 버튼 줄 = 단계 × 총무 여부(settlementBarActions). 조건·동작은 지금 코드 그대로, 자리만 옮김
   // ── 261222_53 B안 5화면 배치 (규격 §5 사진 · §7 접음·펼침) ──
   const isExpenseScreen = screen === 'add-expense' || screen === 'edit-expense';
-  const bScreen = screen === 'home' || screen === 'trip' || isExpenseScreen || screen === 'settlement';
+  // 261222_54a: 나머지 화면(모임·여행 목록·만들기·친구·알림·설정)도 B안 배치(판 없음, 가운데 한 줄 최대 540)
+  const bRestScreen = (['groups', 'group', 'create-group', 'edit-group', 'trips', 'settlements', 'create-trip', 'edit-trip', 'friends', 'notifications', 'account', 'local-migration'] as Screen[]).includes(screen);
+  const bScreen = screen === 'home' || screen === 'trip' || isExpenseScreen || screen === 'settlement' || bRestScreen;
   // 폭 680부터 홈·여행 상세·지출 입력은 두 칸(왼쪽 48% 고정, 오른쪽 52%)
   const twoColumn = windowSize.width >= LAYOUT.twoColumnMinWidth && (screen === 'home' || (screen === 'trip' && Boolean(group && trip)) || (isExpenseScreen && Boolean(group && trip)));
   const leftPaneWidth = twoColumn ? Math.round(windowSize.width * LAYOUT.leftRatio) : 0;
@@ -5606,7 +5643,8 @@ function AppContent() {
       setPastTopPhoto(past);
     }
   };
-  const bColumn = [styles.bCol, twoColumn && styles.bColRight];
+  const groupsPaneWidth = groupsTwoColumn ? Math.round(windowSize.width * LAYOUT.leftRatio) : 0;
+  const bColumn = [styles.bCol, (twoColumn || (groupsTwoColumn && screen === 'group')) && styles.bColRight];
   const settlementTransfersForBar = screen === 'settlement' && group && trip
     ? settlementRequest?.transfers ?? calculateMinimumTransfers(group.members, calculateBalances(group.members, trip.expenses))
     : [];
@@ -5697,6 +5735,8 @@ function AppContent() {
     : screen === 'group' && groupButtons && !groupActionBusy ? groupButtons.sheet.map((item): MoreSheetItem => item.id === 'deleteGroup'
       ? { key: item.id, label: '모임 삭제…', icon: 'trash', danger: true, onPress: () => Alert.alert('모임을 삭제할까요?', '모임과 여행 기록이 영구 삭제돼요.', [{ text: '취소', style: 'cancel' }, { text: '삭제', style: 'destructive', onPress: () => { void deleteGroup(); } }]) }
       : { key: item.id, label: '모임 탈퇴…', icon: 'leave', danger: true, onPress: () => Alert.alert('모임에서 나갈까요?', '모임에서 나가면 목록에서 사라져요.', [{ text: '취소', style: 'cancel' }, { text: '탈퇴', style: 'destructive', onPress: () => { void leaveGroup(); } }]) })
+    // 261222_54a 규격 8-7: 수정 화면의 "모임 삭제"(이 기기 모임만, 조건·확인 창 그대로)는 ⋯ 안으로
+    : screen === 'edit-group' && group && !editGroupBase.current?.groupDbId && !groupEditSaving ? [{ key: 'deleteLocalGroup', label: '모임 삭제…', icon: 'trash', danger: true, onPress: confirmDeleteGroup }]
     : [];
   const homeGroupPickItems: MoreSheetItem[] = groups.map((item) => ({
     key: item.id,
@@ -5732,6 +5772,8 @@ function AppContent() {
   </View> : null;
   // 261222_53 규격 8-8: 금액(숫자판으로 입력, 물리 키보드 숫자도 받음) · 한 사람 몫 · 금액 더하기 · 숫자판. 펼침이면 오른쪽 고정 칸
   const expenseShortPhone = windowSize.height <= FORM.shortPhoneHeight;
+  // 1단계 캡처 피드백 1: 한 줄(접힌) 화면은 숫자판·저장 버튼까지 스크롤 없이 한 화면 — 줄 사이·높이를 줄인다(기능 그대로)
+  const expenseFit = !twoColumn;
   const expenseAmountText = expenseAmount ? new Intl.NumberFormat('ko-KR').format(Number(expenseAmount)) : '';
   const amountBase = typeStyle('amountXL', theme.isDark);
   const amountBaseSize = expenseShortPhone ? FORM.amountShort : amountBase.fontSize;
@@ -5740,7 +5782,7 @@ function AppContent() {
   const amountSizeStyle = { fontSize: amountSize, lineHeight: Math.round(amountSize * (amountBase.lineHeight / amountBase.fontSize)), letterSpacing: amountBase.letterSpacing * (amountSize / amountBase.fontSize) };
   const expensePerPerson = perPersonLine(Number(expenseAmount) || 0, participantIds.length);
   const expenseAmountHead = isExpenseScreen && group && trip ? (
-    <View style={[styles.bCol, styles.bAmountBlock]}>
+    <View style={[styles.bCol, styles.bAmountBlock, expenseFit && styles.bAmountBlockFit]}>
       <Pressable onPress={() => expenseAmountInput.current?.focus()} style={styles.bAmountRow} accessible={false}>
         <TextInput
           ref={expenseAmountInput}
@@ -5768,12 +5810,12 @@ function AppContent() {
     </View>
   ) : null;
   const expenseKeypad = isExpenseScreen && group && trip && !expenseTitleFocused ? (
-    <View style={[styles.bCol, styles.bKeypad]}>
+    <View style={[styles.bCol, styles.bKeypad, expenseFit && styles.bKeypadFit]}>
       {windowSize.height >= FORM.quickAmountMinHeight ? (
         <View style={styles.bQuickAmounts}>
           {[1_000, 5_000, 10_000, 100_000, 200_000].map((amount) => (
             <Pressable key={amount} onPress={() => addQuickExpenseAmount(amount)}
-              style={({ pressed }) => [styles.bQuickAmount, pressed && styles.bPressed]}
+              style={({ pressed }) => [styles.bQuickAmount, expenseFit && styles.bQuickAmountFit, pressed && styles.bPressed]}
               accessibilityRole="button" accessibilityLabel={`${new Intl.NumberFormat('ko-KR').format(amount)}원 추가`}>
               <Text style={styles.bQuickAmountText}>+{amount >= 10_000 ? `${amount / 10_000}만원` : `${new Intl.NumberFormat('ko-KR').format(amount)}원`}</Text>
             </Pressable>
@@ -5781,7 +5823,7 @@ function AppContent() {
         </View>
       ) : null}
       <NumberPad
-        keyHeight={expenseShortPhone ? FORM.padKeyShort : twoColumn ? FORM.padKeyWide : FORM.padKey}
+        keyHeight={expenseShortPhone ? FORM.padKeyShort : twoColumn ? FORM.padKeyWide : FORM.fitPadKey}
         compact={expenseShortPhone}
         onKey={(key) => {
           setExpenseAmount((current) => applyPadKey(current, key));
@@ -5790,8 +5832,232 @@ function AppContent() {
       />
     </View>
   ) : null;
+  // ── 261222_54a B안 나머지 화면 (규격 8-4~8-7). 조건·동작은 기존 함수 그대로, 자리와 모양만 ──
+  const refreshGroupsData = () => { if (authUser?.id) void refreshRemoteGroupData(authUser.id); };
+  const groupStatsLine = (item: Group, separator: ' · ' | ', ') => authUser && remoteGroupSnapshotState === 'loading'
+    ? `멤버 수 확인 중${separator}여행 ${item.trips.length}개`
+    : authUser && remoteGroupSnapshotState === 'error'
+      ? `멤버 수 확인 불가${separator}여행 ${item.trips.length}개`
+      : `멤버 ${item.members.filter((member) => isMemberActiveForDisplay(member.id, remoteMemberStatuses[item.id]?.[member.id], Boolean(authUser))).length}명${separator}여행 ${item.trips.length}개`;
+  // 모임 줄·상세 위 사진 = 그 모임의 가장 최근 여행 대표 사진(없으면 하늘)
+  const latestGroupCoverUri = (item: Group) => {
+    const latest = getTripRecords([item])[0]?.trip;
+    return latest ? getTripCoverPhoto(latest.photos, latest.coverPhotoId)?.uri : undefined;
+  };
+  // 홈과 같은 조건·동작: 모임 0개 → 첫 모임 만들기, 1개 → 그 모임으로, 2개 이상 → 모임 고르기 시트
+  const renderCreateTripLong = () => homeButtons.primary === 'createFirstGroup'
+    ? <PrimaryAction label="첫 모임 만들기" onPress={startCreateGroup} style={styles.bLong} />
+    : <PrimaryAction label="새 여행 만들기" disabled={homeButtons.createTripDisabled} style={styles.bLong} onPress={() => {
+      if (homeButtons.createTripTarget === 'single') startCreateTripFor(groups[0].id);
+      else setHomeGroupPickOpen(true);
+    }} />;
+  const groupsColumn = groupsTwoColumn ? [styles.bCol, styles.bColPane] : [styles.bCol];
+  const renderGroupsList = (selectedId?: string) => {
+    const createSmall = groupsListActions({ invitePasteOpen: invitationPasteDraft !== null }).createGroupSmall;
+    const createButtons = (
+      <View style={styles.bCreateBlock}>
+        {createSmall
+          ? <SmallAction label={groups.length === 0 ? '첫 모임 만들기' : '새 모임 만들기'} floating={false} onPress={startCreateGroup} />
+          : <PrimaryAction label={groups.length === 0 ? '첫 모임 만들기' : '새 모임 만들기'} onPress={startCreateGroup} style={styles.bLong} />}
+        <SmallAction label="초대 링크 입력" floating={false} onPress={() => setInvitationPasteDraft('')} />
+      </View>
+    );
+    return (
+      <>
+        <View style={[groupsColumn, styles.bPageLead]}>
+          <Text style={styles.bTitle} accessibilityRole="header">모임</Text>
+          <Text style={styles.bMetaCenter}>친구 모임을 나누어 여행과 지출을 관리해요.</Text>
+        </View>
+        {groupInvitationState === 'error' ? (
+          <View style={[groupsColumn, styles.bBandTop]}>
+            <InlineBand tone="danger" text="초대함을 불러오지 못했어요." action={<SmallAction label="다시 시도" accent floating={false} onPress={refreshGroupsData} />} />
+          </View>
+        ) : null}
+        {groupInvitationState === 'loading' ? <View style={[groupsColumn, styles.bBandTop]}><View style={styles.bSkeletonRow} accessibilityLabel="받은 초대 확인 중" /></View> : null}
+        {groupInvitationState === 'ready' && groupInvitations.length > 0 ? (
+          <View style={styles.bSection}>
+            <View style={groupsColumn}><BSectionHead title="받은 모임 초대" count={`${groupInvitations.length}개`} onRefresh={refreshGroupsData} /></View>
+            {groupInvitations.map((invitation) => (
+              <BListRow
+                key={invitation.invitationId}
+                style={styles.bRowCol}
+                title={invitation.groupName}
+                sub={`${invitation.memberName} 이름으로 초대했어요`}
+                accessibilityLabel={`${invitation.groupName} 모임 초대, ${invitation.memberName} 이름으로 초대됨, 대기 중`}
+                right={acceptingInvitationId === invitation.invitationId
+                  ? <Text style={[styles.bRowSmall, styles.bAccentText]}>수락 중…</Text>
+                  : <SmallAction label="수락" accent floating={false} disabled={acceptingInvitationId !== null} accessibilityLabel={`${invitation.groupName} 모임 초대 수락`} onPress={() => { void acceptGroupInvitation(invitation); }} />}
+              />
+            ))}
+          </View>
+        ) : null}
+        {groups.length === 0 ? (
+          <View style={styles.bSection}>
+            <BEmpty title="아직 만든 모임이 없어요" meta="친구 이름을 추가해 첫 모임을 만들어 보세요.">{createButtons}</BEmpty>
+          </View>
+        ) : (
+          <View style={styles.bSection}>
+            <View style={groupsColumn}><BSectionHead title="내 모임" count={`${groups.length}개`} onRefresh={authUser ? refreshGroupsData : undefined} /></View>
+            {authUser && remoteGroupSnapshotState === 'loading' ? <Text style={[styles.bSmallCenter, groupsColumn]} accessibilityLiveRegion="polite">모임 멤버 정보를 확인하고 있어요.</Text> : null}
+            {authUser && remoteGroupSnapshotState === 'error' ? (
+              <View style={[groupsColumn, styles.bBandGap]}>
+                <InlineBand tone="danger" text="모임 멤버 정보를 불러오지 못했어요. 인원수를 확인할 수 없습니다." action={<SmallAction label="다시 시도" accent floating={false} onPress={refreshGroupsData} />} />
+              </View>
+            ) : null}
+            {groups.map((item) => {
+              const selected = item.id === selectedId;
+              const line = groupStatsLine(item, ' · ');
+              return (
+                <Pressable
+                  key={item.id}
+                  onPress={() => openGroup(item.id)}
+                  style={({ pressed }) => [styles.bTripRow, selected && styles.bGroupSelected, pressed && styles.bPressed]}
+                  accessibilityRole="button"
+                  accessibilityState={selectedId ? { selected } : undefined}
+                  accessibilityLabel={`${item.name}, ${line}`}
+                >
+                  <PhotoOrSky uri={latestGroupCoverUri(item)} style={styles.bRowPhoto} />
+                  <View style={[groupsColumn, styles.bRowText]}>
+                    <Text style={styles.bRowName} numberOfLines={2}>{item.name}</Text>
+                    <Text style={styles.bRowSmall}>{line}</Text>
+                  </View>
+                </Pressable>
+              );
+            })}
+            {createButtons}
+          </View>
+        )}
+      </>
+    );
+  };
+  const renderGroupDetail = (current: Group) => {
+    const statusOf = (memberId: string) => remoteMemberStatuses[current.id]?.[memberId];
+    const activeMembers = current.members.filter((member) => isMemberActiveForDisplay(member.id, statusOf(member.id), Boolean(authUser)));
+    const pendingMembers = current.members.filter((member) => statusOf(member.id) === 'pending');
+    const removedMembers = current.members.filter((member) => statusOf(member.id) === 'removed');
+    const myMemberId = authUser ? currentMemberIdForTrip(current.id, remoteMemberAccounts, authUser.id) ?? (selectedGroupDbId ? undefined : ownerMemberId) : ownerMemberId;
+    const memberType = (member: Member, status: 'pending' | 'active' | 'removed') => status === 'pending' ? '회원 초대' : status === 'removed' ? '이전 구성원' : remoteMemberAccounts[current.id]?.[member.id] ? '회원' : '비회원';
+    const memberRow = (member: Member, status: 'pending' | 'active' | 'removed') => {
+      const owner = member.id === ownerMemberId;
+      const mine = member.id === myMemberId;
+      const tag = [owner ? '모임장' : '', mine ? '나' : ''].filter(Boolean).join(' · ');
+      const type = memberType(member, status);
+      return (
+        <BListRow
+          key={member.id}
+          style={styles.bRowCol}
+          leading={<BAvatar name={member.name} uri={mine ? profilePhotoUri : undefined} />}
+          title={member.name}
+          muted={status !== 'active'}
+          sub={status === 'pending' ? '초대 수락 대기' : status === 'removed' ? '탈퇴 또는 제외' : type === '비회원' ? '비회원' : undefined}
+          right={tag ? <Text style={styles.bRowSmall}>{tag}</Text> : undefined}
+          accessibilityLabel={`${member.name}, ${owner ? '모임장, ' : ''}${type}, ${status === 'pending' ? '수락 대기' : status === 'removed' ? '탈퇴/제외' : '활성'}`}
+        />
+      );
+    };
+    const createTripLabel = current.trips.length === 0 ? '첫 여행 만들기' : '새 여행 만들기';
+    const createTripDisabled = tripSaving || (Boolean(authUser) && remoteGroupSnapshotState !== 'ready');
+    const column = groupsTwoColumn ? [styles.bCol, styles.bColRight] : [styles.bCol];
+    return (
+      <>
+        <PhotoOrSky uri={latestGroupCoverUri(current)} style={styles.bRowPhoto} />
+        <View style={[column, styles.bLeadAfterPhoto]}>
+          <Text style={styles.bTitle} numberOfLines={2} accessibilityRole="header">{current.name}</Text>
+          <Text style={styles.bMetaCenter}>{groupStatsLine(current, ', ')}</Text>
+          {authUser && remoteGroupSnapshotState === 'error' ? (
+            <View style={styles.bBandGap}>
+              <InlineBand tone="danger" text="멤버 상태를 확인하지 못했어요. 수락 대기 여부와 인원수를 표시할 수 없습니다." action={<SmallAction label="다시 시도" accent floating={false} onPress={refreshGroupsData} />} />
+            </View>
+          ) : null}
+          {/* 261222_45 조건 그대로: 초대 시트가 열려 있으면 그 안 "링크 발급 및 공유"가 주, 새 여행 만들기는 작은 버튼 */}
+          {groupButtons?.createTripSmall
+            ? <SmallAction label={createTripLabel} floating={false} onPress={() => startCreateTrip()} disabled={createTripDisabled} />
+            : <PrimaryAction label={createTripLabel} onPress={() => startCreateTrip()} disabled={createTripDisabled} style={styles.bLong} />}
+          {groupQuickItems.length > 0 ? (
+            <View style={styles.bSmallRow}>
+              {groupQuickItems.map((item) => <SmallAction key={item.key} label={item.label} floating={false} disabled={item.disabled} onPress={item.onPress} />)}
+            </View>
+          ) : null}
+          {groupActionBusy ? <Text style={styles.bSmallCenter} accessibilityLiveRegion="polite">{isGroupOwner ? '삭제 중…' : '처리 중…'}</Text> : null}
+        </View>
+        <View style={styles.bSection}>
+          <View style={column}><BSectionHead title="멤버" count={!authUser || remoteGroupSnapshotState === 'ready' ? `${activeMembers.length}명` : undefined} /></View>
+          {authUser && remoteGroupSnapshotState === 'loading' ? <Text style={[styles.bSmallCenter, column]} accessibilityLiveRegion="polite">멤버 상태를 확인하고 있어요.</Text> : null}
+          {!authUser || remoteGroupSnapshotState === 'ready' ? (
+            <View accessibilityLabel="모임 구성원 상태">
+              {activeMembers.map((member) => memberRow(member, 'active'))}
+              {pendingMembers.map((member) => memberRow(member, 'pending'))}
+              {removedMembers.length > 0 ? (
+                <>
+                  <BListRow
+                    style={styles.bRowCol}
+                    title={`탈퇴 또는 제외 ${removedMembers.length}명`}
+                    muted
+                    onPress={() => setRemovedMembersOpen((open) => !open)}
+                    right={<Text style={styles.bRowSmall}>{removedMembersOpen ? '접기' : '펼치기'}</Text>}
+                    accessibilityLabel={`탈퇴 또는 제외 ${removedMembers.length}명, ${removedMembersOpen ? '접기' : '펼치기'}`}
+                  />
+                  {removedMembersOpen ? removedMembers.map((member) => memberRow(member, 'removed')) : null}
+                </>
+              ) : null}
+            </View>
+          ) : null}
+        </View>
+        <View style={styles.bSection}>
+          <View style={column}><BSectionHead title="여행" count={`${current.trips.length}개`} /></View>
+          {current.trips.length === 0 ? (
+            <View style={column}>
+              <Text style={styles.bMetaCenter}>아직 여행이 없어요</Text>
+              <Text style={styles.bSmallCenter}>날짜와 총무를 정해 첫 여행을 만들어 보세요.</Text>
+            </View>
+          ) : current.trips.map((item) => {
+            const cover = getTripCoverPhoto(item.photos, item.coverPhotoId);
+            const dday = getTripPhase(item) === 'planned' ? getTripDday(item.dateRange, tripDateNow) : null;
+            const status = dday !== null ? formatTripDday(dday) : tripStatusWord(getJournalTripStatus(item));
+            const total = item.expenses.reduce((sum, expense) => sum + expense.amount, 0);
+            const where = [formatJournalDate(item.dateRange), item.destination, item.detailAddress].filter(Boolean).join(' · ');
+            return (
+              <Pressable
+                key={item.id}
+                onPress={() => {
+                  setSelectedTripId(item.id);
+                  setScreen('trip');
+                }}
+                style={({ pressed }) => [styles.bTripRow, pressed && styles.bPressed]}
+                accessibilityRole="button"
+                accessibilityLabel={`${item.name}, ${where}, ${status}, 지출 ${money(total)}`}
+              >
+                <PhotoOrSky uri={cover?.uri} style={styles.bRowPhoto} />
+                <View style={[column, styles.bRowText]}>
+                  <Text style={styles.bRowName} numberOfLines={2}>{item.name}</Text>
+                  <Text style={styles.bRowSmall}>{where}</Text>
+                  <View style={styles.bRowLine}>
+                    <Text style={[styles.bRowSmall, item.settledAt ? styles.bSuccessText : null]}>{status}</Text>
+                    <Text style={styles.bRowAmount}>{money(total)}</Text>
+                  </View>
+                </View>
+              </Pressable>
+            );
+          })}
+        </View>
+      </>
+    );
+  };
+  // 아래 버튼 줄 (규격 4-7): 모임 만들기·수정, 여행 만들기·수정
+  const formBarAction = screen === 'create-group' ? <View style={styles.bottomBarStack}>
+    <PrimaryAction label={groupCreating ? '저장 중…' : '모임 만들기'} busy={groupCreating} onPress={() => { void createGroup(); }} style={styles.bBarLong} />
+  </View>
+    : screen === 'edit-group' && group ? <View style={[styles.bBarRow, windowSize.width < LAYOUT.barNarrowWidth && styles.bBarRowNarrow]}>
+      <SmallAction label="취소" floating={false} disabled={groupEditSaving} onPress={() => { Keyboard.dismiss(); setScreen('group'); }} style={styles.bBarSide} />
+      <PrimaryAction label={groupEditSaving ? '저장 중…' : '수정 완료'} busy={groupEditSaving} onPress={() => { void saveGroupEdits(); }} style={[styles.bBarLong, styles.bBarLongInRow]} />
+      <View style={styles.bBarSideEmpty} />
+    </View>
+      : (screen === 'create-trip' || screen === 'edit-trip') && group ? <View style={styles.bottomBarStack}>
+        <PrimaryAction label={tripSaving ? '저장 중…' : screen === 'edit-trip' ? '수정 완료' : '여행 만들기'} busy={tripSaving} onPress={() => { void saveTrip(); }} style={styles.bBarLong} />
+      </View>
+        : null;
   const tripRestQuick = (tripBar?.rest ?? []).map((item) => tripQuickById.get(item.id)).filter((item): item is QuickAction => Boolean(item));
-  const bottomBarAction = settlementBarAction ?? expenseBarAction ?? tripBarAction;
+  const bottomBarAction = settlementBarAction ?? expenseBarAction ?? tripBarAction ?? formBarAction;
   const toastBottom = bottomBarAction
     ? bottomBarHeight + 12
     : !shouldShowBottomNavigation
@@ -5814,7 +6080,15 @@ function AppContent() {
           <TopShade />
         </View>
       ) : null}
-      <View style={[StyleSheet.absoluteFill, photoTopHeight > 0 && { top: -HEADER_STATUS_TOP }, twoColumn && (screen === 'home' || screen === 'trip') && { left: leftPaneWidth }]}>
+      {/* 261222_54a 규격 §7: 펼친 모임 = 왼쪽 모임 목록(따로 스크롤) */}
+      {groupsTwoColumn && screen === 'group' ? (
+        <View style={[styles.bLeftPane, { top: 0, bottom: 0, width: groupsPaneWidth }]}>
+          <ScrollView contentContainerStyle={{ paddingTop: HEADER_BAR_CONTENT_TOP, paddingBottom: BOTTOM_NAV_HEIGHT + SPACE.endWithTabs }} keyboardShouldPersistTaps="handled">
+            {renderGroupsList(group?.id)}
+          </ScrollView>
+        </View>
+      ) : null}
+      <View style={[StyleSheet.absoluteFill, photoTopHeight > 0 && { top: -HEADER_STATUS_TOP }, twoColumn && (screen === 'home' || screen === 'trip') && { left: leftPaneWidth }, groupsTwoColumn && screen === 'group' && { left: groupsPaneWidth }]}>
       <ScrollView
         ref={attachContentScroll}
         style={styles.screenScroll}
@@ -5822,7 +6096,7 @@ function AppContent() {
           bScreen ? styles.bContent : styles.content,
           { paddingTop: photoTopHeight > 0 ? 0 : HEADER_BAR_CONTENT_TOP },
           wideInset > 0 && !bScreen ? styles.wideColumn : null,
-          shouldShowBottomNavigation && { paddingBottom: bScreen ? BOTTOM_NAV_HEIGHT + SPACE.endWithTabs : contentBottomPadding },
+          shouldShowBottomNavigation && { paddingBottom: (bScreen ? BOTTOM_NAV_HEIGHT + SPACE.endWithTabs : contentBottomPadding) + navGap - BOTTOM_NAV_GAP },
           bottomBarAction ? { paddingBottom: bottomBarHeight + (bScreen ? SPACE.side : ACTION.bottomBarContentGap) } : null,
           screen === 'trip-bet' && tripBetStartBar ? { paddingBottom: TRIP_BET_BAR_SPACE } : null,
         ]}
@@ -5905,94 +6179,49 @@ function AppContent() {
           );
         })()}
 
-        {screen === 'groups' && (
-          <>
-            <SectionTitle title="받은 모임 초대" trailing={groupInvitations.length > 0 ? `${groupInvitations.length}개` : undefined} onRefresh={() => { if (authUser?.id) void refreshRemoteGroupData(authUser.id); }} />
-            {invitationPasteDraft === null ? <SecondaryButton title="초대 링크 입력" onPress={() => setInvitationPasteDraft('')} compact /> : <>
-              <Field label="초대 링크" value={invitationPasteDraft} onChangeText={setInvitationPasteDraft} placeholder="받은 초대 링크 붙여넣기" autoCapitalize="none" onSubmitEditing={submitPastedInvitation} />
-              <PrimaryButton title="초대 확인" compact onPress={submitPastedInvitation} disabled={!invitationPasteDraft.trim()} />
-              <SecondaryButton title="취소" compact onPress={() => setInvitationPasteDraft(null)} />
-            </>}
-            {groupInvitationState === 'loading' ? <ActivityIndicator color={theme.primary} style={{ marginVertical: 14 }} /> : null}
-            {/* 로딩·오류 줄은 사진 위 맨 글자 대신 유리 판 안에(261218_28) */}
-            {groupInvitationState === 'error' ? <GlassSurface kind="panel" style={styles.statusPanel}>
-              <Text style={styles.cardDescription}>초대함을 불러오지 못했어요.</Text>
-            </GlassSurface> : null}
-            {groupInvitationState === 'ready' && groupInvitations.length === 0 ? <GlassSurface kind="panel" style={styles.statusPanel}><Text style={[styles.cardDescription, styles.statusPanelText]}>새로운 초대가 여기에 표시돼요.</Text></GlassSurface> : null}
-            {groupInvitationState === 'ready' && groupInvitations.length > 0 ? <GlassCard style={styles.listCard}>{groupInvitations.map((invitation) => (
-              <View key={invitation.invitationId} style={[styles.groupInvitationCard, styles.rowTile]} accessibilityLabel={invitation.groupName + " 모임 초대, " + invitation.memberName + " 이름으로 초대됨, 대기 중"}>
-                <RowGlass />
-                <View style={styles.cardMain}>
-                  <Text style={styles.cardTitle}>{invitation.groupName}</Text>
-                  <Text style={styles.cardDescription}>내 이름을 {invitation.memberName}(으)로 등록해 초대했어요. 아직 대기 중이에요.</Text>
-                </View>
-                <Pressable
-                  onPress={() => { void acceptGroupInvitation(invitation); }}
-                  disabled={acceptingInvitationId !== null}
-                  accessibilityRole="button"
-                  accessibilityLabel={`${invitation.groupName} 모임 초대 수락`}
-                  accessibilityState={{ disabled: acceptingInvitationId !== null }}
-                  style={[styles.groupInvitationAccept, acceptingInvitationId !== null && styles.disabledButton]}
-                >
-                  {acceptingInvitationId === invitation.invitationId
-                    ? <ActivityIndicator color={theme.primary} />
-                    : <Text style={styles.groupInvitationAcceptText}>수락</Text>}
-                </Pressable>
-              </View>
-            ))}</GlassCard> : null}
-            {/* 제목은 머리줄 제목 알약(headerContext '내 모임'), 설명은 유리 판 안(261221_29) */}
-            <GlassSurface kind="panel" style={styles.statusPanel}><Text style={[styles.cardDescription, styles.statusPanelText]}>친구 모임을 나누어 여행과 지출을 관리해요.</Text></GlassSurface>
-            {/* 261222_45: 초대 링크 입력 칸이 열려 있으면 그 안 "초대 확인"이 주, 새 모임 만들기는 작은 버튼 */}
-            {groupsListActions({ invitePasteOpen: invitationPasteDraft !== null }).createGroupSmall
-              ? <SmallAction label="새 모임 만들기" icon="plus" onPress={startCreateGroup} style={styles.groupsCreateSmall} />
-              : <PrimaryAction label="새 모임 만들기" icon="plus" onPress={startCreateGroup} />}
-            <SectionTitle title="모임 목록" trailing={`${groups.length}개`} />
-            {authUser && remoteGroupSnapshotState === 'loading' ? <GlassSurface kind="panel" style={styles.statusPanel} accessibilityRole="progressbar"><ActivityIndicator color={theme.primary} /><Text style={[styles.cardDescription, styles.statusPanelText]}>모임 멤버 정보를 확인하고 있어요.</Text></GlassSurface> : null}
-            {authUser && remoteGroupSnapshotState === 'error' ? <GlassSurface kind="panel" style={styles.statusPanel}><Text style={[styles.cardDescription, styles.statusPanelText]}>모임 멤버 정보를 불러오지 못했어요. 인원수를 확인할 수 없습니다.</Text><SecondaryButton title="다시 시도" compact onPress={() => { if (authUser?.id) void refreshRemoteGroupData(authUser.id); }} /></GlassSurface> : null}
-            {groups.length === 0 ? (
-              <EmptyCard icon="groups" title="아직 만든 모임이 없어요" description="친구 이름을 추가해 첫 모임을 만들어 보세요." />
-            ) : <GlassCard style={styles.listCard}>{groups.map((item) => (
-              <Pressable key={item.id} style={styles.groupCard} onPress={() => openGroup(item.id)} accessibilityRole="button">
-                <RowGlass />
-                <View style={styles.groupIcon}><Text style={styles.groupIconText}>{item.name.slice(0, 1)}</Text></View>
-                <View style={styles.cardMain}>
-                  <Text style={styles.cardTitle}>{item.name}</Text>
-                  <Text style={styles.cardDescription}>{authUser && remoteGroupSnapshotState === 'loading' ? `멤버 수 확인 중 · 여행 ${item.trips.length}개` : authUser && remoteGroupSnapshotState === 'error' ? `멤버 수 확인 불가 · 여행 ${item.trips.length}개` : `멤버 ${item.members.filter((member) => isMemberActiveForDisplay(member.id, remoteMemberStatuses[item.id]?.[member.id], Boolean(authUser))).length}명 · 여행 ${item.trips.length}개`}</Text>
-                </View>
-                <Text style={styles.chevron}>›</Text>
-              </Pressable>
-            ))}</GlassCard>}
-          </>
-        )}
+        {screen === 'groups' && !groupsTwoColumn && renderGroupsList()}
 
         {screen === 'trips' && (
+          // 261222_54a B안 규격 8-4: 제목 → 여행 수·누적 지출 한 줄 → 정산 기록 → 여행 줄(첫 줄 1.85:1, 나머지 2.2:1)
           <>
-            {/* 제목은 머리줄 제목 알약(headerContext), 설명은 유리 판 안(261221_29) */}
-            <GlassSurface kind="panel" style={styles.statusPanel}><Text style={[styles.cardDescription, styles.statusPanelText]}>모든 모임의 여행을 날짜순으로 모아봤어요.</Text></GlassSurface>
-            <View style={styles.dashboardStatsRow}>
-              <DashboardStat label="여행" value={`${tripRecords.length}`} unit="개" />
-              <DashboardStat label="누적 지출" value={money(allExpenseTotal)} compact />
+            <View style={[bColumn, styles.bPageLead]}>
+              <Text style={styles.bTitle} accessibilityRole="header">여행</Text>
+              <Text style={styles.bMetaCenter}>{tripRecords.length > 0 ? tripCountLine(tripRecords.length, allExpenseTotal) : '모든 모임의 여행을 날짜순으로 모아봤어요.'}</Text>
+              {tripRecords.length > 0 ? <SmallAction label={`정산 기록 ${settlementRecords.length}개 보기`} floating={false} onPress={() => setScreen('settlements')} /> : null}
             </View>
-            <Pressable style={styles.tripSettlementShortcutPress} onPress={() => setScreen('settlements')} accessibilityRole="button" accessibilityLabel={`정산 기록 ${settlementRecords.length}개 보기`}>
-              <GlassCard row style={styles.tripSettlementShortcut}>
-              <View style={styles.cardMain}>
-                <Text style={styles.tripSettlementShortcutTitle}>정산 기록</Text>
-                <Text style={styles.tripSettlementShortcutDescription}>지출이 있는 여행 {settlementRecords.length}개 · 진행 중과 완료된 정산 보기</Text>
-              </View>
-              <Text style={styles.chevron}>›</Text>
-              </GlassCard>
-            </Pressable>
-            <SectionTitle title="전체 여행" trailing={`${tripRecords.length}개`} />
             {tripRecords.length === 0 ? (
-              <EmptyCard title="아직 여행 기록이 없어요" description={groups.length === 0 ? '모임을 먼저 만들고 첫 여행을 준비해 보세요.' : '모임을 열어 여행을 만들면 여기에 모두 모여요.'} />
-            ) : <GlassCard style={styles.listCard}>{tripRecords.map(({ group: recordGroup, trip: recordTrip }) => (
-              <TripRecordCard
-                key={`${recordGroup.id}-${recordTrip.id}`}
-                group={recordGroup}
-                trip={recordTrip}
-                onPress={() => openTrip(recordGroup.id, recordTrip.id)}
-              />
-            ))}</GlassCard>}
+              <BEmpty title="아직 여행 기록이 없어요" meta={groups.length === 0 ? '모임을 먼저 만들고 첫 여행을 준비해 보세요.' : '모임을 열어 여행을 만들면 여기에 모두 모여요.'}>
+                {renderCreateTripLong()}
+              </BEmpty>
+            ) : (
+              <View style={styles.bListTop}>
+                {tripRecords.map(({ group: recordGroup, trip: recordTrip }, index) => {
+                  const cover = getTripCoverPhoto(recordTrip.photos, recordTrip.coverPhotoId);
+                  const status = tripStatusWord(getJournalTripStatus(recordTrip));
+                  const total = recordTrip.expenses.reduce((sum, expense) => sum + expense.amount, 0);
+                  const where = [formatJournalDate(recordTrip.dateRange), recordTrip.destination, recordGroup.name].filter(Boolean).join(' · ');
+                  return (
+                    <Pressable
+                      key={`${recordGroup.id}-${recordTrip.id}`}
+                      onPress={() => openTrip(recordGroup.id, recordTrip.id)}
+                      style={({ pressed }) => [styles.bTripRow, pressed && styles.bPressed]}
+                      accessibilityRole="button"
+                      accessibilityLabel={`${recordTrip.name}, ${where}, ${status}, ${money(total)}`}
+                    >
+                      <PhotoOrSky uri={cover?.uri} style={index === 0 ? styles.bScenePhoto : styles.bRowPhoto} />
+                      <View style={[bColumn, styles.bRowText]}>
+                        <Text style={styles.bRowName} numberOfLines={2}>{recordTrip.name}</Text>
+                        <Text style={styles.bRowSmall}>{where}</Text>
+                        <View style={styles.bRowLine}>
+                          <Text style={[styles.bRowSmall, recordTrip.settledAt ? styles.bSuccessText : null]}>{status}</Text>
+                          <Text style={styles.bRowAmount}>{money(total)}</Text>
+                        </View>
+                      </View>
+                    </Pressable>
+                  );
+                })}
+              </View>
+            )}
           </>
         )}
 
@@ -6069,410 +6298,283 @@ function AppContent() {
         )}
 
         {screen === 'settlements' && (
+          // 261222_54a B안 규격 8-10 정산 기록: 제목 → 줄(여행 이름, 모임·날짜·지출 건수, 오른쪽 금액, 그 아래 완료/미완료)
           <>
-            {/* 제목은 머리줄 제목 알약(headerContext), 설명은 유리 판 안(261221_29) */}
-            <GlassSurface kind="panel" style={styles.statusPanel}><Text style={[styles.cardDescription, styles.statusPanelText]}>진행 중인 정산과 완료된 정산을 확인해요.</Text></GlassSurface>
-            <SectionTitle title="정산 기록" trailing={`${settlementRecords.length}개`} />
+            <View style={[bColumn, styles.bPageLead]}>
+              <Text style={styles.bTitle} accessibilityRole="header">정산 기록</Text>
+              <Text style={styles.bMetaCenter}>진행 중인 정산과 완료된 정산을 확인해요.</Text>
+            </View>
             {settlementRecords.length === 0 ? (
-              <EmptyCard title="정산할 여행이 아직 없어요" description="여행에서 지출을 기록하면 멤버별 정산을 확인할 수 있어요." />
-            ) : <GlassCard style={styles.listCard}>{settlementRecords.map(({ group: recordGroup, trip: recordTrip }) => {
-              const total = recordTrip.expenses.reduce((sum, expense) => sum + expense.amount, 0);
-              return (
-                <Pressable
-                  key={`${recordGroup.id}-${recordTrip.id}`}
-                  style={styles.settlementRecordCard}
-                  onPress={() => openTrip(recordGroup.id, recordTrip.id, 'settlement')}
-                  accessibilityRole="button"
-                >
-                  <RowGlass />
-                  <View style={styles.tripCardTop}>
-                    <Text style={[styles.cardTitle, styles.settlementTripTitle]} numberOfLines={1}>{recordTrip.name}</Text>
-                    <View style={styles.tripRecordTrailing}>
-                      <SettlementStatusBadge completed={Boolean(recordTrip.settledAt)} />
-                      <Text style={styles.chevron}>›</Text>
-                    </View>
-                  </View>
-                  <Text style={styles.cardDescription}>{recordGroup.name} · {recordTrip.dateRange}</Text>
-                  <View style={styles.settlementRecordSummary}>
-                    <Text style={styles.cardDescription}>지출 {recordTrip.expenses.length}건</Text>
-                    <Text style={styles.tripAmount}>{money(total)}</Text>
-                  </View>
-                </Pressable>
-              );
-            })}</GlassCard>}
+              <BEmpty title="정산할 여행이 아직 없어요" meta="여행에서 지출을 기록하면 멤버별 정산을 확인할 수 있어요." />
+            ) : (
+              <View style={styles.bListTop}>
+                {settlementRecords.map(({ group: recordGroup, trip: recordTrip }) => {
+                  const total = recordTrip.expenses.reduce((sum, expense) => sum + expense.amount, 0);
+                  const done = Boolean(recordTrip.settledAt);
+                  return (
+                    <BListRow
+                      key={`${recordGroup.id}-${recordTrip.id}`}
+                      title={recordTrip.name}
+                      subNode={<>
+                        <Text style={styles.bRowSmall}>{recordGroup.name} · {formatJournalDate(recordTrip.dateRange)} · 지출 {recordTrip.expenses.length}건</Text>
+                        <Text style={[styles.bRowSmall, done ? styles.bSuccessText : styles.bWarnText]}>{done ? '정산 완료' : '정산 미완료'}</Text>
+                      </>}
+                      right={<Text style={styles.bRowAmount}>{money(total)}</Text>}
+                      onPress={() => openTrip(recordGroup.id, recordTrip.id, 'settlement')}
+                      accessibilityLabel={`${recordTrip.name}, ${recordGroup.name}, 지출 ${recordTrip.expenses.length}건, ${money(total)}, ${done ? '정산 완료' : '정산 미완료'}`}
+                      style={styles.bRowCol}
+                    />
+                  );
+                })}
+              </View>
+            )}
           </>
         )}
 
         {screen === 'create-group' && (
+          // 261222_54a B안 규격 8-7 만들기: 제목 → 안내 → 모임 이름 → 함께할 사람(나·추가한 사람·입력칸+추가·앱 친구) → 아래 버튼 줄 "모임 만들기"
           <>
-            {/* 사진 배경 위 맨 글자가 안 읽혀(261218_27) 안내·입력·추가된 친구를 한 유리 판 안에 둔다.
-                제목은 다른 화면처럼 머리줄의 떠 있는 제목 알약(headerContext)으로(261218_28) */}
-            <GlassSurface kind="panel" style={styles.formPanel}>
-            <Text style={styles.pageDescription}>내 닉네임은 자동으로 멤버에 들어가요. 이름을 직접 쓰거나 연결된 친구를 여러 명 선택해 주세요.</Text>
-            <Field
-              label="모임 이름"
-              value={groupName}
-              onChangeText={setGroupName}
-              placeholder="예: 대학 친구들"
-              inputRef={groupNameInput}
-              returnKeyType="next"
-              onSubmitEditing={() => memberNameInput.current?.focus()}
-              onFocus={() => scrollFocusedInputIntoView(groupNameInput.current)}
-              inputAccessoryViewID="group-name-keyboard-action"
-              accessoryLabel="다음"
-              onAccessoryPress={() => memberNameInput.current?.focus()}
-            />
-            <View style={styles.groupOwnerMemberPreview}>
-              <View style={styles.groupOwnerBadge}><Text style={styles.groupOwnerBadgeText}>나</Text></View>
-              <Text style={styles.groupOwnerMemberName}>{ownerNickname || '내 계정 닉네임'}</Text>
-              <Text style={styles.groupOwnerMemberHint}>자동 포함</Text>
+            <View style={[bColumn, styles.bPageLead]}>
+              <Text style={styles.bTitle} accessibilityRole="header">친구 모임 만들기</Text>
+              <Text style={styles.bMetaCenter}>내 닉네임은 자동으로 멤버에 들어가요. 이름을 직접 쓰거나 연결된 친구를 여러 명 선택해 주세요.</Text>
             </View>
-            <Text style={styles.fieldLabel}>친구 추가</Text>
-            <View style={styles.memberEntryRow}>
-              <GlassSurface kind="field" style={[styles.inputShell, styles.memberEntryInput]}>
-              <TextInput
-                value={memberNameDraft}
-                onChangeText={setMemberNameDraft}
-                ref={memberNameInput}
-                onSubmitEditing={() => {
-                  addMember();
-                  requestAnimationFrame(() => memberNameInput.current?.focus());
-                }}
-                onFocus={() => scrollFocusedInputIntoView(memberNameInput.current)}
-                inputAccessoryViewID="member-name-keyboard-action"
-                placeholder="친구 닉네임 또는 이름"
-                placeholderTextColor={theme.placeholder} selectionColor={theme.focusEdge} cursorColor={theme.focusEdge} keyboardAppearance={theme.keyboardAppearance}
-                returnKeyType="send"
-                style={styles.input}
+            <View style={[bColumn, styles.bFormTop]}>
+              <Field
+                flat
+                label="모임 이름"
+                value={groupName}
+                onChangeText={setGroupName}
+                placeholder="예: 대학 친구들"
+                inputRef={groupNameInput}
+                returnKeyType="next"
+                onSubmitEditing={() => memberNameInput.current?.focus()}
+                onFocus={() => scrollFocusedInputIntoView(groupNameInput.current)}
+                inputAccessoryViewID="group-name-keyboard-action"
+                accessoryLabel="다음"
+                onAccessoryPress={() => memberNameInput.current?.focus()}
               />
-              </GlassSurface>
-              <KeyboardActionAccessory
-                nativeID="member-name-keyboard-action"
-                label="멤버 추가"
-                onPress={() => {
-                  addMember();
-                  requestAnimationFrame(() => memberNameInput.current?.focus());
-                }}
-              />
-              <Pressable onPress={addMember} style={styles.memberAddButton} accessibilityRole="button">
-                <Text style={styles.memberAddButtonText}>추가</Text>
-              </Pressable>
             </View>
-            <Text style={styles.fieldLabel}>앱 친구에서 선택</Text>
-            <Text style={styles.groupFriendPickerHint}>수락된 친구는 모임을 만들면 초대돼요. 초대 수락 전에는 상대 모임 목록에 나타나지 않아요. 직접 입력한 사람은 이름만 게스트로 저장돼요.</Text>
-            {visibleFriends.length > 0 ? (
-              <View style={styles.groupFriendPicker}>
-                {visibleFriends.map((friend) => {
-                  const selected = selectedGroupFriendIds.includes(friend.user_id);
-                  const alreadyAdded = [ownerNickname, ...memberNames].some((name) => name.trim().toLocaleLowerCase() === friend.nickname.trim().toLocaleLowerCase());
-                  return (
-                    <Pressable
-                      key={friend.user_id}
-                      style={[styles.groupFriendChoiceRow, selected && styles.groupFriendChoiceRowSelected]}
-                      onPress={() => toggleGroupFriendSelection(friend.user_id)}
-                      accessibilityRole="checkbox"
-                      accessibilityState={{ checked: selected }}
-                    >
-                      <View style={[styles.groupFriendCheckbox, selected && styles.groupFriendCheckboxSelected]}>
-                        {selected ? <Text style={styles.groupFriendCheckboxMark}>✓</Text> : null}
-                      </View>
-                      <Text style={styles.groupFriendChoiceName}>{friend.nickname}</Text>
-                      {alreadyAdded ? <Text style={styles.groupFriendAddedLabel}>추가됨</Text> : null}
-                    </Pressable>
-                  );
-                })}
-                {selectedGroupFriendIds.length > 0 ? (
-                  <Pressable style={styles.groupFriendAddButton} onPress={addSelectedGroupFriends} accessibilityRole="button">
-                    <Text style={styles.groupFriendAddButtonText}>선택한 친구 {selectedGroupFriendIds.length}명 추가</Text>
-                  </Pressable>
-                ) : null}
+            <View style={styles.bSection}>
+              <View style={bColumn}><BSectionHead title="함께할 사람" count={`${memberNames.length + 1}명`} /></View>
+              <BListRow style={styles.bRowCol} leading={<BAvatar name={ownerNickname || '나'} uri={profilePhotoUri} />} title={ownerNickname || '내 계정 닉네임'} right={<Text style={styles.bRowSmall}>자동 포함</Text>} />
+              {memberNames.map((name, index) => (
+                <BListRow
+                  key={`${name}-${index}`}
+                  style={styles.bRowCol}
+                  leading={<BAvatar name={name} />}
+                  title={name}
+                  right={<Pressable
+                    onPress={() => {
+                      setMemberNames((current) => current.filter((_, memberIndex) => memberIndex !== index));
+                      setGroupMemberAccounts((current) => {
+                        const next = { ...current };
+                        delete next[name];
+                        return next;
+                      });
+                    }}
+                    style={({ pressed }) => [styles.bIconButton, pressed && styles.bPressedRound]}
+                    accessibilityRole="button"
+                    accessibilityLabel={`${name} 삭제`}
+                  ><Text style={styles.bIconText} accessible={false}>×</Text></Pressable>}
+                />
+              ))}
+              <View style={[bColumn, styles.bEntryRow]}>
+                <View style={styles.bEntryField}>
+                  <Field
+                    flat
+                    label="친구 닉네임 또는 이름"
+                    value={memberNameDraft}
+                    onChangeText={setMemberNameDraft}
+                    placeholder="친구 닉네임 또는 이름"
+                    inputRef={memberNameInput}
+                    returnKeyType="send"
+                    onSubmitEditing={() => {
+                      addMember();
+                      requestAnimationFrame(() => memberNameInput.current?.focus());
+                    }}
+                    onFocus={() => scrollFocusedInputIntoView(memberNameInput.current)}
+                    inputAccessoryViewID="member-name-keyboard-action"
+                    accessoryLabel="멤버 추가"
+                    onAccessoryPress={() => {
+                      addMember();
+                      requestAnimationFrame(() => memberNameInput.current?.focus());
+                    }}
+                  />
+                </View>
+                <SmallAction label="추가" accessibilityLabel="멤버 추가" floating={false} onPress={addMember} style={styles.bEntryAction} />
               </View>
-            ) : (
-              <Text style={styles.memberHint}>연결된 앱 친구가 없어요. 이름을 직접 입력해 추가할 수 있어요.</Text>
-            )}
-            {memberNames.length > 0 ? (
-              <View style={styles.memberList}>
-                {memberNames.map((name, index) => (
-                  <View key={`${name}-${index}`} style={styles.memberListItem}>
-                    <View style={styles.memberListNumber}>
-                      <Text style={styles.memberListNumberText}>{index + 2}</Text>
-                    </View>
-                    <Text style={styles.memberListName}>{name}</Text>
-                    <Pressable
-                      onPress={() => {
-                        setMemberNames((current) => current.filter((_, memberIndex) => memberIndex !== index));
-                        setGroupMemberAccounts((current) => {
-                          const next = { ...current };
-                          delete next[name];
-                          return next;
-                        });
-                      }}
-                      style={styles.memberRemoveButton}
-                      hitSlop={8}
-                      accessibilityRole="button"
-                      accessibilityLabel={`${name} 삭제`}
-                    >
-                      <Text style={styles.memberRemoveText}>×</Text>
-                    </Pressable>
-                  </View>
-                ))}
-              </View>
-            ) : (
-              <Text style={styles.memberHint}>앱에 등록되지 않은 친구도 이름으로 추가할 수 있어요. 모임에는 나와 친구 한 명 이상이 필요해요.</Text>
-            )}
-            </GlassSurface>
-            <PrimaryButton title={groupCreating ? '저장 중…' : '모임 만들기'} onPress={() => { void createGroup(); }} disabled={groupCreating} />
+              {memberNames.length === 0 ? <Text style={[styles.bSmallCenter, bColumn]}>앱에 등록되지 않은 친구도 이름으로 추가할 수 있어요. 모임에는 나와 친구 한 명 이상이 필요해요.</Text> : null}
+              <Text style={[styles.bPickLabel, bColumn]}>앱 친구에서 선택</Text>
+              {visibleFriends.length > 0 ? (
+                <>
+                  {visibleFriends.map((friend) => {
+                    const selected = selectedGroupFriendIds.includes(friend.user_id);
+                    const alreadyAdded = [ownerNickname, ...memberNames].some((name) => name.trim().toLocaleLowerCase() === friend.nickname.trim().toLocaleLowerCase());
+                    return (
+                      <BCheckRow key={friend.user_id} multi leading={<BAvatar name={friend.nickname} />} label={friend.nickname} checked={selected}
+                        trailingText={alreadyAdded ? '추가됨' : undefined} onPress={() => toggleGroupFriendSelection(friend.user_id)} />
+                    );
+                  })}
+                  {selectedGroupFriendIds.length > 0 ? <SmallAction label={`선택한 친구 ${selectedGroupFriendIds.length}명 추가`} accent floating={false} onPress={addSelectedGroupFriends} /> : null}
+                </>
+              ) : <Text style={[styles.bSmallCenter, bColumn]}>연결된 앱 친구가 없어요. 이름을 직접 입력해 추가할 수 있어요.</Text>}
+              <Text style={[styles.bSmallCenter, bColumn]}>수락된 친구는 모임을 만들면 초대돼요. 초대 수락 전에는 상대 모임 목록에 나타나지 않아요. 직접 입력한 사람은 이름만 게스트로 저장돼요.</Text>
+            </View>
           </>
         )}
 
-        {screen === 'group' && group && (
-          <>
-            {/* 모임 이름·수정 버튼은 유리 판 안(261221_29) */}
-            <GlassSurface kind="panel" style={styles.statusPanel}>
-              <Text style={[styles.pageTitle, styles.groupTitleText]}>{group.name}</Text>
-              {/* 261222_45: "수정"은 빠른 메뉴 "모임 수정"으로 */}
-            </GlassSurface>
-            {authUser && remoteGroupSnapshotState === 'loading' ? <GlassSurface kind="panel" style={styles.statusPanel} accessibilityRole="progressbar"><ActivityIndicator color={theme.primary} /><Text style={[styles.cardDescription, styles.statusPanelText]}>멤버 상태를 확인하고 있어요.</Text></GlassSurface> : null}
-            {authUser && remoteGroupSnapshotState === 'error' ? <GlassSurface kind="panel" style={styles.statusPanel}><Text style={[styles.cardDescription, styles.statusPanelText]}>멤버 상태를 확인하지 못했어요. 수락 대기 여부와 인원수를 표시할 수 없습니다.</Text><SecondaryButton title="다시 시도" compact onPress={() => { if (authUser?.id) void refreshRemoteGroupData(authUser.id); }} /></GlassSurface> : null}
-            {/* 261222_42: 멤버 칩은 사진 위가 아니라 판 하나 안에(참여 중·수락 대기·탈퇴/제외 묶음, 사이 14) */}
-            {(!authUser || remoteGroupSnapshotState === 'ready') ? <GlassSurface kind="panel" style={styles.memberPanel} accessibilityLabel="모임 구성원 상태">
-              {group.members.some((member) => remoteMemberStatuses[group.id]?.[member.id] === 'pending') ? <View>
-                <SectionTitle inPanel title="초대 수락 대기" trailing={`${group.members.filter((member) => remoteMemberStatuses[group.id]?.[member.id] === 'pending').length}명`} />
-                <View style={styles.memberChipFlow}>{group.members.filter((member) => remoteMemberStatuses[group.id]?.[member.id] === 'pending').map((member) => <GroupMemberChip key={member.id} member={member} status="pending" owner={member.id === ownerMemberId} registered={Boolean(remoteMemberAccounts[group.id]?.[member.id])} />)}</View>
-              </View> : null}
-              {group.members.some((member) => isMemberActiveForDisplay(member.id, remoteMemberStatuses[group.id]?.[member.id], Boolean(authUser))) ? <View>
-                <SectionTitle inPanel title="참여 중" trailing={`${group.members.filter((member) => isMemberActiveForDisplay(member.id, remoteMemberStatuses[group.id]?.[member.id], Boolean(authUser))).length}명`} />
-                <View style={styles.memberChipFlow}>{group.members.filter((member) => isMemberActiveForDisplay(member.id, remoteMemberStatuses[group.id]?.[member.id], Boolean(authUser))).map((member) => <GroupMemberChip key={member.id} member={member} status="active" owner={member.id === ownerMemberId} registered={Boolean(remoteMemberAccounts[group.id]?.[member.id])} />)}</View>
-              </View> : null}
-              {group.members.some((member) => remoteMemberStatuses[group.id]?.[member.id] === 'removed') ? <View>
-                <SectionTitle inPanel title="탈퇴 또는 제외" trailing={`${group.members.filter((member) => remoteMemberStatuses[group.id]?.[member.id] === 'removed').length}명`} />
-                <View style={styles.memberChipFlow}>{group.members.filter((member) => remoteMemberStatuses[group.id]?.[member.id] === 'removed').map((member) => <GroupMemberChip key={member.id} member={member} status="removed" owner={member.id === ownerMemberId} registered={Boolean(remoteMemberAccounts[group.id]?.[member.id])} />)}</View>
-              </View> : null}
-            </GlassSurface> : null}
-            {/* 261222_45: 주 버튼 = 새 여행 만들기. 초대 칸을 열면 칸 안 "링크 발급 및 공유"가 주, 새 여행 만들기는 작은 버튼(G-3).
-                초대 링크·모임 수정 = 빠른 메뉴(권한 없으면 숨김), 모임 삭제·탈퇴 = 머리줄 ⋯ 시트 */}
-            {groupButtons && groupButtons.primary === 'issueInvite' && invitationIssueDraft ? <>
-                <Field label="초대할 멤버 이름" value={invitationIssueDraft.name}
-                  onChangeText={(name) => setInvitationIssueDraft({ groupId: group.id, name })}
-                  placeholder="새 멤버의 이름" editable={!invitationIssuing} onSubmitEditing={() => { void shareInvitationLink(); }} />
-                <Text style={styles.memberHint}>링크는 7일 동안 한 번 사용할 수 있어요. 링크 초대가 수락되기 전에 같은 이름으로 다시 발급하면 이전 링크는 사용할 수 없어요.</Text>
-                <PrimaryAction label={invitationIssuing ? '링크 준비 중…' : '링크 발급 및 공유'} icon="share" onPress={() => { void shareInvitationLink(); }}
-                  busy={invitationIssuing} disabled={!invitationIssueDraft.name.trim()} />
-                <SecondaryButton title="닫기" onPress={() => setInvitationIssueDraft(null)} disabled={invitationIssuing} compact floating style={styles.groupActionGap} />
-              </> : null}
-            {groupButtons?.createTripSmall
-              ? <SmallAction label={group.trips.length === 0 ? "첫 여행 만들기" : "새 여행 만들기"} icon="plus" onPress={() => startCreateTrip()} disabled={tripSaving || (Boolean(authUser) && remoteGroupSnapshotState !== 'ready')} style={styles.groupsCreateSmall} />
-              : <PrimaryAction label={group.trips.length === 0 ? "첫 여행 만들기" : "새 여행 만들기"} icon="plus" onPress={() => startCreateTrip()} disabled={tripSaving || (Boolean(authUser) && remoteGroupSnapshotState !== 'ready')} />}
-            <QuickActionRow items={groupQuickItems} />
-            {groupActionBusy ? <GlassSurface kind="panel" style={styles.statusPanel} accessibilityLiveRegion="polite"><ActivityIndicator color={theme.primary} /><Text style={[styles.cardDescription, styles.statusPanelText]}>{isGroupOwner ? '삭제 중…' : '처리 중…'}</Text></GlassSurface> : null}
-            <SectionTitle title="여행" trailing={`${group.trips.length}개`} />
-            {group.trips.length === 0 ? (
-              <EmptyCard title="아직 여행이 없어요" description="날짜와 총무를 정해 첫 여행을 만들어 보세요." />
-            ) : <GlassCard style={styles.listCard}>{group.trips.map((item) => (
-              <Pressable key={item.id} style={styles.tripCard} onPress={() => {
-                setSelectedTripId(item.id);
-                setScreen('trip');
-              }}>
-                <RowGlass />
-                <View style={styles.tripCardTop}>
-                  <Text style={styles.cardTitle}>{item.name}</Text>
-                  <Text style={styles.chevron}>›</Text>
-                </View>
-                {getTripPhase(item) === 'planned' && getTripDday(item.dateRange, tripDateNow) !== null ? (
-                  <Text style={styles.tripDday} accessibilityRole="text">{formatTripDday(getTripDday(item.dateRange, tripDateNow)!)}</Text>
-                ) : null}
-                <Text style={styles.cardDescription}>
-                  {item.destination}{item.detailAddress ? ` · ${item.detailAddress}` : ''} · {item.dateRange}
-                </Text>
-                <Text style={styles.tripAmount}>
-                  지출 {money(item.expenses.reduce((sum, expense) => sum + expense.amount, 0))}
-                </Text>
-              </Pressable>
-            ))}</GlassCard>}
-          </>
-        )}
+        {screen === 'group' && group && renderGroupDetail(group)}
 
         {screen === 'edit-group' && group && (
+          // 261222_54a B안 규격 8-7 수정: 만들기와 같은 순서. 멤버 이름은 줄마다 입력칸, 삭제 못 하는 사람은 × 대신 small 이유. 모임 삭제는 ⋯ 안
           <>
-            {/* 제목은 머리줄 제목 알약(headerContext '모임 수정'), 설명은 유리 판 안(261221_29) */}
-            <GlassSurface kind="panel" style={styles.statusPanel}><Text style={[styles.cardDescription, styles.statusPanelText]}>모임 이름과 멤버 명단을 수정해요. 여행과 정산 기록은 그대로 유지돼요.</Text></GlassSurface>
-            <Field
-              label="모임 이름"
-              value={editGroupName}
-              editable={!groupEditSaving}
-              onChangeText={setEditGroupName}
-              placeholder="모임 이름"
-              inputRef={editGroupNameInput}
-              returnKeyType="next"
-              onSubmitEditing={() => (editableMembers[0] ? editMemberInputs.current[editableMembers[0].id] : editMemberNameInput.current)?.focus()}
-              onFocus={() => scrollFocusedInputIntoView(editGroupNameInput.current)}
-              inputAccessoryViewID="edit-group-name-keyboard-action"
-              accessoryLabel="다음"
-              onAccessoryPress={() => (editableMembers[0] ? editMemberInputs.current[editableMembers[0].id] : editMemberNameInput.current)?.focus()}
-            />
-            <View style={styles.groupOwnerMemberPreview}>
-              <View style={styles.groupOwnerBadge}><Text style={styles.groupOwnerBadgeText}>나</Text></View>
-              <Text style={styles.groupOwnerMemberName}>{editMembers.find(({ id }) => id === ownerMemberId)?.name}</Text>
-              <Text style={styles.groupOwnerMemberHint}>모임 만든 사람 · 삭제 불가</Text>
+            <View style={[bColumn, styles.bPageLead]}>
+              <Text style={styles.bTitle} accessibilityRole="header">모임 수정</Text>
+              <Text style={styles.bMetaCenter}>모임 이름과 멤버 명단을 수정해요. 여행과 정산 기록은 그대로 유지돼요.</Text>
             </View>
-            <Text style={styles.fieldLabel}>멤버 이름 수정</Text>
-            <View style={styles.memberList}>
+            <View style={[bColumn, styles.bFormTop]}>
+              <Field
+                flat
+                label="모임 이름"
+                value={editGroupName}
+                editable={!groupEditSaving}
+                onChangeText={setEditGroupName}
+                placeholder="모임 이름"
+                inputRef={editGroupNameInput}
+                returnKeyType="next"
+                onSubmitEditing={() => (editableMembers[0] ? editMemberInputs.current[editableMembers[0].id] : editMemberNameInput.current)?.focus()}
+                onFocus={() => scrollFocusedInputIntoView(editGroupNameInput.current)}
+                inputAccessoryViewID="edit-group-name-keyboard-action"
+                accessoryLabel="다음"
+                onAccessoryPress={() => (editableMembers[0] ? editMemberInputs.current[editableMembers[0].id] : editMemberNameInput.current)?.focus()}
+              />
+            </View>
+            <View style={styles.bSection}>
+              <View style={bColumn}><BSectionHead title="함께할 사람" count={`${editMembers.length}명`} /></View>
+              <BListRow style={styles.bRowCol} leading={<BAvatar name={editMembers.find(({ id }) => id === ownerMemberId)?.name ?? '나'} />} title={editMembers.find(({ id }) => id === ownerMemberId)?.name ?? ''} right={<Text style={styles.bRowSmall}>모임 만든 사람 · 삭제 불가</Text>} />
               {editableMembers.map((member, index) => (
-                <View key={member.id} style={styles.memberListItem}>
-                  <View style={styles.memberListNumber}><Text style={styles.memberListNumberText}>{index + 2}</Text></View>
-                  <GlassSurface kind="field" style={[styles.inputShell, styles.editMemberInput]}>
-                  <TextInput
-                    value={member.name}
-                    editable={!groupEditSaving}
-                    onChangeText={(name) => setEditMembers((current) => current.map((item) => item.id === member.id ? { ...item, name } : item))}
-                    ref={(input) => { editMemberInputs.current[member.id] = input; }}
-                    onFocus={() => scrollFocusedInputIntoView(editMemberInputs.current[member.id])}
-                    returnKeyType="done"
-                    style={styles.input}
-                    placeholderTextColor={theme.placeholder}
-                    selectionColor={theme.focusEdge}
-                    cursorColor={theme.focusEdge}
-                    keyboardAppearance={theme.keyboardAppearance}
-                    accessibilityLabel={`${index + 2}번째 멤버 이름`}
-                  />
-                  </GlassSurface>
+                <View key={member.id} style={[bColumn, styles.bEntryRow]}>
+                  <View style={styles.bEntryField}>
+                    <Field
+                      flat
+                      label={`${index + 2}번째 멤버 이름`}
+                      value={member.name}
+                      editable={!groupEditSaving}
+                      onChangeText={(name) => setEditMembers((current) => current.map((item) => item.id === member.id ? { ...item, name } : item))}
+                      placeholder="멤버 이름"
+                      inputRef={(input) => { editMemberInputs.current[member.id] = input; }}
+                      onFocus={() => scrollFocusedInputIntoView(editMemberInputs.current[member.id])}
+                      returnKeyType="done"
+                    />
+                  </View>
                   {!isProtectedEditMember(member.id) ? <Pressable
                     onPress={() => removeEditMember(member.id)}
                     disabled={groupEditSaving}
-                    style={styles.memberRemoveButton}
-                    hitSlop={8}
+                    style={({ pressed }) => [styles.bIconButton, styles.bEntryAction, pressed && styles.bPressedRound]}
                     accessibilityRole="button"
                     accessibilityLabel={`${member.name || '멤버'} 삭제`}
-                  >
-                    <Text style={styles.memberRemoveText}>×</Text>
-                  </Pressable> : null}
+                  ><Text style={styles.bIconText} accessible={false}>×</Text></Pressable> : <Text style={[styles.bRowSmall, styles.bEntryAction]}>기록 있음</Text>}
                 </View>
               ))}
-            </View>
-            <Text style={styles.memberHint}>여행의 총무·결제자·지출 참여자는 기록 보호를 위해 삭제할 수 없어요.</Text>
-            <Text style={styles.fieldLabel}>친구 추가</Text>
-            <View style={styles.memberEntryRow}>
-              <GlassSurface kind="field" style={[styles.inputShell, styles.memberEntryInput]}>
-              <TextInput
-                value={editMemberDraft}
-                editable={!groupEditSaving}
-                onChangeText={setEditMemberDraft}
-                ref={editMemberNameInput}
-                onSubmitEditing={() => {
-                  addEditMember();
-                  requestAnimationFrame(() => editMemberNameInput.current?.focus());
-                }}
-                onFocus={() => scrollFocusedInputIntoView(editMemberNameInput.current)}
-                inputAccessoryViewID="edit-member-name-keyboard-action"
-                placeholder="친구 닉네임 또는 이름"
-                placeholderTextColor={theme.placeholder} selectionColor={theme.focusEdge} cursorColor={theme.focusEdge} keyboardAppearance={theme.keyboardAppearance}
-                returnKeyType="send"
-                style={styles.input}
-              />
-              </GlassSurface>
-              <KeyboardActionAccessory
-                nativeID="edit-member-name-keyboard-action"
-                label="멤버 추가"
-                onPress={() => {
-                  addEditMember();
-                  requestAnimationFrame(() => editMemberNameInput.current?.focus());
-                }}
-              />
-              <Pressable onPress={addEditMember} style={styles.memberAddButton} accessibilityRole="button">
-                <Text style={styles.memberAddButtonText}>추가</Text>
-              </Pressable>
-            </View>
-            <Text style={styles.fieldLabel}>앱 친구에서 선택</Text>
-            <Text style={styles.groupFriendPickerHint}>{editGroupBase.current?.groupDbId
-              ? '저장하면 선택한 친구에게 모임 초대가 전송돼요. 친구가 수락하면 모임에 참여해요.'
-              : '선택한 친구의 이름을 이 기기의 모임 명단에 추가해요.'}</Text>
-            {visibleFriends.length > 0 ? (
-              <View style={styles.groupFriendPicker}>
-                {visibleFriends.map((friend) => {
-                  const selected = selectedEditFriendIds.includes(friend.user_id);
-                  const alreadyAdded = editMembers.some((member) => member.name.trim().toLocaleLowerCase() === friend.nickname.trim().toLocaleLowerCase()
-                    || editFriendAccounts[member.id] === friend.user_id || remoteMemberAccounts[group.id]?.[member.id] === friend.user_id);
-                  return (
-                    <Pressable
-                      key={friend.user_id}
-                      disabled={groupEditSaving || alreadyAdded}
-                      style={[styles.groupFriendChoiceRow, selected && styles.groupFriendChoiceRowSelected]}
-                      onPress={() => {
-                        Keyboard.dismiss();
-                        setSelectedEditFriendIds((current) => current.includes(friend.user_id)
-                          ? current.filter((id) => id !== friend.user_id)
-                          : [...current, friend.user_id]);
-                      }}
-                      accessibilityRole="checkbox"
-                      accessibilityState={{ checked: selected, disabled: groupEditSaving || alreadyAdded }}
-                    >
-                      <View style={[styles.groupFriendCheckbox, selected && styles.groupFriendCheckboxSelected]}>
-                        {selected ? <Text style={styles.groupFriendCheckboxMark}>✓</Text> : null}
-                      </View>
-                      <Text style={styles.groupFriendChoiceName}>{friend.nickname}</Text>
-                      {alreadyAdded ? <Text style={styles.groupFriendAddedLabel}>추가됨</Text> : null}
-                    </Pressable>
-                  );
-                })}
-                {selectedEditFriendIds.length > 0 ? (
-                  <Pressable style={styles.groupFriendAddButton} onPress={addSelectedEditFriends} accessibilityRole="button">
-                    <Text style={styles.groupFriendAddButtonText}>선택한 친구 {selectedEditFriendIds.length}명 추가</Text>
-                  </Pressable>
-                ) : null}
+              <Text style={[styles.bSmallCenter, bColumn]}>여행의 총무·결제자·지출 참여자는 기록 보호를 위해 삭제할 수 없어요.</Text>
+              <View style={[bColumn, styles.bEntryRow]}>
+                <View style={styles.bEntryField}>
+                  <Field
+                    flat
+                    label="친구 닉네임 또는 이름"
+                    value={editMemberDraft}
+                    editable={!groupEditSaving}
+                    onChangeText={setEditMemberDraft}
+                    placeholder="친구 닉네임 또는 이름"
+                    inputRef={editMemberNameInput}
+                    returnKeyType="send"
+                    onSubmitEditing={() => {
+                      addEditMember();
+                      requestAnimationFrame(() => editMemberNameInput.current?.focus());
+                    }}
+                    onFocus={() => scrollFocusedInputIntoView(editMemberNameInput.current)}
+                    inputAccessoryViewID="edit-member-name-keyboard-action"
+                    accessoryLabel="멤버 추가"
+                    onAccessoryPress={() => {
+                      addEditMember();
+                      requestAnimationFrame(() => editMemberNameInput.current?.focus());
+                    }}
+                  />
+                </View>
+                <SmallAction label="추가" accessibilityLabel="멤버 추가" floating={false} onPress={addEditMember} style={styles.bEntryAction} />
               </View>
-            ) : (
-              <Text style={styles.memberHint}>연결된 앱 친구가 없어요. 이름을 직접 입력해 추가할 수 있어요.</Text>
-            )}
-            <PrimaryButton title={groupEditSaving ? '저장 중…' : '수정 완료'} onPress={() => { void saveGroupEdits(); }} disabled={groupEditSaving} />
-
-            {!editGroupBase.current?.groupDbId ? <Pressable onPress={confirmDeleteGroup} disabled={groupEditSaving} style={styles.deleteGroupAction} accessibilityRole="button" accessibilityLabel={`${group.name} 모임 삭제`}><Text style={styles.deleteGroupActionText}>모임 삭제</Text></Pressable> : null}
-            <SecondaryButton title="취소" onPress={() => { Keyboard.dismiss(); setScreen('group'); }} disabled={groupEditSaving} compact />
+              <Text style={[styles.bPickLabel, bColumn]}>앱 친구에서 선택</Text>
+              <Text style={[styles.bSmallCenter, bColumn]}>{editGroupBase.current?.groupDbId
+                ? '저장하면 선택한 친구에게 모임 초대가 전송돼요. 친구가 수락하면 모임에 참여해요.'
+                : '선택한 친구의 이름을 이 기기의 모임 명단에 추가해요.'}</Text>
+              {visibleFriends.length > 0 ? (
+                <>
+                  {visibleFriends.map((friend) => {
+                    const selected = selectedEditFriendIds.includes(friend.user_id);
+                    const alreadyAdded = editMembers.some((member) => member.name.trim().toLocaleLowerCase() === friend.nickname.trim().toLocaleLowerCase()
+                      || editFriendAccounts[member.id] === friend.user_id || remoteMemberAccounts[group.id]?.[member.id] === friend.user_id);
+                    return (
+                      <BCheckRow key={friend.user_id} multi leading={<BAvatar name={friend.nickname} />} label={friend.nickname} checked={selected}
+                        disabled={groupEditSaving || alreadyAdded} trailingText={alreadyAdded ? '추가됨' : undefined}
+                        onPress={() => {
+                          Keyboard.dismiss();
+                          setSelectedEditFriendIds((current) => current.includes(friend.user_id)
+                            ? current.filter((id) => id !== friend.user_id)
+                            : [...current, friend.user_id]);
+                        }} />
+                    );
+                  })}
+                  {selectedEditFriendIds.length > 0 ? <SmallAction label={`선택한 친구 ${selectedEditFriendIds.length}명 추가`} accent floating={false} onPress={addSelectedEditFriends} /> : null}
+                </>
+              ) : <Text style={[styles.bSmallCenter, bColumn]}>연결된 앱 친구가 없어요. 이름을 직접 입력해 추가할 수 있어요.</Text>}
+            </View>
           </>
         )}
 
         {(screen === 'create-trip' || screen === 'edit-trip') && group && (
+          // 261222_54a B안 규격 8-5: 제목 → 안내 → 여행 이름 → 지역 → 상세 주소 → 날짜 → 총무 알약 → 아래 버튼 줄
           <>
-            {/* 화면 제목·안내는 사진 위 맨 글자 대신 유리 판 안(261221_29) */}
-            <GlassSurface kind="panel" style={styles.pageIntroPanel}>
-              <Text style={styles.eyebrow}>{screen === 'edit-trip' ? 'EDIT TRIP' : 'NEW TRIP'}</Text>
-              <GlassText style={styles.pageTitle}>{screen === 'edit-trip' ? '여행 정보를 수정해요' : '여행을 준비해요'}</GlassText>
-              <Text style={[styles.pageDescription, styles.pageIntroDescription]}>국내 여행의 기본 정보를 입력해 주세요.</Text>
-            </GlassSurface>
-            <Field
-              label="여행 이름"
-              value={tripName}
-              onChangeText={setTripName}
-              placeholder="예: 강릉 바다 여행"
-              returnKeyType="done"
-              onSubmitEditing={Keyboard.dismiss}
-              inputAccessoryViewID="trip-name-keyboard-action"
-              accessoryLabel="완료"
-              onAccessoryPress={Keyboard.dismiss}
-            />
-            <RegionPicker
-              value={destination}
-              onChange={setDestination}
-              detailAddress={detailAddress}
-              onDetailAddressChange={setDetailAddress}
-              onInputFocus={scrollFocusedInputIntoView}
-            />
-            <DateRangePicker
-              startDate={tripStartDate}
-              endDate={tripEndDate}
-              onStartDateChange={(date) => {
-                setTripStartDate(date);
-                if (tripEndDate && date > tripEndDate) setTripEndDate(null);
-              }}
-              onEndDateChange={setTripEndDate}
-            />
-            <Text style={styles.fieldLabel}>총무</Text>
-            <View style={styles.chipWrap}>
-              {group.members.filter((member) => remoteMemberStatuses[group.id]?.[member.id] !== 'pending'
-                || (screen === 'edit-trip' && trip?.treasurerId === member.id)).map((member) => (
-                <ChoiceChip key={member.id} label={member.name} selected={treasurerId === member.id} onPress={() => setTreasurerId(member.id)} />
-              ))}
+            <View style={[bColumn, styles.bPageLead]}>
+              <Text style={styles.bTitle} accessibilityRole="header">{screen === 'edit-trip' ? '여행 정보를 수정해요' : '여행을 준비해요'}</Text>
+              <Text style={styles.bMetaCenter}>국내 여행의 기본 정보를 입력해 주세요.</Text>
             </View>
-            <PrimaryButton title={tripSaving ? "저장 중…" : screen === 'edit-trip' ? "수정 완료" : "여행 만들기"} onPress={() => { void saveTrip(); }} disabled={tripSaving} />
+            <View style={[bColumn, styles.bFormTop]}>
+              <Field
+                flat
+                label="여행 이름"
+                value={tripName}
+                onChangeText={setTripName}
+                placeholder="예: 강릉 바다 여행"
+                returnKeyType="done"
+                onSubmitEditing={Keyboard.dismiss}
+                inputAccessoryViewID="trip-name-keyboard-action"
+                accessoryLabel="완료"
+                onAccessoryPress={Keyboard.dismiss}
+              />
+              <RegionPicker
+                value={destination}
+                onChange={setDestination}
+                detailAddress={detailAddress}
+                onDetailAddressChange={setDetailAddress}
+                onInputFocus={scrollFocusedInputIntoView}
+              />
+              <DateRangePicker
+                startDate={tripStartDate}
+                endDate={tripEndDate}
+                onStartDateChange={(date) => {
+                  setTripStartDate(date);
+                  if (tripEndDate && date > tripEndDate) setTripEndDate(null);
+                }}
+                onEndDateChange={setTripEndDate}
+              />
+              <Text style={styles.bPickLabel}>총무</Text>
+              <View style={styles.bPillWrap} accessibilityRole="radiogroup">
+                {group.members.filter((member) => remoteMemberStatuses[group.id]?.[member.id] !== 'pending'
+                  || (screen === 'edit-trip' && trip?.treasurerId === member.id)).map((member) => (
+                  <Pill key={member.id} label={member.name} selected={treasurerId === member.id} onPress={() => setTreasurerId(member.id)} />
+                ))}
+              </View>
+            </View>
           </>
         )}
 
@@ -6752,34 +6854,34 @@ function AppContent() {
                 onSubmitEditing={Keyboard.dismiss}
                 onFocus={() => setExpenseTitleFocused(true)}
                 onBlur={() => setExpenseTitleFocused(false)}
-                style={[styles.bWhatInput, inputFont, expenseTitleFocused && styles.bWhatInputFocused]}
+                style={[styles.bWhatInput, expenseFit && styles.bWhatFit, inputFont, expenseTitleFocused && styles.bWhatInputFocused]}
                 accessibilityLabel="무엇을 결제했나요?"
               />
             </View>
             {/* 자주 쓰는 내역: 알약 한 줄 가로 스크롤(높이 44, meta) */}
-            <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled" contentContainerStyle={styles.bChipScroll} accessibilityLabel="자주 쓰는 내역">
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled" contentContainerStyle={[styles.bChipScroll, expenseFit && styles.bChipScrollFit]} accessibilityLabel="자주 쓰는 내역">
               {commonExpenseTitles.map((title) => (
-                <Pill key={title} label={title} meta height={FORM.chipHeight} selected={expenseTitle === title} onPress={() => setExpenseTitle(title)} />
+                <Pill key={title} label={title} meta height={expenseFit ? FORM.fitChipHeight : FORM.chipHeight} selected={expenseTitle === title} onPress={() => setExpenseTitle(title)} />
               ))}
             </ScrollView>
             {twoColumn ? null : expenseAmountHead}
             <View style={[styles.bCol, twoColumn && styles.bColLeftPane]}>
-              <Text style={styles.bPickLabel}>낸 사람</Text>
-              <View style={styles.bPillWrap} accessibilityRole="radiogroup">
+              <Text style={[styles.bPickLabel, expenseFit && styles.bPickLabelFit]}>낸 사람</Text>
+              <View style={[styles.bPillWrap, twoColumn && styles.bPillWrapNarrow]} accessibilityRole="radiogroup">
                 {expenseMemberChoices.payers.map((member) => (
-                  <Pill key={member.id} label={member.name} selected={payerId === member.id} onPress={() => { Keyboard.dismiss(); setPayerId(member.id); }} />
+                  <Pill key={member.id} label={member.name} narrow={twoColumn} height={expenseFit ? FORM.fitPillHeight : undefined} selected={payerId === member.id} onPress={() => { Keyboard.dismiss(); setPayerId(member.id); }} />
                 ))}
               </View>
-              <Text style={styles.bPickLabel}>나눌 사람</Text>
-              <View style={styles.bPillWrap}>
+              <Text style={[styles.bPickLabel, expenseFit && styles.bPickLabelFit]}>나눌 사람</Text>
+              <View style={[styles.bPillWrap, twoColumn && styles.bPillWrapNarrow]}>
                 {expenseMemberChoices.participants.map((member) => (
-                  <Pill key={member.id} label={member.name} multi selected={participantIds.includes(member.id)} onPress={() => { Keyboard.dismiss(); toggleParticipant(member.id); }} />
+                  <Pill key={member.id} label={member.name} multi narrow={twoColumn} height={expenseFit ? FORM.fitPillHeight : undefined} selected={participantIds.includes(member.id)} onPress={() => { Keyboard.dismiss(); toggleParticipant(member.id); }} />
                 ))}
               </View>
               {expenseInactiveSelected.length ? (
                 <Text style={[styles.bSmallCenter, styles.bDangerText]}>{draftInactiveMembersMessage(expenseInactiveSelected.map(({ name }) => name))}</Text>
               ) : null}
-              <Text style={styles.bSmallCenter}>선택한 사람끼리 균등 분할해요. 남는 1원은 모임 멤버 순서로 배분합니다.</Text>
+              <Text style={[styles.bSmallCenter, expenseFit && styles.bHintFit]}>선택한 사람끼리 균등 분할해요. 남는 1원은 모임 멤버 순서로 배분합니다.</Text>
             </View>
             {twoColumn ? null : expenseKeypad}
             {/* 저장 버튼은 아래 버튼 줄(chrome) 안 — expenseBarAction */}
@@ -6920,14 +7022,14 @@ function AppContent() {
         <View pointerEvents="none" style={[styles.bHeaderShade, { top: -HEADER_STATUS_TOP }]}><TopShade /></View>
       ) : null}
       {/* 사진·하늘 위에서는 상태바 글자도 밝게(머리줄과 같음). 사진이 지나가면 루트 상태바(테마)로 돌아간다 */}
-      {headerOnPhoto ? <StatusBar style="light" /> : null}
+      <StatusBarPhotoSync under={headerOnPhoto ? 'full' : twoColumn && (screen === 'home' || screen === 'trip') ? 'left' : 'none'} />
       <GlassHeaderBand scrollY={headerBand.scrollY} topInset={HEADER_STATUS_TOP} fadeStart={photoFadeStart} />
       <ThemeOverride theme={headerOnPhoto ? photoChromeTheme(theme) : theme}>
       <WithAppStyles render={(hs) => (
-      <View style={[hs.headerBar, isPrimaryTab && hs.headerBarPrimary, wideInset > 0 && !bScreen && { left: wideInset, right: wideInset }]}>
-            {isPrimaryTab ? (
+      <View style={[hs.headerBar, (isPrimaryTab || groupsTwoColumn) && hs.headerBarPrimary, wideInset > 0 && !bScreen && { left: wideInset, right: wideInset }]}>
+            {isPrimaryTab || groupsTwoColumn ? (
               <>
-                {screen === 'home' || !headerContext ? (
+                {screen === 'home' || !headerContext || bScreen ? (
                   // 펼친 홈: 로고는 왼쪽 사진 위 → 사진 글자색
                   <ThemeOverride theme={twoColumn && screen === 'home' ? photoChromeTheme(theme) : headerOnPhoto ? photoChromeTheme(theme) : theme}>
                     <BrandLogo editorial />
@@ -6968,7 +7070,8 @@ function AppContent() {
                 ) : null}
                 {/* 261222_45 원칙 9: 머리줄 오른쪽 = [⋯][내 정보]. 여행 "수정"은 ⋯ 시트 "여행 수정" */}
                 {moreSheetItems.length > 0 ? <MoreButton onPress={() => setMoreSheetOpen(true)} /> : null}
-                {floatingHeaderHasTrailing ? (
+                {/* B안 규격 4-5: 2단계 화면 머리줄 = 뒤로 / ⋯ 만 */}
+                {floatingHeaderHasTrailing && !bScreen ? (
                   <GlassPill shape="circle" style={hs.headerGlassCircle}>{renderAccountAvatarButton(true, hs)}</GlassPill>
                 ) : screen === 'add-expense' ? null : <View style={hs.floatingHeaderSpacer} />}
               </>
@@ -6976,11 +7079,14 @@ function AppContent() {
       </View>
       )} />
       </ThemeOverride>
+      {twoColumn && (screen === 'home' || screen === 'trip') ? (
+        <BottomFade style={{ left: leftPaneWidth, bottom: bottomBarAction ? bottomBarHeight : shouldShowBottomNavigation ? BOTTOM_NAV_HEIGHT + navGap : 0 }} />
+      ) : null}
       {bottomBarAction ? (
         <GlassSurface
           kind="panel"
           radius={GLASS_SHEET_RADIUS}
-          style={[styles.bottomActionBar, twoColumn ? { left: leftPaneWidth } : wideInset > 0 && !bScreen && { left: wideInset, right: wideInset }]}
+          style={[styles.bottomActionBar, { paddingBottom: barSafeExtra }, twoColumn ? { left: leftPaneWidth } : wideInset > 0 && !bScreen && { left: wideInset, right: wideInset }]}
           onLayout={(event) => {
             const height = Math.round(event.nativeEvent.layout.height);
             if (height !== bottomBarHeight) setBottomBarHeight(height);
@@ -6990,10 +7096,33 @@ function AppContent() {
         </GlassSurface>
       ) : null}
       {screen === 'trip-bet' && tripBetStartBar ? <TripBetStartBar {...tripBetStartBar} /> : null}
+      {/* 261222_54a 규격 8-6: 초대 링크 입력 시트(시트 안 긴 버튼 = 주 버튼, groupsListActions 조건 그대로) */}
+      <BSheet
+        visible={invitationPasteDraft !== null && (screen === 'groups' || screen === 'group')}
+        title="초대 링크 입력"
+        onClose={() => setInvitationPasteDraft(null)}
+        footer={<PrimaryAction label="초대 확인" onPress={submitPastedInvitation} disabled={!invitationPasteDraft?.trim()} />}
+      >
+        <Field flat label="초대 링크" value={invitationPasteDraft ?? ''} onChangeText={setInvitationPasteDraft} placeholder="받은 초대 링크 붙여넣기" autoCapitalize="none" onSubmitEditing={submitPastedInvitation} />
+      </BSheet>
+      {/* 261222_54a 규격 8-7 초대: 시트(초대할 멤버 이름 → 7일 안내 → 링크 발급 및 공유) */}
+      <BSheet
+        visible={screen === 'group' && Boolean(group && groupButtons?.primary === 'issueInvite' && invitationIssueDraft?.groupId === group.id)}
+        title="초대 링크"
+        onClose={() => setInvitationIssueDraft(null)}
+        closeDisabled={invitationIssuing}
+        footer={<PrimaryAction label={invitationIssuing ? '링크 준비 중…' : '링크 발급 및 공유'} icon="share" onPress={() => { void shareInvitationLink(); }}
+          busy={invitationIssuing} disabled={!invitationIssueDraft?.name.trim()} />}
+      >
+        <Field flat label="초대할 멤버 이름" value={invitationIssueDraft?.name ?? ''}
+          onChangeText={(name) => { if (group) setInvitationIssueDraft({ groupId: group.id, name }); }}
+          placeholder="새 멤버의 이름" editable={!invitationIssuing} onSubmitEditing={() => { void shareInvitationLink(); }} />
+        <Text style={styles.bSmallCenter}>링크는 7일 동안 한 번 사용할 수 있어요. 링크 초대가 수락되기 전에 같은 이름으로 다시 발급하면 이전 링크는 사용할 수 없어요.</Text>
+      </BSheet>
       <MoreSheet visible={moreSheetOpen && moreSheetItems.length > 0} items={moreSheetItems} onClose={() => setMoreSheetOpen(false)} />
-      <MoreSheet visible={homeGroupPickOpen && screen === 'home'} title="어느 모임의 여행인가요?" items={homeGroupPickItems} onClose={() => setHomeGroupPickOpen(false)} />
+      <MoreSheet visible={homeGroupPickOpen && (screen === 'home' || screen === 'trips')} title="어느 모임의 여행인가요?" items={homeGroupPickItems} onClose={() => setHomeGroupPickOpen(false)} />
       {shouldShowBottomNavigation ? (
-        <View style={styles.bottomNavigation}>
+        <View style={[styles.bottomNavigation, { height: BOTTOM_NAV_HEIGHT + navGap, paddingBottom: navGap }]}>
           {/* B안 규격 §6: 바탕은 폭 전체, 다섯 칸은 가운데 최대 520 */}
           <View style={styles.bottomNavigationRow} accessibilityRole="tablist">
           {primaryTabs.map((tab) => {
@@ -7206,6 +7335,7 @@ function Field({
   textContentType,
   inputStyle,
   maxLength,
+  flat = false,
 }: {
   label: string;
   value: string;
@@ -7231,6 +7361,8 @@ function Field({
   textContentType?: React.ComponentProps<typeof TextInput>['textContentType'];
   inputStyle?: StyleProp<TextStyle>;
   maxLength?: number;
+  /** 261222_54a B안 규격 4-2: 상자 없음, 이름 small muted, 글자 body, 아래 선 1px fieldEdge(입력 중 2px accent, 오류 2px danger) */
+  flat?: boolean;
 }) {
   const styles = useAppStyles();
   const { theme } = useTheme();
@@ -7238,9 +7370,11 @@ function Field({
   const inputFont = useInputFont();
   const [focused, setFocused] = useState(false);
   return (
-    <View style={styles.field}>
-      <Text style={styles.fieldLabel}>{label}</Text>
-      <GlassSurface kind="field" style={[styles.inputShell, focused && styles.inputFocused, error ? styles.inputError : null, trailingActionLabel ? styles.inputWithAction : null]}>
+    <View style={flat ? styles.bField : styles.field}>
+      <Text style={flat ? styles.bFieldLabel : styles.fieldLabel}>{label}</Text>
+      <GlassSurface kind="field" style={flat
+        ? [styles.bFieldShell, focused && styles.bFieldFocused, error ? styles.bFieldError : null, trailingActionLabel ? styles.inputWithAction : null]
+        : [styles.inputShell, focused && styles.inputFocused, error ? styles.inputError : null, trailingActionLabel ? styles.inputWithAction : null]}>
         <TextInput
           ref={inputRef}
           value={value}
@@ -7261,7 +7395,7 @@ function Field({
           autoComplete={autoComplete}
           textContentType={textContentType}
           maxLength={maxLength}
-          style={[styles.input, inputFont, multiline && styles.multilineInput, trailingActionLabel && styles.inputWithActionInput, inputStyle]}
+          style={[flat ? styles.bFieldInput : styles.input, inputFont, multiline && (flat ? styles.bFieldMulti : styles.multilineInput), trailingActionLabel && styles.inputWithActionInput, inputStyle]}
           accessibilityLabel={label}
           accessibilityHint={error}
         />
@@ -7280,7 +7414,7 @@ function Field({
           </Pressable>
         ) : null}
       </GlassSurface>
-      {error ? <Text style={styles.fieldErrorText} accessibilityRole="alert">! {error}</Text> : null}
+      {error ? <Text style={flat ? styles.bFieldErrorText : styles.fieldErrorText} accessibilityRole="alert">! {error}</Text> : null}
       {inputAccessoryViewID ? (
         <KeyboardActionAccessory
           nativeID={inputAccessoryViewID}
@@ -7620,46 +7754,23 @@ function TripPhaseBadge({ phase, inPanel = false }: { phase: 'planned' | 'inProg
 
 // 설정 > 화면 테마 (261222_52 B안): 휴대폰 따라가기(기본)·낮·노을·밤. 미리보기는 현재 테마와 무관하게 각 테마 자기 토큰으로 그린다.
 function ThemePickerCard() {
+  // 261222_54a B안 규격 8-14 ④: 하나만 고르는 목록 4줄. 낮·노을·밤 줄 왼쪽에 그 테마 하늘(1-3) 견본 40×40 모서리 4. 누르면 바로 바뀜
   const styles = useAppStyles();
   const { themeMode, setThemeMode } = useTheme();
-  const preview = (option: Theme) => (
-    <View style={[styles.themePreview, { backgroundColor: option.bgGradient.colors[0] }]}>
-      <View style={[styles.themePreviewTitleBar, { backgroundColor: option.ink }]} />
-      <View style={[styles.themePreviewTextBar, { backgroundColor: option.muted }]} />
-      <View style={[styles.themePreviewButton, { backgroundColor: option.primary }]} />
-    </View>
-  );
   return (
-    <GlassCard style={styles.accountSettingsCard}>
-      <Text style={styles.accountRowDescription}>누르면 바로 바뀌어요. 이 휴대폰에만 저장돼요.</Text>
-      <View style={styles.themeOptions} accessibilityRole="radiogroup">
-        {THEME_MODE_ORDER.map((mode: ThemeMode) => {
-          const checked = mode === themeMode;
-          const name = THEME_MODE_LABEL[mode];
-          const note = mode === 'system' ? '기본 · 밝으면 낮, 어두우면 밤' : '';
-          return (
-            <Pressable
-              key={mode}
-              onPress={() => setThemeMode(mode)}
-              style={[styles.themeOption, checked && styles.themeOptionSelected]}
-              accessibilityRole="radio"
-              accessibilityState={{ checked }}
-              accessibilityLabel={`화면 테마 ${name}${note ? `, ${note}` : ''}`}
-            >
-              {mode === 'system' ? (
-                <View style={styles.themePreviewSplit}>
-                  <View style={styles.themePreviewHalf}>{preview(themes.day)}</View>
-                  <View style={styles.themePreviewHalf}>{preview(themes.night)}</View>
-                </View>
-              ) : preview(themes[mode])}
-              <Text style={styles.themeOptionName} maxFontSizeMultiplier={1.3}>{name}</Text>
-              {note ? <Text style={styles.themeOptionNote} maxFontSizeMultiplier={1.3}>{note}</Text> : null}
-              {checked ? <View style={styles.themeOptionCheck}><Text style={styles.themeOptionCheckMark}>✓</Text></View> : null}
-            </Pressable>
-          );
-        })}
-      </View>
-    </GlassCard>
+    <View accessibilityRole="radiogroup">
+      {THEME_MODE_ORDER.map((mode: ThemeMode) => (
+        <BCheckRow
+          key={mode}
+          label={THEME_MODE_LABEL[mode]}
+          sub={mode === 'system' ? '밝은 모드는 낮, 어두운 모드는 밤' : undefined}
+          checked={mode === themeMode}
+          onPress={() => setThemeMode(mode)}
+          accessibilityLabel={`화면 테마 ${THEME_MODE_LABEL[mode]}${mode === 'system' ? ', 밝은 모드는 낮, 어두운 모드는 밤' : ''}`}
+          leading={mode === 'system' ? <View style={styles.bSwatchEmpty} /> : <SkyBand skyOf={mode} style={styles.bSwatch} />}
+        />
+      ))}
+    </View>
   );
 }
 
@@ -7691,12 +7802,25 @@ function GlassReduceToggleCard() {
 
 // 루트에 배경 사진 1장(GlassBackgroundProvider: 표지 사진 + veil, 화면이 고른 사진으로 교차 페이드, Android 흐림 대상) + 상태바 1개.
 // 화면 바탕(safeArea)은 투명이라 배경이 비친다. 사진 없음·유리 효과 줄이기 → 테마 바탕색만. 상태바: C·B dark, A light.
+// 1단계 캡처 피드백 3: 상태바는 여기 하나만. 화면이 "사진이 상태바 밑에 있나"를 알려 주면 statusBarStyleFor로 고른다
+// (화면 안에 StatusBar를 하나 더 두면 Android에서 루트 것이 이겨 어두운 사진 위에 어두운 글자가 나왔다)
+const StatusBarPhotoContext = createContext<(under: PhotoUnderStatusBar) => void>(() => undefined);
+function StatusBarPhotoSync({ under }: { under: PhotoUnderStatusBar }) {
+  const report = useContext(StatusBarPhotoContext);
+  useEffect(() => { report(under); }, [report, under]);
+  useEffect(() => () => report('none'), [report]);
+  return null;
+}
+
 function ThemedRoot() {
   const { theme } = useTheme();
+  const [photoUnder, setPhotoUnder] = useState<PhotoUnderStatusBar>('none');
   return (
     <GlassBackgroundProvider>
-      <StatusBar style={theme.statusBar} />
-      <AppContent />
+      <StatusBar style={statusBarStyleFor(theme.statusBar, photoUnder)} />
+      <StatusBarPhotoContext.Provider value={setPhotoUnder}>
+        <AppContent />
+      </StatusBarPhotoContext.Provider>
     </GlassBackgroundProvider>
   );
 }
@@ -7704,6 +7828,7 @@ function ThemedRoot() {
 export default function App() {
   // B안 글꼴(IBM Plex Sans KR)을 읽은 뒤 그린다. 실패·2.5초 초과 → 시스템 글꼴로 연다
   return (
+    <SafeAreaProvider>
     <ThemeProvider>
       <GlassPrefsProvider>
         <AppFontsProvider>
@@ -7711,6 +7836,7 @@ export default function App() {
         </AppFontsProvider>
       </GlassPrefsProvider>
     </ThemeProvider>
+    </SafeAreaProvider>
   );
 }
 
@@ -7765,7 +7891,7 @@ const createAppStyles = (t: Theme) => StyleSheet.create({
   headerFlexSpacer: { flex: 1 },
   headerGlassCircle: { width: FLOATING_HEADER_SIZE, height: FLOATING_HEADER_SIZE, borderRadius: FLOATING_HEADER_SIZE / 2 },
   // B안 규격 4-7: bg 바탕, 위 12 좌우 8 (아래 22 + 안전 영역은 기존 계산 유지)
-  bottomActionBar: { position: 'absolute', left: 0, right: 0, bottom: 0, borderRadius: 0, backgroundColor: t.bg, paddingHorizontal: 8, paddingTop: 12 },
+  bottomActionBar: { position: 'absolute', left: 0, right: 0, bottom: 0, borderRadius: 0, backgroundColor: t.bg, paddingHorizontal: LAYOUT.barSide, paddingTop: 12 },
   floatingHeaderCirclePress: { width: FLOATING_HEADER_SIZE, height: FLOATING_HEADER_SIZE, borderRadius: FLOATING_HEADER_SIZE / 2, alignItems: 'center', justifyContent: 'center' },
   floatingHeaderSpacer: { width: FLOATING_HEADER_SIZE, height: FLOATING_HEADER_SIZE },
   authGateHeader: { height: 64, flexDirection: 'row', alignItems: 'center', paddingHorizontal: 26 },
@@ -8281,7 +8407,8 @@ const createAppStyles = (t: Theme) => StyleSheet.create({
   settlementNote: { color: t.ink, fontSize: 13, fontWeight: '600', lineHeight: 19, textAlign: 'left' },
   settlementNotePanel: { paddingHorizontal: 16, paddingVertical: 12, gap: 6, marginBottom: 14 },
   // B안 규격 4-7·8-8·8-10: 작은 글자 버튼은 긴 버튼 위 가운데(간격 8), 아래 22
-  bottomBarStack: { alignItems: 'center', gap: SPACE.smallGap, paddingBottom: LAYOUT.barBottom },
+  // 1단계 캡처 피드백 2: 긴 버튼 좌우 24(규격 4-6) = 바 안쪽 8 + 여기 16
+  bottomBarStack: { alignItems: 'center', gap: SPACE.smallGap, paddingBottom: LAYOUT.barBottom, paddingHorizontal: SPACE.side - LAYOUT.barSide },
   // ── 261222_53 B안 5화면 (홈·여행 상세·지출 입력·정산·사진 없는 여행). 수치는 src/theme/typography.ts ──
   bContent: { paddingBottom: SPACE.endWithBar },
   bCol: { width: '100%', maxWidth: LAYOUT.columnMax, alignSelf: 'center', paddingHorizontal: SPACE.side },
@@ -8340,6 +8467,14 @@ const createAppStyles = (t: Theme) => StyleSheet.create({
   bPickLabel: { ...typeStyle('small', t.isDark), color: t.muted, textAlign: 'center', marginTop: SPACE.titleTop, marginBottom: SPACE.smallGap },
   bPillWrap: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', gap: SPACE.smallGap },
   bKeypad: { marginTop: SPACE.titleTop },
+  bWhatFit: { minHeight: FORM.fitWhatHeight, marginTop: 0, paddingVertical: 4 },
+  bChipScrollFit: { marginTop: SPACE.smallGap },
+  bAmountBlockFit: { marginTop: FORM.fitGap },
+  bPickLabelFit: { marginTop: FORM.fitGap, marginBottom: FORM.fitLabelBelow },
+  bPillWrapNarrow: { gap: FORM.narrowPillGap },
+  bHintFit: { marginTop: FORM.fitHintTop },
+  bKeypadFit: { marginTop: FORM.fitGap },
+  bQuickAmountFit: { height: FORM.fitQuickHeight },
   bQuickAmounts: { flexDirection: 'row', justifyContent: 'space-between', marginBottom: SPACE.smallGap },
   bQuickAmount: { height: FORM.chipHeight, paddingHorizontal: 4, borderRadius: FORM.chipHeight / 2, justifyContent: 'center' },
   bQuickAmountText: { ...typeStyle('meta', t.isDark), color: t.ink },
@@ -8366,6 +8501,51 @@ const createAppStyles = (t: Theme) => StyleSheet.create({
   bBarRowNarrow: { paddingHorizontal: 10 - LAYOUT.barSide, gap: 4 },
   bBarSide: { flexShrink: 0 },
   bBarSideEmpty: { width: FORM.pillMinWidth },
+  // ── 261222_54a B안 나머지 화면 (규격 4-2·4-4·8-4~8-14) ──
+  bPageLead: { paddingTop: SPACE.titleTop - 14, alignItems: 'center' },
+  bFormTop: { marginTop: SPACE.descToContent - SPACE.smallGap * 2 },
+  bListTop: { marginTop: SPACE.descToContent },
+  bBandTop: { marginTop: SPACE.titleTop },
+  bBandGap: { marginVertical: SPACE.smallGap },
+  bColPane: { maxWidth: undefined },
+  bRowCol: { width: '100%', maxWidth: LAYOUT.columnMax, alignSelf: 'center' },
+  bRowText: { paddingTop: SPACE.rowTextTop },
+  bRowLine: { flexDirection: 'row', alignItems: 'baseline', justifyContent: 'space-between', gap: SPACE.smallGap },
+  bScenePhoto: { width: '100%', aspectRatio: PHOTO.sceneAspect },
+  bGroupSelected: { backgroundColor: t.selected, borderRadius: ROW.selectedRadius, marginHorizontal: ROW.selectedInset, overflow: 'hidden' },
+  bCreateBlock: { marginTop: SPACE.descToContent - SPACE.listRowGap, alignItems: 'center', paddingHorizontal: SPACE.side },
+  bSkeletonRow: { height: ROW.min, borderRadius: B_RADIUS.band, backgroundColor: t.skeleton },
+  bWarnText: { color: t.warnText },
+  bIconButton: { width: ROW.iconButton, height: ROW.iconButton, alignItems: 'center', justifyContent: 'center' },
+  bPressedRound: { backgroundColor: t.surfaceAlt, borderRadius: ROW.iconButton / 2 },
+  bIconText: { ...typeStyle('section', t.isDark), color: t.ink },
+  bEntryRow: { flexDirection: 'row', alignItems: 'flex-end', gap: SPACE.smallGap },
+  bEntryField: { flex: 1, minWidth: 0 },
+  bEntryAction: { marginBottom: ROW.fieldGap },
+  bField: { marginBottom: ROW.fieldGap },
+  bFieldLabel: { ...typeStyle('small', t.isDark), color: t.muted },
+  bFieldShell: { borderRadius: 0, backgroundColor: 'transparent', borderBottomWidth: 1, borderColor: t.fieldEdge },
+  bFieldFocused: { borderBottomWidth: 2, borderColor: t.accent },
+  bFieldError: { borderBottomWidth: 2, borderColor: t.danger },
+  bFieldInput: { ...typeStyle('body', t.isDark), minHeight: ROW.fieldHeight, paddingHorizontal: 0, paddingVertical: 0, color: t.ink },
+  bFieldMulti: { minHeight: ROW.fieldMulti, paddingTop: SPACE.smallGap },
+  bFieldErrorText: { ...typeStyle('small', t.isDark), color: t.danger, marginTop: 4 },
+  bAvatarPress: { alignSelf: 'center', borderRadius: ROW.avatarL / 2 },
+  bTitleAfterAvatar: { marginTop: SPACE.titleTop - SPACE.smallGap * 2 },
+  bSmallCenterTight: { ...typeStyle('small', t.isDark), color: t.muted, textAlign: 'center' },
+  bIdText: { ...typeStyle('body', t.isDark), fontSize: ROW.idSize, letterSpacing: ROW.idTrack, color: t.ink, textAlign: 'center', fontVariant: ['tabular-nums'] },
+  bSwatch: { width: ROW.swatch, height: ROW.swatch, borderRadius: B_RADIUS.smallPhoto, overflow: 'hidden' },
+  bSwatchEmpty: { width: ROW.swatch, height: ROW.swatch },
+  bNoticeRow: { width: '100%', maxWidth: LAYOUT.columnMax, alignSelf: 'center', marginBottom: ROW.notificationGap },
+  bNoticeMain: { flexDirection: 'row', alignItems: 'flex-start', paddingHorizontal: SPACE.side - ROW.dot - SPACE.smallGap, paddingVertical: SPACE.smallGap, gap: SPACE.smallGap },
+  bNoticeDotSlot: { width: ROW.dot, paddingTop: (TYPE_BODY_LINE - ROW.dot) / 2 },
+  bNoticeDot: { width: ROW.dot, height: ROW.dot, borderRadius: ROW.dot / 2, backgroundColor: t.accent },
+  bNoticeUnread: { fontWeight: t.isDark ? '500' : '600' },
+  bNoticeActions: { flexDirection: 'row', flexWrap: 'wrap', paddingLeft: SPACE.side - 16, gap: 4 },
+  bSheetRow: { paddingHorizontal: 0 },
+  bProgressTrack: { height: ROW.progress, borderRadius: ROW.progress / 2, backgroundColor: t.line, overflow: 'hidden', marginVertical: SPACE.smallGap },
+  bProgressFill: { height: '100%', backgroundColor: t.accent },
+  bIntroContent: { paddingBottom: SPACE.endWithBar },
   homeCoverAdd: { marginBottom: ACTION.quickGapBelow },
   groupsCreateSmall: { marginBottom: ACTION.quickGapBelow },
   settledLockLine: { marginTop: 10, paddingHorizontal: 12, paddingVertical: 8, borderRadius: 12, backgroundColor: t.successPale },

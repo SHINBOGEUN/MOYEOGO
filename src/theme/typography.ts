@@ -68,6 +68,8 @@ export const PHOTO = {
   settleMaxRatio: 0.32,
   /** 사진 위 머리줄 그늘 높이 */
   shadeHeight: 120,
+  /** 펼친 화면 아래 막대 위 흐림 높이 (피드백 5) */
+  bottomFade: 40,
 } as const;
 
 /** 규격 §4-2·4-3·지출 입력 */
@@ -89,6 +91,19 @@ export const FORM = {
   /** 이 높이 이하 폰은 숫자판 44·금액 40 */
   shortPhoneHeight: 640,
   amountShort: 40,
+  /** 1단계 캡처 피드백 1: 접힌 화면 지출 입력은 숫자판·저장 버튼까지 한 화면 — 줄 높이를 줄인 값 */
+  fitGap: 12,
+  fitLabelBelow: 6,
+  fitHintTop: 4,
+  fitWhatHeight: 44,
+  fitChipHeight: 36,
+  fitPillHeight: 40,
+  fitQuickHeight: 34,
+  fitPadKey: 50,
+  /** 피드백 4: 펼친 화면 왼쪽 칸에서 멤버 5명이 한 줄에 들어가는 좁은 알약 */
+  narrowPillPadX: 10,
+  narrowPillMinWidth: 48,
+  narrowPillGap: 4,
 } as const;
 
 /** 규격 §7 펼친 화면 */
@@ -111,4 +126,38 @@ export const LAYOUT = {
   /** 여행 상세 펼침 작은 사진 3칸 사이 4 */
   thumbGap: 4,
   selectedEdge: 2,
+} as const;
+
+/** 규격 §4-3·4-4·8-12~8-14 목록·고르기·사람 표시 (작업지시 261222_54a) */
+export const ROW = {
+  /** 목록 줄 최소 높이 64, 위아래 14 */
+  min: 64,
+  padY: 14,
+  /** 하나만 고르는 목록 줄 높이 56, 체크 아이콘 24 */
+  check: 56,
+  checkIcon: 24,
+  /** 사람 원 40, 내 계정 사진 96(첫 글자 30) */
+  avatar: 40,
+  avatarL: 96,
+  avatarLText: 30,
+  /** 아이콘 버튼(↻, ×) 44 */
+  iconButton: 44,
+  /** 읽지 않음 점 8 */
+  dot: 8,
+  /** 테마 하늘 견본 40×40 */
+  swatch: 40,
+  /** 알림 줄 사이 여백 8 */
+  notificationGap: 8,
+  /** 펼친 모임 목록의 고른 줄: 모서리 14, 좌우 12 */
+  selectedRadius: 14,
+  selectedInset: 12,
+  /** 내 ID 글자 19, 자간 .5 */
+  idSize: 19,
+  idTrack: 0.5,
+  /** 진행 막대 높이 4 */
+  progress: 4,
+  /** 입력칸 높이 48, 여러 줄 120, 칸 사이 24 */
+  fieldHeight: 48,
+  fieldMulti: 120,
+  fieldGap: 24,
 } as const;

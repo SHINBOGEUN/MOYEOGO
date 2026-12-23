@@ -39,18 +39,23 @@ import {
   type Member,
 } from './src/domain/settlement';
 import type { Group, Trip, TripExpenseDraft, TripPhoto } from './src/domain/models';
-import { createAccountGroupStore, loadLegacyMigrationSnapshot, loadLocalMigrationJob } from './src/data/groupStore';
+import { createAccountGroupStore, loadLegacyMigrationSnapshot, loadLocalMigrationJob, saveLocalMigrationJob } from './src/data/groupStore';
 import { createLocalMigrationJob, runLocalMigration } from './src/data/localDataMigration';
 import { localMigrationPhotos, migrationPhotoMimeType, prepareMigrationPhotoBytes, previewLocalMigration, type LocalMigrationJob, type OwnerChoice } from './src/domain/localDataMigration';
 import { DateRangePicker, formatDateRange } from './src/components/DateRangePicker';
 import { KeyboardActionAccessory } from './src/components/KeyboardActionAccessory';
 import { PaymentPasteSheet } from './src/components/PaymentPasteSheet';
 import { RegionPicker } from './src/components/RegionPicker';
-import { TripPhotos, type TripPhotosControl } from './src/components/TripPhotos';
+import { TripPhotos, type TripPhotosControl, type TripPhotosFocus } from './src/components/TripPhotos';
+import { TripPhotoDays, TripPhotoDaysWide, TripWidePhoto, type DateHint } from './src/components/TripPhotoDays';
+import type { PhotoNoteHandlers, PhotoNoteSendOutcome } from './src/components/PhotoViewer';
+import type { PhotoDateSave } from './src/components/PhotoDateSheet';
+import { PhotoDateEditorSheet, usePhotoDateEditors } from './src/components/PhotoDateEditorSheet';
+import { photoDateEditorToast } from './src/domain/photoDateSheet';
 import { BErrorState, BLoadingGate, BSkeleton, BottomFade, ExpenseDetailSheet, InlineBand, NumberPad, PhotoOrSky, Pill, SkyBand, TopShade, applyPadKey, topShadeHeight, useInputFont, useKeyboardShown } from './src/components/BParts';
 import { BAvatar, BCheckRow, BEmpty, BIconButton, BListRow, BSectionHead, BSheet, BSwitchRow } from './src/components/BForm';
 import { expenseSplitLine, homeHeadline, memberPaidUsed, perPersonLine, remainderLine, settledOnLine, settlementNoteLine, transferProgressLine, tripBarSlots, tripPeopleLine, withSubject, tripCountLine, tripStatusWord, migrationProgress, statusBarStyleFor, type PhotoUnderStatusBar } from './src/domain/bScreens';
-import { AMOUNT_MIN_SIZE, B_RADIUS, FORM, LAYOUT, PHOTO, ROW, SPACE, STATE, typeStyle } from './src/theme/typography';
+import { AMOUNT_MIN_SIZE, B_RADIUS, FORM, LAYOUT, NOTE, PHOTO, ROW, SPACE, STATE, typeStyle } from './src/theme/typography';
 import { PhotoMapMarker } from './src/components/PhotoMapMarker';
 import { MapMemoryPoc } from './src/components/MapMemoryPoc';
 import { getMapPhotoRegion, getTripMapRepresentatives, hasMapCoordinates } from './src/domain/photoLocation';
@@ -59,7 +64,7 @@ import { GLASS_SHEET_RADIUS, GlassSurface } from './src/components/GlassSurface'
 import { GlassBackgroundProvider, PLAIN_BACKGROUND, photoBackground, useGlassBackground } from './src/components/GlassBackground';
 import { chooseGlassBackgroundPhotoUri } from './src/domain/glassBackgroundChoice';
 import { GlassText } from './src/components/GlassText';
-import { GlassButton, GlassPill, GlassToggle, useGlassButtonTextColor } from './src/components/GlassButton';
+import { GlassButton, GlassPill, GlassToggle, useGlassButtonTextColor, useReduceMotion } from './src/components/GlassButton';
 import { GlassHeaderBand, useHeaderBandScroll } from './src/components/GlassHeaderBand';
 import { MoreButton, MoreSheet, PrimaryAction, QuickActionRow, SmallAction, useWideColumnInset, type MoreSheetItem, type QuickAction } from './src/components/ScreenActions';
 import { ACTION } from './src/components/actionTokens';
@@ -136,6 +141,10 @@ import {
   isKnownSharedGroup, mergeRemoteTripSyncSnapshot, mergeTripExpenses, preserveTripSyncEntities,
   separateCachedSharedGroupExpenses, setTripExpenseDraft,
 } from './src/domain/tripSyncMapping';
+import { canManagePhotoDateEditor, hasPendingPhotoNote, resolvePhotoNoteConflict, attachMigratedPhotoNotes, withPhotoTakenOn, withSharedPhotoEntity } from './src/domain/photoNote';
+import { sendPendingPhotoNote, sendPendingPhotoNotes, type PhotoNoteSendResult } from './src/data/photoNoteSync';
+import { backfillPhotoTakenDates } from './src/data/photoFileDate';
+import { groupTripPhotosByDate } from './src/domain/photoDate';
 import { settlementStatusToastMessage, tripSyncFailureMessage } from './src/domain/tripSyncMessage';
 import {
   rollbackExpenseOperation, rollbackSettlementOperation,
@@ -342,6 +351,10 @@ function AppContent() {
   const [storageLoadAttempt, setStorageLoadAttempt] = useState(0);
   const [storageUserId, setStorageUserId] = useState<string | null>(null);
   const [legacyMigration, setLegacyMigration] = useState<{ groups: Group[]; job: LocalMigrationJob | null } | 'error' | null>(null);
+  const legacyMigrationRef = useRef(legacyMigration);
+  legacyMigrationRef.current = legacyMigration;
+  // 60b-5: 이전 뒤 남은 한마디·날짜를 새 사진에 옮긴 뒤 다시 보내기 신호
+  const [migratedNotesTick, setMigratedNotesTick] = useState(0);
   const [migrationLoadAttempt, setMigrationLoadAttempt] = useState(0);
   const [migrationUser, setMigrationUser] = useState<string | null>(null);
   const [migrationChoices, setMigrationChoices] = useState<ReadonlyMap<string, OwnerChoice>>(new Map());
@@ -455,6 +468,14 @@ function AppContent() {
   const pastTopPhotoRef = useRef(false);
   const [tripWidePhotoId, setTripWidePhotoId] = useState<string | null>(null);
   const [tripPhotosOpen, setTripPhotosOpen] = useState(false);
+  /** 261223_59d: 모두 보기를 특정 날로 열기(여행 상세 "첫째 날 사진 N장 모두 보기"·"날짜 정하기"가 setTripPhotosFocus 후 setTripPhotosOpen(true)) */
+  const [tripPhotosFocus, setTripPhotosFocus] = useState<TripPhotosFocus | null>(null);
+  // 261223_59c: 여행 상세에서 사진을 눌러 그 사진 크게 보기로 열기(뒤로 = 여행 상세)
+  const [tripPhotoTarget, setTripPhotoTarget] = useState<{ photoId: string } | null>(null);
+  const tripExpensesY = useRef(0);
+  const photoNoteInFlight = useRef(new Set<string>());
+  const photoNoteResend = useRef<() => void>(() => undefined);
+  const reduceMotion = useReduceMotion();
   const [memberTableOpen, setMemberTableOpen] = useState(false);
   const [expenseDetailId, setExpenseDetailId] = useState<string | null>(null);
   const [activityExpanded, setActivityExpanded] = useState(false);
@@ -465,9 +486,12 @@ function AppContent() {
   const inputFont = useInputFont();
   const amountFont = useInputFont('amountXL');
   useEffect(() => {
+    if (screen !== 'group') groupsPaneBand.scrollY.value = 0;
     pastTopPhotoRef.current = false;
     setPastTopPhoto(false);
     setTripPhotosOpen(false);
+    setTripPhotoTarget(null);
+    setTripPhotosFocus(null);
     setMemberTableOpen(false);
     setActivityExpanded(false);
     setExpenseDetailId(null);
@@ -682,6 +706,8 @@ function AppContent() {
   }, []);
   // v4d H3: 내용 스크롤 값 → 머리줄 흐림 띠 투명도 (리렌더 없음)
   const headerBand = useHeaderBandScroll();
+  // 60b-3: 펼친 모임의 왼쪽 목록은 따로 스크롤 → 왼쪽 띠는 이 값을 본다
+  const groupsPaneBand = useHeaderBandScroll();
   const authNameInput = useRef<TextInputInstance>(null);
   const authEmailInput = useRef<TextInputInstance>(null);
   const authEmailDomainInput = useRef<TextInputInstance>(null);
@@ -1522,6 +1548,10 @@ function AppContent() {
   const isAccountMember = Boolean(currentMemberId && remoteMemberStatuses[group?.id ?? '']?.[currentMemberId] === 'active');
   const selectedGroupDbId = group ? remoteGroupDbIds[group.id] : undefined;
   const isSharedExpenseGroup = Boolean(group && (selectedGroupDbId !== undefined || isKnownSharedGroup(group)));
+  // 261223_59d 구성안 6절: 모임 상세 날짜 권한 — 공유 모임 + 내가 모임장일 때만 읽는다(옛 서버면 'unsupported' → 숨김)
+  const photoDateEditors = usePhotoDateEditors(supabase, selectedGroupDbId,
+    Boolean(screen === 'group' && authUser && selectedGroupDbId && isGroupOwner), `${authUser?.id ?? ''}:${selectedGroupDbId ?? ''}`);
+  const [photoDateEditorMemberId, setPhotoDateEditorMemberId] = useState<string | null>(null);
   const creationUserId = authStatus === 'signed-in' ? authUser?.id : undefined;
   const groupCreationScope = screen === 'create-group' && creationUserId
     ? JSON.stringify([creationUserId, groupName, ownerNickname, memberNames, memberNames.map((name) =>
@@ -1657,17 +1687,31 @@ function AppContent() {
         try { file.delete(); } catch { /* The snapshot still removes the obsolete reference. */ }
       }
     }
+    // 261223_60b-5: 기록 이전 뒤 못 보낸 한마디·날짜 중 이 여행 것 → 새 사진의 저장 대기로 옮기고 이전 작업에서 뺀다
+    const migration = legacyMigrationRef.current;
+    const migrationJob = migration && migration !== 'error' && migration.job?.userId === userId ? migration.job : null;
+    const snapshotPhotoIds = new Set(snapshot.photos.map((photo) => photo.id));
+    const migratedNotes = (migrationJob?.unsentPhotoNotes ?? []).filter((entry) => entry.groupDbId === dbId && entry.tripId === tripId && snapshotPhotoIds.has(entry.photoId));
     setGroups((current) => current.map((item) => item.id !== groupId ? item : {
       ...item,
       trips: item.trips.map((existingTrip) => existingTrip.id !== tripId
         ? existingTrip
         : (() => {
           const merged = mergeRemoteTripSyncSnapshot(existingTrip, snapshot);
-          return { ...merged, photos: merged.photos?.map((photo) => photo.storageKey
+          const photos = merged.photos?.map((photo) => photo.storageKey
             ? { ...photo, uri: validUris.get(photo.id) ?? (photo.uri && new File(photo.uri).exists ? photo.uri : '') }
-            : photo) };
+            : photo);
+          return { ...merged, photos: photos && migratedNotes.length ? attachMigratedPhotoNotes(photos, migratedNotes, dbId, tripId).photos : photos };
         })()),
     }));
+    if (migrationJob && migratedNotes.length && migration && migration !== 'error') {
+      const rest = (migrationJob.unsentPhotoNotes ?? []).filter((entry) => !migratedNotes.includes(entry));
+      const nextJob: LocalMigrationJob = { ...migrationJob, unsentPhotoNotes: rest.length ? rest : undefined };
+      setLegacyMigration({ groups: migration.groups, job: nextJob });
+      legacyMigrationRef.current = { groups: migration.groups, job: nextJob };
+      void saveLocalMigrationJob(nextJob).catch(() => undefined);
+      setMigratedNotesTick((tick) => tick + 1);
+    }
     setTripSyncMessage('');
 
     const client = supabase;
@@ -3081,9 +3125,13 @@ function AppContent() {
       const job = legacyMigration.job ?? await createLocalMigrationJob(
         userId, legacyMigration.groups, migrationChoices, migrationPhotos, migrationLocation,
       );
-      await runLocalMigration(supabase, job, legacyMigration.groups, isActive, (updated) => {
+      const { unsentPhotoNotes } = await runLocalMigration(supabase, job, legacyMigration.groups, isActive, (updated) => {
         setLegacyMigration({ groups: legacyMigration.groups, job: updated });
       }, async () => isActive() && (await refreshRemoteGroupData(userId)).groupsLoaded && isActive());
+      // 261223_60b-5: 못 보낸 한마디·날짜는 이전 작업에 남아 있다 → 여행을 열면 새 사진의 저장 대기로 옮겨 다시 보낸다. 안내만
+      if (unsentPhotoNotes.length && isActive()) {
+        Alert.alert('사진 한마디·날짜를 아직 못 보냈어요', `${unsentPhotoNotes.length}장은 이 휴대폰에 남겨 두었어요. 여행을 열면 다시 보내요.`, [{ text: '확인' }]);
+      }
     } catch (error) {
       if (isActive()) setMigrationError(error instanceof Error ? error.message : '이전을 마치지 못했습니다. 다시 시도해 주세요.');
       // A job may have been written just as the account changed.
@@ -4563,7 +4611,17 @@ function AppContent() {
         if (!scope.active()) return;
         if (groupRevision >= (tripSyncRevisions.current.get(scope.key) ?? -1)) {
           tripSyncRevisions.current.set(scope.key, groupRevision);
-          saveTripPhotos((current) => current.map((item) => item.id === entity.id ? { ...entity, uri: photo.uri } : item));
+          // 261223_59b: 공유 직후 덮어쓰기에서 찍은 날·한마디 대기를 남기고, 사진은 다시 올리지 않고 따로 보낸다.
+          const sharedPhoto = withSharedPhotoEntity(photo, entity, photo.uri);
+          saveTripPhotos((current) => current.map((item) => item.id === entity.id ? sharedPhoto : item));
+          if (hasPendingPhotoNote(sharedPhoto)) {
+            const { photo: sent } = await sendPendingPhotoNote(scope.client, scope.dbId, scope.tripId, sharedPhoto)
+              .catch(() => ({ photo: sharedPhoto }));
+            if (scope.active() && sent !== sharedPhoto) {
+              saveTripPhotos((current) => current.map((item) => item.id === sent.id && item.pendingNote === sharedPhoto.pendingNote
+                ? { ...sent, uri: item.uri } : item));
+            }
+          }
         }
       });
       if (!scope.active()) return;
@@ -4582,6 +4640,57 @@ function AppContent() {
     } finally {
       photoActions.current.delete(scope.actionKey);
     }
+  };
+
+  // 261223_59d 날짜 바꾸기 시트 저장: 기기에 먼저 반영(공유 모임은 저장 대기) → 공유된 사진만 date.set. 사진은 다시 올리지 않는다.
+  const handleTripPhotoDates: PhotoDateSave = async (photoIds, takenOn) => {
+    const none = { moved: [] as string[], failed: photoIds, conflicts: [] as string[], forbidden: false };
+    if (!group || !trip) return none;
+    const groupShared = Boolean(selectedGroupDbId || trip.syncRevision !== undefined || trip.photos?.some((photo) => photo.storageKey));
+    const base = latestPhotoGroups.current.find((item) => item.id === group.id)?.trips.find((item) => item.id === trip.id)?.photos ?? [];
+    const prepared = new Map(base.filter((photo) => photoIds.includes(photo.id)).map((photo) => [photo.id, withPhotoTakenOn(photo, takenOn, groupShared)]));
+    const scope = groupShared ? photoActionScope() : undefined;
+    if (scope && photoActions.current.has(scope.actionKey)) return none;
+    if (!saveTripPhotos((current) => current.map((photo) => prepared.get(photo.id) ?? photo))) return none;
+    const missing = photoIds.filter((id) => !prepared.has(id));
+    const toSend = [...prepared.values()].filter((photo) => photo.storageKey && photo.version !== undefined && photo.pendingNote?.date);
+    const result = { moved: [...prepared.keys()].filter((id) => !toSend.some((photo) => photo.id === id)), failed: missing, conflicts: [] as string[], forbidden: false };
+    if (!toSend.length) return result;
+    if (!scope || !scope.active()) return { ...result, failed: [...result.failed, ...toSend.map((photo) => photo.id)] };
+    photoActions.current.add(scope.actionKey);
+    let reload = false;
+    try {
+      for (const [index, photo] of toSend.entries()) {
+        const sent = await sendPendingPhotoNote(scope.client, scope.dbId, scope.tripId, photo)
+          .catch((): PhotoNoteSendResult => ({ photo, issues: ['stopped'], stoppedBy: 'network' }));
+        if (!scope.active()) return { ...result, failed: [...result.failed, ...toSend.slice(index).map((item) => item.id)] };
+        if (sent.photo !== photo) {
+          saveTripPhotos((current) => current.map((item) => item.id === photo.id && item.pendingNote === photo.pendingNote ? { ...sent.photo, uri: item.uri } : item));
+        }
+        if (sent.issues.includes('dateForbidden')) { result.forbidden = true; reload = true; }
+        else if (sent.issues.includes('conflict')) { result.conflicts.push(photo.id); reload = true; }
+        else if (sent.issues.length) result.failed.push(photo.id);
+        else result.moved.push(photo.id);
+        if (sent.stoppedBy) {
+          result.failed.push(...toSend.slice(index + 1).map((item) => item.id));
+          break;
+        }
+      }
+    } finally {
+      photoActions.current.delete(scope.actionKey);
+    }
+    // 동시 수정·권한 없어짐: 서버 값을 다시 읽어 "모임에 저장된 날짜"를 보여 준다
+    if (reload && scope.active()) {
+      const snapshot = await loadRemoteTripSync(scope.client, scope.dbId, scope.tripId).catch(() => undefined);
+      if (snapshot && scope.active()) await applyTripSyncSnapshot(snapshot, scope.groupId, scope.tripId, scope.dbId);
+    }
+    return result;
+  };
+
+  /** 동시 수정 화면을 저장 없이 닫음: 내 대기 날짜를 버리고 모임에 저장된 날짜로. */
+  const keepServerPhotoDates = (photoIds: string[]) => {
+    saveTripPhotos((current) => current.map((photo) => photoIds.includes(photo.id) && photo.pendingNote?.date
+      ? resolvePhotoNoteConflict(photo, 'date', 'server') : photo));
   };
 
   const handleTripPhotoRemoved = async (photo: TripPhoto) => {
@@ -4630,6 +4739,93 @@ function AppContent() {
       photoActions.current.delete(scope.actionKey);
     }
   };
+
+  // ── 261223_59c: 사진 한마디·날짜 저장 대기 보내기 (사진은 다시 올리지 않음) ──
+  const tripPhotosShared = Boolean(trip && (selectedGroupDbId || trip.syncRevision !== undefined || trip.photos?.some((photo) => photo.storageKey)));
+  const photoNotesGroupShared = tripPhotosShared || isSharedExpenseGroup;
+  const isSendablePhotoNote = (photo: TripPhoto) => Boolean(photo.storageKey) && photo.version !== undefined && hasPendingPhotoNote(photo);
+
+  /** 막힘(먼저 씀·권한·사진 없음)은 스냅샷을 다시 읽어 고르는 화면·서버 값으로 맞춘다 */
+  const finishPhotoNoteSend = async (scope: NonNullable<ReturnType<typeof photoActionScope>>, issues: PhotoNoteSendResult['issues'], stoppedBy?: string): Promise<PhotoNoteSendOutcome> => {
+    if (issues.some((issue) => issue === 'conflict' || issue === 'captionForbidden' || issue === 'dateForbidden' || issue === 'notFound')) {
+      const snapshot = await loadRemoteTripSync(scope.client, scope.dbId, scope.tripId).catch(() => undefined);
+      if (snapshot && scope.active()) await applyTripSyncSnapshot(snapshot, scope.groupId, scope.tripId, scope.dbId);
+    }
+    if (issues.includes('dateForbidden') && scope.active()) Alert.alert('날짜를 고칠 권한이 없어졌어요', '모임에 저장된 날짜로 되돌렸어요', [{ text: '확인' }]);
+    if (issues.includes('notFound')) return 'notFound';
+    if (issues.includes('conflict') || issues.includes('captionForbidden')) return 'conflict';
+    return stoppedBy ? 'unsaved' : 'saved';
+  };
+
+  /** 보낸 결과를 덮는다: 그사이 다시 고친 사진(pendingNote가 바뀜)은 건드리지 않는다 */
+  const applySentPhotoNotes = (sent: Map<string, TripPhoto>, originals: Map<string, TripPhoto>) => saveTripPhotos((current) => current.map((item) => {
+    const next = sent.get(item.id);
+    return next && item.pendingNote === originals.get(item.id)?.pendingNote ? { ...next, uri: item.uri } : item;
+  }));
+
+  /** 크게 보기에서 저장·다시 저장·지우기 한 사진 한 장 */
+  const sendTripPhotoNote = async (photo: TripPhoto): Promise<PhotoNoteSendOutcome> => {
+    const scope = photoActionScope();
+    if (!scope || !scope.active() || !photo.storageKey || photo.version === undefined) return 'unsaved';
+    const flightKey = `${scope.actionKey}:${photo.id}`;
+    if (photoNoteInFlight.current.has(flightKey)) return 'unsaved';
+    photoNoteInFlight.current.add(flightKey);
+    try {
+      const result = await sendPendingPhotoNote(scope.client, scope.dbId, scope.tripId, photo).catch(() => undefined);
+      if (!result || !scope.active()) return 'unsaved';
+      applySentPhotoNotes(new Map([[photo.id, result.photo]]), new Map([[photo.id, photo]]));
+      return await finishPhotoNoteSend(scope, result.issues, result.stoppedBy);
+    } finally {
+      photoNoteInFlight.current.delete(flightKey);
+    }
+  };
+
+  /** 여행을 열 때·앱이 다시 앞으로 올 때: 이 여행의 못 보낸 한마디·날짜(동시 수정으로 막힌 것은 빼고)를 다시 보낸다 */
+  const resendTripPhotoNotes = async (source?: TripPhoto[]) => {
+    const scope = photoActionScope();
+    if (!scope || !scope.active() || photoActions.current.has(scope.actionKey)) return;
+    const photos = (source ?? latestPhotoGroups.current.find(({ id }) => id === scope.groupId)?.trips.find(({ id }) => id === scope.tripId)?.photos ?? [])
+      .filter((photo) => isSendablePhotoNote(photo) && !photo.pendingNote?.caption?.conflict && !photo.pendingNote?.date?.conflict
+        && !photoNoteInFlight.current.has(`${scope.actionKey}:${photo.id}`));
+    if (!photos.length) return;
+    const keys = photos.map((photo) => `${scope.actionKey}:${photo.id}`);
+    keys.forEach((key) => photoNoteInFlight.current.add(key));
+    try {
+      const result = await sendPendingPhotoNotes(scope.client, scope.dbId, scope.tripId, photos).catch(() => undefined);
+      if (!result || !scope.active()) return;
+      applySentPhotoNotes(result.photos, new Map(photos.map((photo) => [photo.id, photo])));
+      await finishPhotoNoteSend(scope, result.issues, result.stoppedBy);
+    } finally {
+      keys.forEach((key) => photoNoteInFlight.current.delete(key));
+    }
+  };
+  photoNoteResend.current = () => { if (screen === 'trip') void resendTripPhotoNotes(); };
+
+  // 4단계: 여행을 열면 이 폰에 파일이 있는 사진의 찍은 날을 다시 읽는다(한 번에 50장, 읽은 사진은 표시). 공유 사진은 date.file 대기 → 바로 보냄
+  const photoOpenKey = screen === 'trip' && group && trip ? `${authUser?.id}:${group.id}:${trip.id}` : null;
+  useEffect(() => {
+    if (!photoOpenKey || !trip) return;
+    const photos = trip.photos ?? [];
+    const next = backfillPhotoTakenDates(photos, tripPhotosShared);
+    if (next !== photos) {
+      const read = new Map(next.filter((photo, index) => photo !== photos[index]).map((photo) => [photo.id, { read: photo, original: photos.find(({ id }) => id === photo.id) }]));
+      saveTripPhotos((current) => current.map((item) => {
+        const entry = read.get(item.id);
+        return entry && entry.original === item ? entry.read : item;
+      }));
+    }
+    void resendTripPhotoNotes(next);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [photoOpenKey]);
+  useEffect(() => { if (migratedNotesTick) photoNoteResend.current(); }, [migratedNotesTick]);
+  useEffect(() => {
+    const subscription = AppState.addEventListener('change', (state) => { if (state === 'active') photoNoteResend.current(); });
+    return () => subscription.remove();
+  }, []);
+
+  const myPhotoName = group?.members.find(({ id }) => id === currentMemberId)?.name ?? ownerNickname;
+  const openTripPhoto = (photoId: string) => { setTripPhotosFocus(null); setTripPhotoTarget({ photoId }); setTripPhotosOpen(true); };
+  const openTripPhotosAt = (dayKey?: string) => { setTripPhotoTarget(null); setTripPhotosFocus(dayKey ? { sectionKey: dayKey } : null); setTripPhotosOpen(true); };
 
   const saveTripCoverPhoto = async (coverPhotoId?: string) => {
     if (!group || !trip || !coverPhotoId || !authUser || activeNotificationUser.current !== authUser.id ||
@@ -5952,11 +6148,22 @@ function AppContent() {
     const removedMembers = current.members.filter((member) => statusOf(member.id) === 'removed');
     const myMemberId = authUser ? currentMemberIdForTrip(current.id, remoteMemberAccounts, authUser.id) ?? (selectedGroupDbId ? undefined : ownerMemberId) : ownerMemberId;
     const memberType = (member: Member, status: 'pending' | 'active' | 'removed') => status === 'pending' ? '회원 초대' : status === 'removed' ? '이전 구성원' : remoteMemberAccounts[current.id]?.[member.id] ? '회원' : '비회원';
+    // 261223_59d 구성안 6절: 모임장만, 참여 중인 계정 멤버(나 제외)만 눌러 날짜 권한 시트. 기기 전용 모임·옛 서버는 숨김
+    const dateEditorUserOf = (member: Member, status: 'pending' | 'active' | 'removed') => {
+      const userId = remoteMemberAccounts[current.id]?.[member.id];
+      return userId && canManagePhotoDateEditor({
+        groupShared: Boolean(remoteGroupDbIds[current.id]), serverSupported: photoDateEditors.status !== 'off' && photoDateEditors.status !== 'unsupported',
+        isOwner: isGroupOwner, targetIsAccountMember: status === 'active', targetIsSelf: member.id === myMemberId,
+      }) ? userId : undefined;
+    };
+    const dateEditorTargets = current.members.filter((member) => dateEditorUserOf(member, statusOf(member.id) === 'active' ? 'active' : 'pending'));
     const memberRow = (member: Member, status: 'pending' | 'active' | 'removed') => {
       const owner = member.id === ownerMemberId;
       const mine = member.id === myMemberId;
       const tag = [owner ? '모임장' : '', mine ? '나' : ''].filter(Boolean).join(' · ');
       const type = memberType(member, status);
+      const editorUser = dateEditorUserOf(member, status);
+      const canEditDates = Boolean(editorUser && photoDateEditors.status === 'ready' && photoDateEditors.userIds.has(editorUser));
       return (
         <BListRow
           key={member.id}
@@ -5964,12 +6171,15 @@ function AppContent() {
           leading={<BAvatar name={member.name} uri={mine ? profilePhotoUri : undefined} />}
           title={member.name}
           muted={status !== 'active'}
-          sub={status === 'pending' ? '초대 수락 대기' : status === 'removed' ? '탈퇴 또는 제외' : type === '비회원' ? '비회원' : undefined}
+          sub={status === 'pending' ? '초대 수락 대기' : status === 'removed' ? '탈퇴 또는 제외' : type === '비회원' ? '비회원' : canEditDates ? '사진 날짜를 고칠 수 있어요' : undefined}
           right={tag ? <Text style={styles.bRowSmall}>{tag}</Text> : undefined}
-          accessibilityLabel={`${member.name}, ${owner ? '모임장, ' : ''}${type}, ${status === 'pending' ? '수락 대기' : status === 'removed' ? '탈퇴/제외' : '활성'}`}
+          onPress={editorUser ? () => setPhotoDateEditorMemberId(member.id) : undefined}
+          accessibilityLabel={`${member.name}, ${owner ? '모임장, ' : ''}${type}, ${status === 'pending' ? '수락 대기' : status === 'removed' ? '탈퇴/제외' : '활성'}${canEditDates ? ', 사진 날짜를 고칠 수 있어요' : ''}`}
         />
       );
     };
+    const dateEditorMember = photoDateEditorMemberId ? current.members.find((member) => member.id === photoDateEditorMemberId) : undefined;
+    const dateEditorUser = dateEditorMember ? dateEditorUserOf(dateEditorMember, 'active') : undefined;
     const createTripLabel = current.trips.length === 0 ? '첫 여행 만들기' : '새 여행 만들기';
     const createTripDisabled = tripSaving || (Boolean(authUser) && remoteGroupSnapshotState !== 'ready');
     const column = groupsTwoColumn ? [styles.bCol, styles.bColRight] : [styles.bCol];
@@ -5998,6 +6208,9 @@ function AppContent() {
         <View style={styles.bSection}>
           <View style={column}><BSectionHead title="멤버" count={!authUser || remoteGroupSnapshotState === 'ready' ? `${activeMembers.length}명` : undefined} /></View>
           {authUser && remoteGroupSnapshotState === 'loading' ? <Text style={[styles.bSmallCenter, column]} accessibilityLiveRegion="polite">멤버 상태를 확인하고 있어요.</Text> : null}
+          {authUser && remoteGroupSnapshotState === 'ready' && dateEditorTargets.length > 0 ? (
+            <Text style={[styles.bSmallCenter, column]}>멤버를 누르면 사진 날짜 고치기를 맡길 수 있어요</Text>
+          ) : null}
           {!authUser || remoteGroupSnapshotState === 'ready' ? (
             <View accessibilityLabel="모임 구성원 상태">
               {activeMembers.map((member) => memberRow(member, 'active'))}
@@ -6055,6 +6268,22 @@ function AppContent() {
             );
           })}
         </View>
+        <PhotoDateEditorSheet
+          memberName={dateEditorUser ? dateEditorMember?.name : undefined}
+          status={photoDateEditors.status}
+          enabled={Boolean(dateEditorUser && photoDateEditors.userIds.has(dateEditorUser))}
+          onRetry={() => { void photoDateEditors.reload(); }}
+          onClose={() => setPhotoDateEditorMemberId(null)}
+          onToggle={async (next) => {
+            if (!dateEditorUser || !dateEditorMember) return false;
+            const ok = await photoDateEditors.setEditor(dateEditorUser, next);
+            if (ok) {
+              setPhotoDateEditorMemberId(null);
+              setToastMessage(photoDateEditorToast(dateEditorMember.name, next));
+            }
+            return ok;
+          }}
+        />
       </>
     );
   };
@@ -6090,19 +6319,33 @@ function AppContent() {
       {/* 261223_56 (재점검 1): 낮·노을은 시계가 어두운 색이라 왼쪽 사진을 상태바 아래에서 시작한다. 밤은 그대로 상태바부터 */}
       {twoColumn && (screen === 'home' || screen === 'trip') ? (
         <View style={[styles.bLeftPane, { top: leftPaneStatusTop > 0 ? -leftPaneStatusTop : 0, width: leftPaneWidth, bottom: screen === 'home' ? BOTTOM_NAV_HEIGHT : 0 }]}>
-          <PhotoOrSky
-            uri={screen === 'home' ? homeTripCoverPhoto?.uri : (tripPhotoList.find((photo) => photo.id === tripWidePhotoId) ?? tripCover)?.uri}
-            style={StyleSheet.absoluteFill}
-            onPress={screen === 'home' && homeTripRecord ? () => openTrip(homeTripRecord.group.id, homeTripRecord.trip.id) : undefined}
-            accessibilityLabel={screen === 'home' && homeTripRecord ? `${homeTripRecord.trip.name} 여행 열기` : undefined}
-          />
-          <TopShade statusTop={leftPaneStatusTop} />
+          {screen === 'trip' ? (
+            // 261223_59c 구성안 2-3: 고른 사진 + 한마디가 있으면 아래 글 자리. 누르면 크게 보기
+            <TripWidePhoto
+              photo={tripPhotoList.find((photo) => photo.id === tripWidePhotoId) ?? tripCover}
+              groupShared={photoNotesGroupShared}
+              myName={myPhotoName}
+              statusTop={leftPaneStatusTop}
+              bottomInset={safeInsets.bottom}
+              onOpen={openTripPhoto}
+            />
+          ) : (
+            <>
+              <PhotoOrSky
+                uri={homeTripCoverPhoto?.uri}
+                style={StyleSheet.absoluteFill}
+                onPress={homeTripRecord ? () => openTrip(homeTripRecord.group.id, homeTripRecord.trip.id) : undefined}
+                accessibilityLabel={homeTripRecord ? `${homeTripRecord.trip.name} 여행 열기` : undefined}
+              />
+              <TopShade statusTop={leftPaneStatusTop} />
+            </>
+          )}
         </View>
       ) : null}
       {/* 261222_54a 규격 §7: 펼친 모임 = 왼쪽 모임 목록(따로 스크롤) */}
       {groupsTwoColumn && screen === 'group' ? (
         <View style={[styles.bLeftPane, { top: 0, bottom: 0, width: groupsPaneWidth }]}>
-          <ScrollView contentContainerStyle={{ paddingTop: HEADER_BAR_CONTENT_TOP, paddingBottom: BOTTOM_NAV_HEIGHT + SPACE.endWithTabs }} keyboardShouldPersistTaps="handled">
+          <ScrollView contentContainerStyle={{ paddingTop: HEADER_BAR_CONTENT_TOP, paddingBottom: BOTTOM_NAV_HEIGHT + SPACE.endWithTabs }} keyboardShouldPersistTaps="handled" onScroll={groupsPaneBand.onScroll} scrollEventThrottle={16}>
             {renderGroupsList(group?.id)}
           </ScrollView>
         </View>
@@ -6647,6 +6890,23 @@ function AppContent() {
           const syncBusy = tripSyncLoadingTripKey === syncKey && tripSyncLoading;
           const syncFailed = tripSyncOutcomeTripKey === syncKey && (tripSyncOutcome === 'local-save-failed' || tripSyncOutcome === 'rejected');
           const detailExpense = expenseDetailId ? trip.expenses.find((expense) => expense.id === expenseDetailId) : undefined;
+          // 261223_59c: 사진 날짜별 묶음·한마디 권한(계산은 photoDate·photoNote, 서버가 옛것이면 쓰기·날짜 버튼 숨김)
+          const photoGroups = groupTripPhotosByDate(trip.dateRange, tripPhotoList);
+          const showExpenseJump = !twoColumn && trip.expenses.length > 0 && !photoGroups.hideTitles && photoGroups.sections.length >= 2;
+          const photoDayTitles = new Map(photoGroups.hideTitles ? [] : photoGroups.sections.flatMap((section) => section.photos.map((photo) => [photo.id, section.title] as const)));
+          const dateHint: DateHint = !photoNotesGroupShared ? 'button' : trip.photoNotesSupported ? trip.canEditPhotoDates ? 'button' : 'text' : 'none';
+          const photoDayProps = {
+            photos: tripPhotoList, dateRange: trip.dateRange, coverPhotoId: tripCover?.id, groupShared: photoNotesGroupShared, myName: myPhotoName, dateHint,
+            onOpenAll: openTripPhotosAt,
+            onSetDates: () => { setTripPhotoTarget(null); setTripPhotosFocus({ sectionKey: 'unknown', select: true }); setTripPhotosOpen(true); },
+          };
+          const photoNotes: PhotoNoteHandlers = {
+            context: { groupShared: photoNotesGroupShared, trip: { photoNotesSupported: trip.photoNotesSupported, canEditPhotoDates: trip.canEditPhotoDates } },
+            myMemberId: currentMemberId,
+            myName: myPhotoName,
+            send: sendTripPhotoNote,
+            dayTitleOf: (photo) => photoDayTitles.get(photo.id),
+          };
           return (
             <>
               {photoTopHeight > 0 ? (
@@ -6681,31 +6941,20 @@ function AppContent() {
                 </View>
               ) : null}
               {tripDeleteBusy ? <View style={[styles.bBusyRow, bColumn]} accessibilityLiveRegion="polite"><ActivityIndicator color={theme.accent} /><Text style={styles.bMetaCenter}>여행 삭제 중…</Text></View> : null}
-              {tripPhotoList.length > 0 ? (
-                twoColumn ? (
-                  // 펼침: 오른쪽 3칸 작은 사진(모서리 4, 사이 4). 누르면 왼쪽 큰 사진이 바뀜. 고른 사진 2px accent 테두리
-                  <View style={[styles.bThumbGrid, bColumn]}>
-                    {tripPhotoList.map((photo) => {
-                      const selected = (tripWidePhotoId ?? tripCover?.id) === photo.id;
-                      return (
-                        <Pressable key={photo.id} onPress={() => setTripWidePhotoId(photo.id)} style={[styles.bThumb, { width: tripThumbSize, height: tripThumbSize }, selected && styles.bThumbSelected]}
-                          accessibilityRole="imagebutton" accessibilityLabel="사진 크게 보기" accessibilityState={{ selected }}>
-                          <Image source={{ uri: photo.uri }} style={styles.bThumbImage} />
-                        </Pressable>
-                      );
-                    })}
-                  </View>
-                ) : (
-                  <View style={styles.bScenes}>
-                    {scenePhotos.map((photo) => (
-                      <Image key={photo.id} source={{ uri: photo.uri }} accessibilityIgnoresInvertColors
-                        style={{ width: windowSize.width, height: Math.round(photo.width && photo.height && photo.height > photo.width ? windowSize.width : windowSize.width / PHOTO.sceneAspect) }} />
-                    ))}
-                  </View>
-                )
+              {/* 261223_59c 구성안 2-1·2-3: 날 제목 → 하루 3장 → 한마디·쓴 사람 → 그날 모두 보기 … 날짜 모름 → 맨 끝 모두 보기 */}
+              {showExpenseJump ? (
+                <SmallAction label="지출 내역으로" floating={false} style={{ marginTop: NOTE.dayTitleFirstTop }}
+                  onPress={() => contentScroll.current?.scrollTo({ y: Math.max(0, tripExpensesY.current - HEADER_BAR_HEIGHT - NOTE.jumpBelowHeader), animated: !reduceMotion })} />
               ) : null}
               {tripPhotoList.length > 0 ? (
-                <SmallAction label={`사진 ${tripPhotoList.length}장 모두 보기`} floating={false} onPress={() => setTripPhotosOpen(true)} />
+                twoColumn ? (
+                  <View style={bColumn}>
+                    <TripPhotoDaysWide {...photoDayProps} thumbSize={tripThumbSize} selectedId={tripWidePhotoId ?? tripCover?.id}
+                      onSelect={setTripWidePhotoId} onOpenPhoto={openTripPhoto} />
+                  </View>
+                ) : (
+                  <TripPhotoDays {...photoDayProps} width={windowSize.width} onOpenPhoto={openTripPhoto} />
+                )
               ) : null}
               {/* 사진 추가·대표·삭제·공유는 TripPhotos 그대로. 접혀 있어도 아래 버튼 줄 "사진"이 controlRef로 추가를 부른다. 모두 보기 = TripPhotos 안 전체 화면(261222_54b 규격 8-3) */}
               <View style={bColumn}>
@@ -6714,7 +6963,9 @@ function AppContent() {
                   controlRef={tripPhotosControl}
                   collapsed={!tripPhotosOpen}
                   inlineShare
-                  onClose={() => setTripPhotosOpen(false)}
+                  onClose={() => { setTripPhotosOpen(false); setTripPhotoTarget(null); setTripPhotosFocus(null); }}
+                  openPhotoId={tripPhotoTarget?.photoId ?? null}
+                  notes={photoNotes}
                   accountId={authUser!.id}
                   groupId={group.id}
                   tripId={trip.id}
@@ -6725,6 +6976,11 @@ function AppContent() {
                   onCoverPhotoChange={saveTripCoverPhoto}
                   onSharePhotos={handleTripPhotosAdded}
                   onRemovePhoto={handleTripPhotoRemoved}
+                  dateRange={trip.dateRange}
+                  photoNoteTrip={{ photoNotesSupported: trip.photoNotesSupported, canEditPhotoDates: trip.canEditPhotoDates }}
+                  onSetPhotoDates={handleTripPhotoDates}
+                  onKeepServerDates={keepServerPhotoDates}
+                  focus={tripPhotosFocus ?? undefined}
                 />
               </View>
               {draftCount > 0 ? (
@@ -6760,7 +7016,7 @@ function AppContent() {
                   })}
                 </View>
               ) : null}
-              <View style={[styles.bSection, bColumn]}>
+              <View style={[styles.bSection, bColumn]} onLayout={(event) => { tripExpensesY.current = event.nativeEvent.layout.y; }}>
                 <Text style={styles.bSectionTitle} accessibilityRole="header">지출 내역 <Text style={styles.bSectionCount}>{trip.expenses.length}건</Text></Text>
                 {tripButtons?.showListAdd ? (
                   <SmallAction label="지출 추가" floating={false} onPress={() => startAddExpense()} disabled={expenseDraftBusy} />
@@ -7063,7 +7319,15 @@ function AppContent() {
       ) : null}
       {/* 사진·하늘 위에서는 상태바 글자도 밝게(머리줄과 같음). 사진이 지나가면 루트 상태바(테마)로 돌아간다 */}
       <StatusBarPhotoSync under={headerOnPhoto ? 'full' : twoColumn && (screen === 'home' || screen === 'trip') ? 'left' : 'none'} />
-      <GlassHeaderBand scrollY={headerBand.scrollY} topInset={HEADER_STATUS_TOP} fadeStart={photoFadeStart} left={twoColumn && (screen === 'home' || screen === 'trip') ? leftPaneWidth : 0} />
+      {groupsTwoColumn && screen === 'group' ? (
+        <>
+          {/* 60b-3: 펼친 모임은 띠를 좌우로 나눈다(왼쪽 목록·오른쪽 상세가 따로 스크롤) */}
+          <GlassHeaderBand scrollY={groupsPaneBand.scrollY} topInset={HEADER_STATUS_TOP} left={0} width={groupsPaneWidth} />
+          <GlassHeaderBand scrollY={headerBand.scrollY} topInset={HEADER_STATUS_TOP} fadeStart={photoFadeStart} left={groupsPaneWidth} />
+        </>
+      ) : (
+        <GlassHeaderBand scrollY={headerBand.scrollY} topInset={HEADER_STATUS_TOP} fadeStart={photoFadeStart} left={twoColumn && (screen === 'home' || screen === 'trip') ? leftPaneWidth : 0} />
+      )}
       <ThemeOverride theme={headerOnPhoto ? photoChromeTheme(theme) : theme}>
       <WithAppStyles render={(hs) => (
       <View style={[hs.headerBar, (isPrimaryTab || groupsTwoColumn) && hs.headerBarPrimary, wideInset > 0 && !bScreen && { left: wideInset, right: wideInset }]}>
@@ -7099,7 +7363,8 @@ function AppContent() {
                 <View style={hs.headerFlexSpacer} />
                 {/* 오른쪽 = [문자에서 읽기][⋯][내 정보] (headerButtons). B안 규격 4-5: 2단계 화면 머리줄 = 뒤로 / ⋯ 만 */}
                 {headerPlan.trailing.map((id) => renderHeaderButton(id, hs))}
-                {headerPlan.trailing.includes('account') || screen === 'add-expense' ? null : <View style={hs.floatingHeaderSpacer} />}
+                {/* 60b-4: 빈 칸은 옛 유리 머리줄의 가운데 제목 균형용 → B안 화면(가운데 글자 없음)에서는 그리지 않아 ⋯가 오른쪽 끝에 온다 */}
+                {headerPlan.trailing.includes('account') || screen === 'add-expense' || bScreen ? null : <View style={hs.floatingHeaderSpacer} />}
               </>
             )}
       </View>

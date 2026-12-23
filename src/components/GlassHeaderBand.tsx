@@ -24,7 +24,7 @@ export function useHeaderBandScroll() {
 }
 
 /** fadeStart: 사진 위에서 시작하는 화면은 사진이 머리줄 밑을 지나간 스크롤 값부터 띠가 나타난다 (규격 4-5, 261222_53) */
-export function GlassHeaderBand({ scrollY, topInset, fadeStart = 0, left = 0 }: { scrollY: SharedValue<number>; topInset: number; fadeStart?: number; left?: number }) {
+export function GlassHeaderBand({ scrollY, topInset, fadeStart = 0, left = 0, width }: { scrollY: SharedValue<number>; topInset: number; fadeStart?: number; left?: number; /** 펼친 모임 왼쪽 띠처럼 폭을 정할 때(60b-3). 없으면 오른쪽 끝까지 */ width?: number }) {
   const { theme } = useTheme();
   const { height: screenHeight } = useWindowDimensions();
   const reduceMotion = useReduceMotion();
@@ -41,6 +41,7 @@ export function GlassHeaderBand({ scrollY, topInset, fadeStart = 0, left = 0 }: 
       style={[
         styles.band,
         { top: -topInset, height: topInset + BAND_EXTRA, left },
+        width !== undefined && { width, right: undefined },
         bandStyle,
       ]}
     >

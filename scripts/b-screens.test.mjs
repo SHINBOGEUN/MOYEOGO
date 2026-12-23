@@ -16,7 +16,7 @@ const range = '2026. 10. 16. - 2026. 10. 18.';
 test('홈 제목: 예정·당일·여행 중·마지막 날·끝 (규격 8-1)', () => {
   assert.equal(homeHeadline({ name: '여수', dateRange: range }, 0, 0, at(2026, 9, 6)).title, '여수까지 40일');
   assert.equal(homeHeadline({ name: '여수', dateRange: range }, 0, 0, at(2026, 9, 6)).meta, '10월 16일 금요일, 2박 3일');
-  assert.equal(homeHeadline({ name: '여수', dateRange: range }, 0, 0, at(2026, 10, 16)).title, '여수, 첫날');
+  assert.equal(homeHeadline({ name: '여수', dateRange: range }, 0, 0, at(2026, 10, 16)).title, '여수, 첫째 날');
   assert.equal(homeHeadline({ name: '여수', dateRange: range, startedAt: 'x' }, 3, 1301600, at(2026, 10, 17)).title, '여수, 둘째 날');
   assert.equal(homeHeadline({ name: '여수', dateRange: range, startedAt: 'x' }, 3, 1301600, at(2026, 10, 18)).title, '여수, 마지막 날');
   assert.equal(homeHeadline({ name: '여수', dateRange: range, startedAt: 'x' }, 3, 1301600, at(2026, 10, 18)).meta, '사진 3장, 1,301,600원');

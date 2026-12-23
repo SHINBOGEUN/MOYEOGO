@@ -2,6 +2,7 @@ import type { Group, Trip, TripExpenseDraft, TripPhoto } from './models';
 import type { Expense } from './settlement';
 import type { RemoteTripSyncSnapshot } from '../data/remoteTripSync';
 import { isSameSharedPhoto, isTripPhotoDraft } from '../data/localGroupPhotos.ts';
+import { reconcilePhotoNote } from './photoNote.ts';
 
 /**
  * Keep each ID's first entry and position in `expenses`, regardless of version.
@@ -61,7 +62,8 @@ export function mergeRemoteTripSyncSnapshot(trip: Trip, snapshot: RemoteTripSync
   const remotePhotoIds = new Set(snapshot.photos.map((photo) => photo.id));
   const remotePhotos: TripPhoto[] = snapshot.photos.map((photo) => {
     const local = localPhotos.get(photo.id);
-    return { ...photo, uri: local && isSameSharedPhoto(local, photo) ? local.uri : '' };
+    // 한마디·날짜는 사진 version과 따로 바뀐다: 같은 사진이면 내 저장 대기를 남기고 서버 값과 맞춘다.
+    return reconcilePhotoNote({ ...photo, uri: local && isSameSharedPhoto(local, photo) ? local.uri : '' }, local, snapshot.photoNotesSupported);
   });
   const localOnlyPhotos = (trip.photos ?? []).filter((photo) => isTripPhotoDraft(photo) && !remotePhotoIds.has(photo.id));
   const expenses = mergeTripExpenses(snapshot.expenses, []);
@@ -77,6 +79,8 @@ export function mergeRemoteTripSyncSnapshot(trip: Trip, snapshot: RemoteTripSync
     coverPhotoId: snapshot.coverPhotoId,
     settledAt: snapshot.settledAt,
     syncRevision: snapshot.groupRevision,
+    photoNotesSupported: snapshot.photoNotesSupported,
+    canEditPhotoDates: snapshot.canEditPhotoDates,
   };
 }
 
@@ -120,18 +124,24 @@ function mergeFullGroupTrip(remoteTrip: Trip, localTrip: Trip | undefined, isSha
   const drafts = cached?.expenseDrafts?.filter(({ expense, legacy }) =>
     !confirmedIds.has(expense.id) && !(legacy && legacyIds.has(expense.id)));
   const expenseDrafts = drafts?.length ? drafts : undefined;
-  const { photos, coverPhotoId, settledAt, syncRevision } = normalized ?? remoteTrip;
+  const { photos, coverPhotoId, settledAt, syncRevision, photoNotesSupported, canEditPhotoDates } = normalized ?? remoteTrip;
   if (expenses.length === remoteTrip.expenses.length
     && expenses.every((expense, index) => expense === remoteTrip.expenses[index])
     && photos === remoteTrip.photos
     && coverPhotoId === remoteTrip.coverPhotoId
     && settledAt === remoteTrip.settledAt
     && syncRevision === remoteTrip.syncRevision
+    && photoNotesSupported === remoteTrip.photoNotesSupported
+    && canEditPhotoDates === remoteTrip.canEditPhotoDates
     && expenseDrafts === remoteTrip.expenseDrafts) {
     return remoteTrip;
   }
 
-  return { ...remoteTrip, expenses, expenseDrafts, photos, coverPhotoId, settledAt, syncRevision };
+  const merged: Trip = { ...remoteTrip, expenses, expenseDrafts, photos, coverPhotoId, settledAt, syncRevision };
+  // 정규화 스냅샷에서 온 사진 메모 표시만 옮긴다(없으면 키를 만들지 않음).
+  if (photoNotesSupported !== undefined) merged.photoNotesSupported = photoNotesSupported; else delete merged.photoNotesSupported;
+  if (canEditPhotoDates !== undefined) merged.canEditPhotoDates = canEditPhotoDates; else delete merged.canEditPhotoDates;
+  return merged;
 }
 
 /** Compare plain snapshot data in array order and treat omitted fields like undefined. */

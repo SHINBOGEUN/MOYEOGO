@@ -1,6 +1,6 @@
 import Storage from 'expo-sqlite/kv-store';
 import type { Expense, Member } from '../domain/settlement';
-import type { Group, Trip, TripExpenseDraft, TripPhoto } from '../domain/models';
+import type { Group, Trip, TripExpenseDraft, TripPhoto, TripPhotoNote, TripPhotoPendingNote } from '../domain/models';
 import type { LocalMigrationJob } from '../domain/localDataMigration';
 
 const LEGACY_STORAGE_KEY = 'moyeogo:groups:snapshot:v1';
@@ -46,7 +46,38 @@ function isTripPhoto(value: unknown): value is TripPhoto {
     && typeof value.uri === 'string'
     && typeof value.addedAt === 'string'
     && (value.latitude === undefined || (typeof value.latitude === 'number' && Number.isFinite(value.latitude)))
-    && (value.longitude === undefined || (typeof value.longitude === 'number' && Number.isFinite(value.longitude)));
+    && (value.longitude === undefined || (typeof value.longitude === 'number' && Number.isFinite(value.longitude)))
+    && (value.takenOn === undefined || isPhotoDate(value.takenOn))
+    && (value.takenTime === undefined || isPhotoTime(value.takenTime))
+    && (value.dateSetManually === undefined || typeof value.dateSetManually === 'boolean')
+    && (value.fileDateRead === undefined || value.fileDateRead === true)
+    && (value.note === undefined || isTripPhotoNote(value.note))
+    && (value.pendingNote === undefined || isTripPhotoPendingNote(value.pendingNote));
+}
+
+// photoDate.isPhotoDate/isPhotoTime와 같은 모양 검사(이 파일은 다른 런타임 import 없이 시험에서 읽힌다).
+const isPhotoDate = (value: unknown) => typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value);
+const isPhotoTime = (value: unknown) => typeof value === 'string' && /^([01]\d|2[0-3]):[0-5]\d:[0-5]\d$/.test(value);
+const isOptionalString = (value: unknown) => value === undefined || typeof value === 'string';
+const isOptionalBoolean = (value: unknown) => value === undefined || typeof value === 'boolean';
+const isVersion = (value: unknown) => typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
+
+function isTripPhotoNote(value: unknown): value is TripPhotoNote {
+  return isObject(value)
+    && isVersion(value.captionVersion) && isVersion(value.dateVersion)
+    && isOptionalString(value.caption) && isOptionalString(value.captionMemberId) && isOptionalString(value.captionMemberName)
+    && isOptionalBoolean(value.captionMemberActive) && isOptionalBoolean(value.canEditCaption) && isOptionalBoolean(value.canClearCaption);
+}
+
+function isTripPhotoPendingNote(value: unknown): value is TripPhotoPendingNote {
+  if (!isObject(value)) return false;
+  const { caption, date, fileDate } = value;
+  return (caption === undefined || (isObject(caption) && (caption.text === null || typeof caption.text === 'string')
+      && isVersion(caption.baseVersion) && typeof caption.updatedAt === 'string' && (caption.conflict === undefined || caption.conflict === true)))
+    && (date === undefined || (isObject(date) && (date.takenOn === null || isPhotoDate(date.takenOn))
+      && isVersion(date.baseVersion) && (date.conflict === undefined || date.conflict === true)))
+    && (fileDate === undefined || (isObject(fileDate) && isPhotoDate(fileDate.takenOn)
+      && (fileDate.takenTime === undefined || isPhotoTime(fileDate.takenTime))));
 }
 
 function isExpenseDraft(value: unknown): value is TripExpenseDraft {
@@ -69,6 +100,8 @@ function isTrip(value: unknown): value is Trip {
     && (value.photos === undefined || (Array.isArray(value.photos) && value.photos.every(isTripPhoto)))
     && (value.coverPhotoId === undefined || typeof value.coverPhotoId === 'string')
     && (value.settledAt === undefined || typeof value.settledAt === 'string')
+    && (value.photoNotesSupported === undefined || typeof value.photoNotesSupported === 'boolean')
+    && (value.canEditPhotoDates === undefined || typeof value.canEditPhotoDates === 'boolean')
     && (value.expenseDrafts === undefined || (Array.isArray(value.expenseDrafts) && value.expenseDrafts.every(isExpenseDraft)))
     && Array.isArray(value.expenses)
     && value.expenses.every(isExpense);
@@ -162,6 +195,12 @@ export async function loadLocalMigrationJob(): Promise<LocalMigrationJob | null>
     || typeof job.includePhotos !== 'boolean' || typeof job.includeLocation !== 'boolean'
     || typeof job.complete !== 'boolean') {
     throw new Error('기기에 저장된 이전 상태를 읽을 수 없습니다.');
+  }
+  // 60b-5: 못 보낸 사진 한마디·날짜 목록은 모양이 틀린 항목만 버린다(이전 상태 자체는 그대로 읽음)
+  if ('unsentPhotoNotes' in job) {
+    const notes = Array.isArray(job.unsentPhotoNotes) ? job.unsentPhotoNotes.filter((entry: unknown) => isObject(entry)
+      && typeof entry.groupDbId === 'string' && typeof entry.tripId === 'string' && typeof entry.photoId === 'string' && isObject(entry.pendingNote)) : [];
+    if (notes.length) job.unsentPhotoNotes = notes; else delete job.unsentPhotoNotes;
   }
   return job as LocalMigrationJob;
 }

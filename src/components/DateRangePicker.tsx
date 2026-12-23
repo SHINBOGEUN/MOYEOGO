@@ -211,6 +211,63 @@ function CalendarRangeModal({
   );
 }
 
+const isoDay = (date: Date) => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+
+/**
+ * 하루만 고르는 달력 (261223_59d 사진 날짜 바꾸기 "다른 날짜", 구성안 4절). 위 달 고르기·요일·7칸은 기간 달력과 같은 모양, 고른 날 = 42 원 primary.
+ * value·onPick은 'YYYY-MM-DD'. 시트 안에 그대로 넣는다(Modal 없음).
+ */
+export function DayCalendar({ value, onPick }: { value: string | null; onPick: (takenOn: string) => void }) {
+  const styles = useDateRangeStyles();
+  const [month, setMonth] = useState(() => {
+    const initial = value ? new Date(Number(value.slice(0, 4)), Number(value.slice(5, 7)) - 1, 1) : new Date();
+    return new Date(initial.getFullYear(), initial.getMonth(), 1);
+  });
+  const cells = useMemo(() => {
+    const year = month.getFullYear();
+    const monthIndex = month.getMonth();
+    const totalDays = new Date(year, monthIndex + 1, 0).getDate();
+    const all: Array<Date | null> = Array.from({ length: new Date(year, monthIndex, 1).getDay() }, () => null);
+    for (let day = 1; day <= totalDays; day += 1) all.push(new Date(year, monthIndex, day));
+    while (all.length % 7 !== 0) all.push(null);
+    return all;
+  }, [month]);
+  const today = isoDay(new Date());
+  return (
+    <View>
+      <View style={styles.monthHeader}>
+        <BIconButton icon="back" label="이전 달" onPress={() => setMonth((current) => new Date(current.getFullYear(), current.getMonth() - 1, 1))} />
+        <GlassText style={styles.monthLabel}>{`${month.getFullYear()}년 ${month.getMonth() + 1}월`}</GlassText>
+        <BIconButton icon="forward" label="다음 달" onPress={() => setMonth((current) => new Date(current.getFullYear(), current.getMonth() + 1, 1))} />
+      </View>
+      <View style={styles.weekdays}>
+        {['일', '월', '화', '수', '목', '금', '토'].map((weekday) => <GlassText key={weekday} style={styles.weekday}>{weekday}</GlassText>)}
+      </View>
+      <View style={styles.daysGrid}>
+        {cells.map((date, index) => {
+          if (!date) return <View key={`blank-${index}`} style={styles.dayCell} />;
+          const key = isoDay(date);
+          const selected = key === value;
+          return (
+            <View key={key} style={styles.dayCell}>
+              <Pressable
+                onPress={() => onPick(key)}
+                style={[styles.dayButton, selected && styles.selectedDayButton]}
+                accessibilityRole="button"
+                accessibilityLabel={`${date.getFullYear()}년 ${date.getMonth() + 1}월 ${date.getDate()}일${key === today ? ', 오늘' : ''}`}
+                accessibilityState={{ selected }}
+              >
+                <GlassText style={[styles.dayText, selected && styles.selectedDayText]}>{date.getDate()}</GlassText>
+                {key === today && !selected ? <View style={styles.todayDot} /> : null}
+              </Pressable>
+            </View>
+          );
+        })}
+      </View>
+    </View>
+  );
+}
+
 const useDateRangeStyles = makeStyleHook((t: Theme) => StyleSheet.create({
   field: { marginBottom: ROW.fieldGap },
   label: { ...typeStyle('small', t.isDark), color: t.muted },

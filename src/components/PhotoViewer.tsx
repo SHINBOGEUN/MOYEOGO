@@ -328,7 +328,7 @@ export function PhotoViewer({ photos, photoId, onPhotoIdChange, onBack, shared, 
   if (composing && compose) {
     const check = checkPhotoCaption(compose.text);
     const count = captionCountLabel(check.length, NOTE.countFrom);
-    // 키보드 높이 대신 뿌리 아래 끝 − 키보드 위 끝(내비게이션 줄 포함, 창이 줄었으면 0)
+    // 키보드 높이 대신 뿌리 아래 끝 − 키보드 위 끝(내비게이션 줄 포함, 창이 줄었으면 0). 키보드가 있으면 버튼 아래 = 줄 아래 여백 12만(버튼 자체 아래 간격은 뺌)
     const keyboardPad = keyboard > 0 ? composeKeyboardPad({ keyboardTop: keyboardState.top, rootTop, rootHeight: screenHeight }) : 0;
     const available = screenHeight - keyboardPad - headerTop - composeParts.field - composeParts.bar - NOTE.composeGap;
     const ratio = ratioOf(photo);
@@ -375,7 +375,7 @@ export function PhotoViewer({ photos, photoId, onPhotoIdChange, onBack, shared, 
           style={[styles.composeBar, { marginBottom: keyboardPad, paddingBottom: LAYOUT.barTop + (keyboard > 0 ? 0 : insets.bottom) }]}
           onLayout={(event) => { const bar = Math.round(event.nativeEvent.layout.height); setComposeParts((current) => current.bar === bar ? current : { ...current, bar }); }}
         >
-          <PrimaryAction label={compose.saving ? '저장 중…' : '저장'} busy={compose.saving} disabled={!check.ok} onPress={() => { void saveCompose(); }} />
+          <PrimaryAction label={compose.saving ? '저장 중…' : '저장'} busy={compose.saving} disabled={!check.ok} onPress={() => { void saveCompose(); }} style={keyboard > 0 ? styles.composeSaveOverKeyboard : undefined} />
         </View>
       </View>
     );

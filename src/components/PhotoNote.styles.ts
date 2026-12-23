@@ -57,6 +57,8 @@ export const usePhotoNoteStyles = makeStyleHook((t: Theme) => StyleSheet.create(
   countOver: { color: t.dangerText },
   composeHint: { ...typeStyle('small', t.isDark), color: t.muted, textAlign: 'left', marginTop: NOTE.authorTop },
   composeBar: { paddingTop: LAYOUT.barTop, paddingBottom: LAYOUT.barTop, paddingHorizontal: SPACE.side, alignItems: 'center' },
+  /** 60b-1: 키보드 위에서는 PrimaryAction 아래 간격(14)을 빼고 줄 아래 여백(barTop 12)만 → 버튼과 키보드 사이 12 */
+  composeSaveOverKeyboard: { marginBottom: 0 },
   // ── 먼저 쓴 사람·다른 폰 (3-3·3-4) ──
   conflictText: { ...typeStyle('body', t.isDark), color: t.ink, textAlign: 'center', marginTop: NOTE.conflictGap },
   conflictMineLabel: { ...typeStyle('small', t.isDark), color: t.muted, textAlign: 'center', marginTop: NOTE.conflictMineTop },

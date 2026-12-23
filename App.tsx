@@ -7340,7 +7340,8 @@ function AppContent() {
                 <View style={hs.headerFlexSpacer} />
                 {/* 오른쪽 = [문자에서 읽기][⋯][내 정보] (headerButtons). B안 규격 4-5: 2단계 화면 머리줄 = 뒤로 / ⋯ 만 */}
                 {headerPlan.trailing.map((id) => renderHeaderButton(id, hs))}
-                {headerPlan.trailing.includes('account') || screen === 'add-expense' ? null : <View style={hs.floatingHeaderSpacer} />}
+                {/* 60b-4: 빈 칸은 옛 유리 머리줄의 가운데 제목 균형용 → B안 화면(가운데 글자 없음)에서는 그리지 않아 ⋯가 오른쪽 끝에 온다 */}
+                {headerPlan.trailing.includes('account') || screen === 'add-expense' || bScreen ? null : <View style={hs.floatingHeaderSpacer} />}
               </>
             )}
       </View>

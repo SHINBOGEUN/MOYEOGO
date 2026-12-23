@@ -9,6 +9,7 @@ import { LAYOUT, ROW, SPACE, typeStyle } from '../theme/typography';
 import { GlassButton, GlassPill, useGlassButtonTextColor } from './GlassButton';
 import { GLASS_SHEET_RADIUS, ModalGlassScope } from './GlassSurface';
 import { GlassText } from './GlassText';
+import { SHEET_MODAL_PROPS, useSheetBottomInset } from './sheetInsets';
 
 // 주 버튼 1개 + 빠른 메뉴 + ⋯ 시트 (작업지시 261222_45, 배경버튼_개편안.md §4).
 // 보일지·비활성 여부는 src/domain/screenActions.ts가 정하고, 여기는 모양만. 크기는 actionTokens, 색은 테마 토큰.
@@ -170,9 +171,10 @@ function QuickTile({ item, large, blurOff }: { item: QuickAction; large: boolean
       accessibilityHint={item.disabled ? item.disabledHint : undefined}
       accessibilityState={{ disabled: Boolean(item.disabled) }}
     >
-      <GlassPill shape="circle" radius={ACTION.quickTileRadius} flat={item.disabled} blurOff={blurOff} style={styles.quickTile}>
+      {/* 261223_55 (점검 4 옛 유리): 받침 = surface 단색 */}
+      <View style={[styles.quickTile, { borderRadius: ACTION.quickTileRadius }]}>
         <ActionIcon name={item.icon} size={ACTION.quickIconSize} color={color} />
-      </GlassPill>
+      </View>
       <View style={styles.quickLabelBed}>
         <GlassText style={styles.quickLabel} color={color} numberOfLines={2}>{item.label}</GlassText>
       </View>
@@ -186,9 +188,10 @@ export function MoreButton({ onPress }: { onPress: () => void }) {
   const color = useGlassButtonTextColor('secondary');
   return (
     <Pressable onPress={onPress} hitSlop={touchSlop(ACTION.moreSize)} style={styles.more} accessibilityRole="button" accessibilityLabel="더 보기">
-      <GlassPill shape="circle" style={styles.morePress}>
+      {/* 261223_55 (점검 4 옛 유리): 유리 원 대신 바탕 없는 44 자리(규격 4-5 머리줄 버튼) */}
+      <View style={styles.morePress}>
         <ActionIcon name="more" size={ACTION.moreIconSize} color={color} />
-      </GlassPill>
+      </View>
     </Pressable>
   );
 }
@@ -215,6 +218,7 @@ export function MoreSheet({ visible, title, items, onClose }: {
   const styles = useStyles();
   const { theme } = useTheme();
   const { height: windowHeight } = useWindowDimensions();
+  const bottomInset = useSheetBottomInset();
   const pending = useRef<(() => void) | null>(null);
   const firstItem = useRef<ComponentRef<typeof Pressable>>(null);
 
@@ -266,13 +270,14 @@ export function MoreSheet({ visible, title, items, onClose }: {
       animationType="slide"
       onRequestClose={onClose}
       onDismiss={() => { if (Platform.OS === 'ios') runPending(); }}
+      {...SHEET_MODAL_PROPS}
     >
       <ModalGlassScope>
         <View style={styles.backdrop}>
           {/* 바깥 누르기 = 닫기(손가락용). 스크린리더는 아래 손잡이 "닫기"로 닫는다 */}
           <Pressable style={StyleSheet.absoluteFill} onPress={onClose} importantForAccessibility="no" accessibilityElementsHidden />
           {/* 261222_46: 펼침 최대 540 가운데, 항목이 많으면 시트 안 스크롤(제목은 위에 고정) */}
-          <View style={[styles.sheet, { maxHeight: Math.round(windowHeight * ACTION.sheetMaxHeightRatio) }]} accessibilityViewIsModal>
+          <View style={[styles.sheet, { maxHeight: Math.round(windowHeight * ACTION.sheetMaxHeightRatio), paddingBottom: SPACE.side + bottomInset }]} accessibilityViewIsModal>
             <Pressable onPress={onClose} hitSlop={{ top: 10, bottom: 10, left: 40, right: 40 }} style={styles.handleHit} accessibilityRole="button" accessibilityLabel="닫기">
               <View style={styles.handle} />
             </Pressable>
@@ -303,12 +308,12 @@ const useStyles = makeStyleHook((t: Theme) => StyleSheet.create({
   quickHit: { minWidth: ACTION.quickHitMinWidth, maxWidth: ACTION.quickHitMaxWidth, minHeight: ACTION.quickHitMinHeight, alignItems: 'center', gap: 6, paddingVertical: 4 },
   quickHitLarge: { minWidth: ACTION.quickHitMinWidthLargeText },
   pressed: { transform: [{ scale: 0.97 }] },
-  quickTile: { width: ACTION.quickTileSize, height: ACTION.quickTileSize },
+  quickTile: { width: ACTION.quickTileSize, height: ACTION.quickTileSize, alignItems: 'center', justifyContent: 'center', backgroundColor: t.surface },
   // 글자 받침 = 사진 위 보조 받침(photoSecondaryGlassCore, C·B 흰 .68 / A 어두운 .64)
-  quickLabelBed: { borderRadius: 999, paddingHorizontal: 8, paddingVertical: 2, backgroundColor: t.photoSecondaryGlassCore },
+  quickLabelBed: { borderRadius: 999, paddingHorizontal: 8, paddingVertical: 2 },
   quickLabel: { fontSize: ACTION.quickLabelFontSize, lineHeight: ACTION.quickLabelLineHeight, fontWeight: '800', textAlign: 'center' },
   more: { width: ACTION.moreSize, height: ACTION.moreSize },
-  morePress: { width: ACTION.moreSize, height: ACTION.moreSize },
+  morePress: { width: ACTION.moreSize, height: ACTION.moreSize, alignItems: 'center', justifyContent: 'center' },
   // 261222_54c B안 규격 4-8·4-9: 아래에 붙은 시트(surface, 위 모서리 22, 그림자), 손잡이 36×4 line, 제목 section, 줄 48·글자 16, 위험은 맨 아래 danger
   backdrop: { flex: 1, justifyContent: 'flex-end', backgroundColor: t.scrim },
   sheet: { width: '100%', maxWidth: LAYOUT.columnMax, alignSelf: 'center', backgroundColor: t.surface, borderTopLeftRadius: GLASS_SHEET_RADIUS, borderTopRightRadius: GLASS_SHEET_RADIUS, boxShadow: `0px 8px 28px ${t.glassShadow}`, paddingTop: 2, paddingBottom: SPACE.side },

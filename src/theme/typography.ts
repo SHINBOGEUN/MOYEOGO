@@ -75,8 +75,8 @@ export const PHOTO = {
   gridColsWide: 5,
   gridGap: 2,
   viewerMaxRatio: 0.66,
-  /** "대표"·"나만 보기" 글자 뒤 아래쪽 그늘 높이 */
-  badgeShade: 36,
+  /** "대표"·"나만 보기" 글자 뒤 아래쪽 그늘: 칸 높이의 40% (261223_55 점검 1-4) */
+  badgeShade: '40%',
 } as const;
 
 /** 규격 §4-2·4-3·지출 입력 */
@@ -135,6 +135,8 @@ export const LAYOUT = {
   selectedEdge: 2,
   /** 머리줄 높이 (규격 4-5: 상태바 + 48) */
   headerBar: 48,
+  /** 머리줄 뒤로 버튼(44) 왼쪽 끝 = 화면 왼쪽 12 (261223_55 점검 1-7) */
+  backLeft: 12,
 } as const;
 
 /** 규격 §4-3·4-4·8-12~8-14 목록·고르기·사람 표시 (작업지시 261222_54a) */
@@ -192,6 +194,9 @@ export const BET = {
   /** 무대 가운데 빛 세기: 낮·노을 .55, 밤 .18 (규격 8-11) */
   stageLight: 0.55,
   stageLightNight: 0.18,
+  /** 261223_55 (점검 1-5): 밤에는 카드 그림·사다리·제비 무대 뒤에 불투명 판(색 themes BET_PLATE) 모서리 12, 안쪽 6. 그림·움직임은 그대로 */
+  plateRadius: 12,
+  platePad: 6,
 } as const;
 
 /** 규격 4-10·4-11·5·8-15·8-17 로그인·앱 전체 상태 (작업지시 261222_54c) */

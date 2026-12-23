@@ -4,11 +4,12 @@ import { GlassText } from './GlassText';
 import { GLASS_SHEET_RADIUS, ModalGlassScope } from './GlassSurface';
 import { BIconButton } from './BForm';
 import { PrimaryAction } from './ScreenActions';
+import { SHEET_MODAL_PROPS, useSheetBottomInset } from './sheetInsets';
 import { makeStyleHook } from '../theme/ThemeContext';
 import type { Theme } from '../theme/themes';
 import { LAYOUT, PICKER, ROW, SPACE, typeStyle } from '../theme/typography';
 
-// 261222_54c B안 규격 8-5 날짜 고르기: 누르는 칸(4-2 입력칸 모양: 이름 small, 값 body + 꺾쇠, 아래 선) → 시트(4-8).
+// 261222_54c B안 규격 8-5 날짜 고르기: 누르는 칸(4-2 입력칸 모양: 이름 small, 값 body, 아래 선. 261223_55 꺾쇠 없음) → 시트(4-8).
 // 시트: 단계 안내 제목 → "2026년 11월"과 양옆 44 화살표 → 요일 small → 7칸(칸 46, 숫자 body). 시작·끝 = 42 원 primary,
 // 사이 날 = 이어진 띠 selected 42, 오늘 = 숫자 아래 4 점 accent → 아래 고정 긴 버튼 "이 기간으로 선택", 위 오른쪽 닫기. 고르는 규칙은 그대로.
 
@@ -63,7 +64,6 @@ export function DateRangePicker({
         <GlassText style={[styles.dateRangeValue, !(startDate && endDate) && styles.placeholder]}>
           {startDate && endDate ? `${formatDate(startDate)}  -  ${formatDate(endDate)}` : '시작일과 종료일을 한 번에 선택'}
         </GlassText>
-        <GlassText style={styles.dateRangeChevron}>›</GlassText>
       </Pressable>
       <CalendarRangeModal
         visible={visible}
@@ -91,6 +91,7 @@ function CalendarRangeModal({
 }) {
   const styles = useDateRangeStyles();
   const { height: windowHeight } = useWindowDimensions();
+  const bottomInset = useSheetBottomInset();
   const [month, setMonth] = useState(() => {
     const initial = startDate ?? new Date();
     return new Date(initial.getFullYear(), initial.getMonth(), 1);
@@ -141,11 +142,11 @@ function CalendarRangeModal({
 
   const todayNumber = dayNumber(new Date());
   return (
-    <Modal visible={visible} transparent animationType="slide" onRequestClose={onCancel}>
+    <Modal visible={visible} transparent animationType="slide" onRequestClose={onCancel} {...SHEET_MODAL_PROPS}>
       <ModalGlassScope>
       <View style={styles.backdrop}>
         <Pressable style={StyleSheet.absoluteFill} onPress={onCancel} importantForAccessibility="no" accessibilityElementsHidden />
-        <View style={[styles.calendarSheet, { maxHeight: Math.round(windowHeight * 0.88) }]} accessibilityViewIsModal>
+        <View style={[styles.calendarSheet, { maxHeight: Math.round(windowHeight * 0.88), paddingBottom: SPACE.side + SPACE.smallGap + bottomInset }]} accessibilityViewIsModal>
           <View style={styles.calendarHeader}>
             <View style={styles.headerSide} />
             <GlassText style={styles.calendarTitle} accessibilityRole="header">{hint}</GlassText>
@@ -216,7 +217,6 @@ const useDateRangeStyles = makeStyleHook((t: Theme) => StyleSheet.create({
   dateRangeButton: { minHeight: ROW.fieldHeight, flexDirection: 'row', alignItems: 'center', borderBottomWidth: 1, borderColor: t.fieldEdge },
   pressed: { backgroundColor: t.surfaceAlt },
   dateRangeValue: { ...typeStyle('body', t.isDark), color: t.ink, flex: 1 },
-  dateRangeChevron: { ...typeStyle('section', t.isDark), color: t.faint, marginLeft: SPACE.smallGap },
   placeholder: { color: t.placeholder },
   backdrop: { flex: 1, justifyContent: 'flex-end', backgroundColor: t.scrim },
   calendarSheet: { width: '100%', maxWidth: LAYOUT.columnMax, alignSelf: 'center', backgroundColor: t.surface, borderTopLeftRadius: GLASS_SHEET_RADIUS, borderTopRightRadius: GLASS_SHEET_RADIUS, boxShadow: `0px 8px 28px ${t.glassShadow}`, paddingHorizontal: SPACE.side, paddingTop: SPACE.smallGap * 2, paddingBottom: SPACE.side + SPACE.smallGap },

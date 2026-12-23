@@ -1,9 +1,10 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { Animated, Easing, Pressable, StyleSheet, useWindowDimensions, View, type LayoutChangeEvent } from 'react-native';
 import { GlassText as Text } from '../GlassText';
 import { GlassButton, useGlassButtonTextColor } from '../GlassButton';
 import { makeStyleHook, useTheme } from '../../theme/ThemeContext';
-import type { Theme } from '../../theme/themes';
+import { themes, type Theme } from '../../theme/themes';
+import { BetPlateContext } from './TripBetStage';
 import { assignRemainingSlips, resolveDrawWinners } from '../../domain/tripBet';
 import { planDrawReveal, type DrawRevealStep, type DrawTalk } from '../../domain/tripBetDraw';
 import { TRIP_BET_TIMING } from '../../domain/tripBetTiming';
@@ -187,15 +188,18 @@ export function DrawGame({ participants, plan, reduceMotion, skip, onDone, onTal
   };
 
   const turnName = !allPicked ? participants[turn]?.name ?? '' : '';
+  // 밤 뒤 판(밝은 판) 위면 안내 두 줄은 낮 글자색 (261223_55 ⑥ 후속: 판 위 밝은 글자가 안 읽힘)
+  const onPlate = useContext(BetPlateContext);
+  const plateText = onPlate ? { ink: themes.day.ink, link: themes.day.link, muted: themes.day.muted } : { ink: theme.ink, link: theme.link, muted: theme.glassMuted };
   return (
     // 무대(stage)는 alignItems center라 폭이 없는 루트는 글자 폭으로 줄어 grid 100%가 0이 된다(카드 안 보임) → 무대 폭을 채운다
     <View style={styles.root}>
       {stage === 'pick' ? (
         <>
-          <Text style={[styles.turn, { color: theme.ink }]} accessibilityLiveRegion="polite">
-            {allPicked ? '모두 골랐어요' : <><Text style={[styles.turn, { color: theme.link }]}>{turnName}</Text>{' 차례 · 하나 골라요'}</>}
+          <Text style={[styles.turn, { color: plateText.ink }]} accessibilityLiveRegion="polite">
+            {allPicked ? '모두 골랐어요' : <><Text style={[styles.turn, { color: plateText.link }]}>{turnName}</Text>{' 차례 · 하나 골라요'}</>}
           </Text>
-          <Text style={styles.turnHint}>
+          <Text style={[styles.turnHint, onPlate && { color: plateText.muted }]}>
             {allPicked ? '아래 공개 시작을 눌러요' : `${turn + 1}/${ids.length}번째 · 남은 제비를 눌러 골라요`}
           </Text>
         </>

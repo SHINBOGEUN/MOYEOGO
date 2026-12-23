@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Animated, AppState, Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { makeStyleHook, useTheme } from '../../theme/ThemeContext';
-import type { Theme } from '../../theme/themes';
+import { BET_PLATE, type Theme } from '../../theme/themes';
 import { BET, LAYOUT, SPACE, typeStyle } from '../../theme/typography';
 import { GlassText as Text } from '../GlassText';
 import { useReduceMotion } from '../GlassButton';
@@ -274,6 +274,7 @@ export function TripBetScreen({ members: rawMembers, registerBack, onTitleChange
         dim={dim}
         onSkip={() => setSkip(true)}
         skipDisabled={skip || announcing}
+        plate={round.game === 'ladder' || round.game === 'draw'}
       >
         {gameView}
       </TripBetStage>
@@ -320,7 +321,9 @@ export function TripBetScreen({ members: rawMembers, registerBack, onTitleChange
               accessibilityState={{ selected, disabled: !available }}
               accessibilityLabel={available ? `${BET_GAME_LABEL[candidate]}, ${GAME_SHORT[candidate]}, 최대 ${BET_GAME_MAX[candidate]}명` : `${BET_GAME_LABEL[candidate]}, ${BET_GAME_MAX[candidate]}명까지라 지금은 못 골라요`}
             >
-              <View style={[styles.cardArt, !available && styles.cardOff]}><TripBetGameArt game={candidate} /></View>
+              <View style={[styles.cardArt, !available && styles.cardOff]}>
+                {theme.isDark ? <View style={styles.cardPlate}><TripBetGameArt game={candidate} /></View> : <TripBetGameArt game={candidate} />}
+              </View>
               <Text style={[styles.cardName, !available && styles.cardOff]} numberOfLines={1}>{BET_GAME_LABEL[candidate]}</Text>
               <Text style={[styles.cardDesc, !available && styles.cardOff]}>{GAME_SHORT[candidate]}</Text>
               <Text style={[styles.cardDesc, !available && styles.cardOff]}>{available ? `최대 ${BET_GAME_MAX[candidate]}명` : `${BET_GAME_MAX[candidate]}명까지`}</Text>
@@ -443,7 +446,8 @@ const useStyles = makeStyleHook((t: Theme) => StyleSheet.create({
   cardSelected: { borderColor: t.accent },
   cardPressed: { backgroundColor: t.surfaceAlt },
   cardOff: { opacity: 0.4 },
-  cardArt: { height: BET.cardArt, alignItems: 'center', justifyContent: 'center' },
+  cardArt: { height: t.isDark ? BET.cardArt + BET.platePad * 2 : BET.cardArt, alignItems: 'center', justifyContent: 'center' },
+  cardPlate: { backgroundColor: BET_PLATE, borderRadius: BET.plateRadius, padding: BET.platePad },
   cardName: { ...typeStyle('body', t.isDark), color: t.ink },
   cardDesc: { ...typeStyle('small', t.isDark), color: t.muted },
   cardCheck: { position: 'absolute', top: BET.cardPad / 2, right: BET.cardPad / 2 },

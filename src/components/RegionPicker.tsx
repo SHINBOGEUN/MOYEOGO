@@ -5,13 +5,15 @@ import { GlassText } from './GlassText';
 import { KOREAN_REGIONS, type RegionNode } from '../data/koreanRegions';
 import { GLASS_SHEET_RADIUS, ModalGlassScope } from './GlassSurface';
 import { BIconButton } from './BForm';
-import { Pill, useInputFont } from './BParts';
+import { useInputFont } from './BParts';
 import { PrimaryAction } from './ScreenActions';
+import { SHEET_MODAL_PROPS, useSheetBottomInset } from './sheetInsets';
 import { makeStyleHook, useTheme } from '../theme/ThemeContext';
 import type { Theme } from '../theme/themes';
-import { FORM, LAYOUT, ROW, SPACE, typeStyle } from '../theme/typography';
+import { LAYOUT, ROW, SPACE, typeStyle } from '../theme/typography';
 
-// 261222_54c B안 규격 8-5 지역 고르기: 알약 두 개 "지역 선택 / 직접 입력" → 누르는 칸(값 body + 꺾쇠, 아래 선) 또는 입력칸.
+// 261222_54c B안 규격 8-5 지역 고르기: 누르는 칸(값 body, 아래 선) 또는 입력칸.
+// 261223_55 (점검 1-6): 이름 칸과 같은 밑줄 칸. 알약 전환·꺾쇠 글리프 없음, "직접 입력"/"지역 선택"은 라벨 줄 오른쪽 글자 버튼.
 // 시트(4-8): 제목 section + 닫기 → 지금 고른 경로 meta(앞 단계는 누르면 돌아감) → 줄 높이 56 목록(아래 지역이 있으면 꺾쇠)
 // → 아래 고정 긴 버튼 "‘…’ 여기로 선택". 고르는 규칙·문구는 그대로.
 
@@ -42,6 +44,7 @@ export function RegionPicker({
   const { theme } = useTheme();
   const inputFont = useInputFont();
   const { height: windowHeight } = useWindowDimensions();
+  const bottomInset = useSheetBottomInset();
   const [visible, setVisible] = useState(false);
   const [path, setPath] = useState<string[]>([]);
   const [mode, setMode] = useState<'select' | 'manual'>('select');
@@ -87,10 +90,16 @@ export function RegionPicker({
 
   return (
     <View style={styles.field}>
-      <GlassText style={styles.label}>여행 지역</GlassText>
-      <View style={styles.modeSwitch} accessibilityRole="radiogroup">
-        <Pill label="지역 선택" selected={mode === 'select'} height={FORM.chipHeight} onPress={() => { Keyboard.dismiss(); setMode('select'); }} />
-        <Pill label="직접 입력" selected={mode === 'manual'} height={FORM.chipHeight} onPress={() => setMode('manual')} />
+      <View style={styles.labelRow}>
+        <GlassText style={styles.label}>여행 지역</GlassText>
+        <Pressable
+          onPress={() => { if (mode === 'manual') { Keyboard.dismiss(); setMode('select'); } else setMode('manual'); }}
+          hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
+          accessibilityRole="button"
+          accessibilityLabel={mode === 'manual' ? '여행 지역 목록에서 선택' : '여행 지역 직접 입력'}
+        >
+          {({ pressed }) => <GlassText style={[styles.modeText, pressed && styles.modePressed]}>{mode === 'manual' ? '지역 선택' : '직접 입력'}</GlassText>}
+        </Pressable>
       </View>
       {mode === 'select' ? (
         <Pressable
@@ -102,7 +111,6 @@ export function RegionPicker({
           <GlassText style={[styles.valueText, !value && styles.placeholder]} numberOfLines={2}>
             {value || '지역을 선택해 주세요'}
           </GlassText>
-          <GlassText style={styles.chevron}>›</GlassText>
         </Pressable>
       ) : (
         <TextInput
@@ -159,11 +167,11 @@ export function RegionPicker({
         </View>
       ) : null}
 
-      <Modal visible={visible} transparent animationType="slide" onRequestClose={close} onDismiss={focusAfterDismiss}>
+      <Modal visible={visible} transparent animationType="slide" onRequestClose={close} onDismiss={focusAfterDismiss} {...SHEET_MODAL_PROPS}>
         <ModalGlassScope>
         <View style={styles.backdrop}>
           <Pressable style={StyleSheet.absoluteFill} onPress={close} importantForAccessibility="no" accessibilityElementsHidden />
-          <View style={[styles.sheet, { maxHeight: Math.round(windowHeight * 0.88) }]} accessibilityViewIsModal>
+          <View style={[styles.sheet, { maxHeight: Math.round(windowHeight * 0.88), paddingBottom: SPACE.side + SPACE.smallGap + bottomInset }]} accessibilityViewIsModal>
             <View style={styles.sheetHeader}>
               <View style={styles.headerSide} />
               <GlassText style={styles.sheetTitle} accessibilityRole="header">여행 지역 선택</GlassText>
@@ -209,12 +217,13 @@ export function RegionPicker({
 const useRegionPickerStyles = makeStyleHook((t: Theme) => StyleSheet.create({
   field: { marginBottom: ROW.fieldGap },
   label: { ...typeStyle('small', t.isDark), color: t.muted },
-  modeSwitch: { flexDirection: 'row', gap: SPACE.smallGap, marginTop: 4, marginBottom: 4 },
+  labelRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  modeText: { ...typeStyle('small', t.isDark), color: t.accent },
+  modePressed: { opacity: 0.6 },
   valueButton: { minHeight: ROW.fieldHeight, flexDirection: 'row', alignItems: 'center', borderBottomWidth: 1, borderColor: t.fieldEdge },
   pressed: { backgroundColor: t.surfaceAlt },
   valueText: { ...typeStyle('body', t.isDark), flex: 1, color: t.ink },
   placeholder: { color: t.placeholder },
-  chevron: { ...typeStyle('section', t.isDark), color: t.faint, marginLeft: SPACE.smallGap },
   textInput: { ...typeStyle('body', t.isDark), minHeight: ROW.fieldHeight, borderBottomWidth: 1, borderColor: t.fieldEdge, paddingHorizontal: 0, paddingVertical: 0, color: t.ink },
   detailField: { marginTop: ROW.fieldGap },
   backdrop: { flex: 1, justifyContent: 'flex-end', backgroundColor: t.scrim },

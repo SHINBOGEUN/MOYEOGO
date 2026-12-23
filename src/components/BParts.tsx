@@ -11,6 +11,7 @@ import { useReduceMotion } from './GlassButton';
 import { GLASS_SHEET_RADIUS, ModalGlassScope } from './GlassSurface';
 import { GlassText } from './GlassText';
 import { PrimaryAction, SmallAction } from './ScreenActions';
+import { SHEET_MODAL_PROPS, useSheetBottomInset } from './sheetInsets';
 
 // B안 5화면 부품 (작업지시 261222_53, 규격 docs/02_디자인/B안_규격.md §1-3 하늘 · §4-11 띠 · §5 사진 · 8-8 숫자판).
 // 색은 테마 토큰·NO_PHOTO_SKY·PHOTO_TOP_SHADE만, 크기는 src/theme/typography.ts만.
@@ -35,14 +36,17 @@ export function PhotoOrSky({ uri, style, onPress, accessibilityLabel, children }
   children?: ReactNode;
 }) {
   const styles = useStyles();
-  const body = uri === undefined || uri === null
+  // 261223_55 (점검 2 하늘 아래 끝 선): 하늘일 때는 칸 바탕(skeleton)을 깔지 않는다 — 하늘 끝(투명·가장자리)으로 회색이 비쳐 선처럼 보였음
+  const sky = uri === undefined || uri === null;
+  const box = [styles.photo, sky && styles.photoSky, style];
+  const body = sky
     ? <SkyBand style={StyleSheet.absoluteFill} />
     : uri === ''
       ? <View style={[StyleSheet.absoluteFill, styles.skeleton]} />
       : <Image source={{ uri }} style={StyleSheet.absoluteFill} resizeMode="cover" accessible={false} />;
-  if (!onPress) return <View style={[styles.photo, style]}>{body}{children}</View>;
+  if (!onPress) return <View style={box}>{body}{children}</View>;
   return (
-    <Pressable onPress={onPress} style={[styles.photo, style]} accessibilityRole="button" accessibilityLabel={accessibilityLabel}>
+    <Pressable onPress={onPress} style={box} accessibilityRole="button" accessibilityLabel={accessibilityLabel}>
       {body}
       {children}
     </Pressable>
@@ -260,6 +264,7 @@ export function ExpenseDetailSheet({ visible, title, amount, rows, note, canEdit
 }) {
   const styles = useStyles();
   const { height } = useWindowDimensions();
+  const bottomInset = useSheetBottomInset();
   const pending = useRef<(() => void) | null>(null);
   const runPending = () => {
     const action = pending.current;
@@ -273,11 +278,11 @@ export function ExpenseDetailSheet({ visible, title, amount, rows, note, canEdit
     if (Platform.OS !== 'ios') setTimeout(runPending, 0);
   };
   return (
-    <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose} onDismiss={() => { if (Platform.OS === 'ios') runPending(); }}>
+    <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose} onDismiss={() => { if (Platform.OS === 'ios') runPending(); }} {...SHEET_MODAL_PROPS}>
       <ModalGlassScope>
         <View style={styles.backdrop}>
           <Pressable style={StyleSheet.absoluteFill} onPress={onClose} importantForAccessibility="no" accessibilityElementsHidden />
-          <View style={[styles.sheet, { maxHeight: Math.round(height * 0.88) }]} accessibilityViewIsModal>
+          <View style={[styles.sheet, { maxHeight: Math.round(height * 0.88), paddingBottom: bottomInset }]} accessibilityViewIsModal>
             <Pressable onPress={onClose} hitSlop={{ top: 10, bottom: 10, left: 40, right: 40 }} style={styles.handleHit} accessibilityRole="button" accessibilityLabel="닫기">
               <View style={styles.handle} />
             </Pressable>
@@ -307,6 +312,7 @@ export function ExpenseDetailSheet({ visible, title, amount, rows, note, canEdit
 
 const useStyles = makeStyleHook((t: Theme) => StyleSheet.create({
   photo: { overflow: 'hidden', backgroundColor: t.skeleton },
+  photoSky: { backgroundColor: 'transparent' },
   skeleton: { backgroundColor: t.skeleton },
   skeletonBox: { height: ROW.min, borderRadius: B_RADIUS.band, backgroundColor: t.skeleton },
   gate: { flex: 1, width: '100%', maxWidth: LAYOUT.columnMax, alignSelf: 'center', alignItems: 'center', justifyContent: 'center', paddingHorizontal: SPACE.side },

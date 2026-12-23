@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { groupDetailActions, groupsListActions, homeActions, settlementBarActions, tripDetailActions, wideColumnInset } from '../src/domain/screenActions.ts';
+import { HEADER_ACTION_IDS, groupDetailActions, groupsListActions, headerButtons, homeActions, homeActiveTripIndex, settlementBarActions, tripDetailActions, wideColumnInset } from '../src/domain/screenActions.ts';
 
 // 배경버튼_개편안.md §5 표 그대로 (작업지시 261222_45)
 const ids = (items) => items.map((item) => (item.disabled ? `${item.id}(off)` : item.id));
@@ -76,11 +76,56 @@ test('모임 상세: 모임장·총무 아님·일반·비회원', () => {
 });
 
 test('홈: 모임 0·1·2개, 표지 사진 추가 조건', () => {
-  assert.deepEqual(homeActions({ groupCount: 0, hasHomeTrip: false, hasCover: false }), { primary: 'createFirstGroup', createTripTarget: 'none', showCoverAdd: false, createTripDisabled: false });
+  assert.deepEqual(homeActions({ groupCount: 0, hasHomeTrip: false, hasCover: false }), { primary: 'createFirstGroup', tripIndex: -1, createTripTarget: 'none', showCoverAdd: false, createTripDisabled: false, addExpenseDisabled: false, small: [] });
   assert.equal(homeActions({ groupCount: 1, hasHomeTrip: true, hasCover: false }).createTripTarget, 'single');
   assert.equal(homeActions({ groupCount: 1, hasHomeTrip: true, hasCover: false }).showCoverAdd, true);
   assert.equal(homeActions({ groupCount: 3, hasHomeTrip: true, hasCover: true }).createTripTarget, 'pick');
   assert.equal(homeActions({ groupCount: 3, hasHomeTrip: true, hasCover: true }).showCoverAdd, false);
+});
+
+test('홈 긴 버튼(261223 §10-1): 여행 중이면 그 여행의 지출 추가 + 정산·사진 넣기·내기', () => {
+  const planned = { phase: 'planned', settled: false, expenseCount: 0 };
+  const ended = { phase: 'ended', settled: false, expenseCount: 2 };
+  const live = (expenseCount) => ({ phase: 'inProgress', settled: false, expenseCount });
+  const base = { groupCount: 2, hasHomeTrip: true, hasCover: true };
+  const smallIds = (result) => result.small.map((item) => item.id);
+
+  // 여행 중 없음: 지금 그대로(새 여행 만들기, 첫째 여행), 작은 버튼 없음
+  const none = homeActions({ ...base, trips: [ended, planned] });
+  assert.equal(none.primary, 'createTrip');
+  assert.equal(none.tripIndex, 0);
+  assert.deepEqual(none.small, []);
+
+  // 예정만: 그대로
+  const plannedOnly = homeActions({ ...base, trips: [planned, planned] });
+  assert.equal(plannedOnly.primary, 'createTrip');
+  assert.equal(plannedOnly.tripIndex, 0);
+
+  // 하나: 그 여행이 홈 큰 여행이고 지출 추가. 지출 0개면 정산은 비활성(여행 상세와 같음)
+  const one = homeActions({ ...base, trips: [planned, live(0), ended] });
+  assert.equal(one.primary, 'addExpense');
+  assert.equal(one.tripIndex, 1);
+  assert.deepEqual(smallIds(one), ['openSettlement', 'addPhotos', 'bet']);
+  assert.equal(one.small[0].disabled, true);
+  assert.equal(homeActions({ ...base, trips: [live(3)] }).small[0].disabled, false);
+
+  // 둘 이상: 순서상 첫째
+  assert.equal(homeActions({ ...base, trips: [ended, live(1), live(5)] }).tripIndex, 1);
+  assert.equal(homeActiveTripIndex([live(1), live(5)]), 0);
+
+  // 이미 정산된 여행은 여행 중으로 보지 않음
+  const settled = homeActions({ ...base, trips: [{ phase: 'inProgress', settled: true, expenseCount: 3 }, ended] });
+  assert.equal(settled.primary, 'createTrip');
+  assert.equal(settled.tripIndex, 0);
+  assert.deepEqual(settled.small, []);
+
+  // 지출 추가를 못 하는 상태(초안 처리 중)면 비활성, 여행 중이 아니면 관계없음
+  assert.equal(homeActions({ ...base, trips: [live(1)], addExpenseBlocked: true }).addExpenseDisabled, true);
+  assert.equal(homeActions({ ...base, trips: [live(1)] }).addExpenseDisabled, false);
+  assert.equal(homeActions({ ...base, trips: [ended], addExpenseBlocked: true }).addExpenseDisabled, false);
+
+  // 모임 0개는 그대로 첫 모임 만들기
+  assert.equal(homeActions({ groupCount: 0, hasHomeTrip: false, hasCover: false, trips: [] }).primary, 'createFirstGroup');
 });
 
 test('모임 목록: 초대 입력 칸을 열면 초대 확인이 주', () => {
@@ -104,7 +149,12 @@ test('정산 결과: 단계 × 총무 여부', () => {
   assert.deepEqual(bar({ loading: true }), { primary: null, small: null });
   assert.deepEqual(bar({ loadFailed: true }), { primary: null, small: null });
   // 동기화 불가: 송금 요청 비활성, 상태 버튼 숨김
-  assert.deepEqual(bar({ canSync: false, statusSyncOk: false }), { primary: { id: 'sendRequest', disabled: true }, small: null });
+  assert.deepEqual(bar({ canSync: false, statusSyncOk: false }), { primary: { id: 'sendRequest', disabled: true }, small: null, statusHiddenReason: 'noServer' });
+  // 261223_55: 서버 연결만 없어 숨으면 이유 한 줄(버튼 조건은 그대로)
+  assert.deepEqual(bar({ isTreasurer: false, statusSyncOk: false, canSync: false }), { primary: null, small: null, statusHiddenReason: 'noServer' });
+  assert.deepEqual(bar({ settled: true, statusSyncOk: false, canSync: false }), { primary: null, small: null, statusHiddenReason: 'noServer' });
+  assert.deepEqual(bar({ loading: true, statusSyncOk: false }), { primary: null, small: null });
+  assert.deepEqual(bar({ hasRequest: true, statusSyncOk: false }), { primary: null, small: null });
 });
 
 test('261222_46: 정산 완료면 지출 줄 수정·삭제 숨김, 그 밖은 보임', () => {
@@ -125,4 +175,28 @@ test('261222_46: 펼침(600 이상)만 540 가운데 열', () => {
   assert.equal(wideColumnInset(599, 600, 540), 0);
   assert.equal(wideColumnInset(600, 600, 540), 30);
   assert.equal(wideColumnInset(884, 600, 540), 172);
+});
+
+test('머리줄: 접음·펼침의 화면 동작 버튼(⋯·문자에서 읽기)이 같다 (261223_55 기능 점검 높음 1)', () => {
+  const actions = (plan) => plan.trailing.filter((id) => HEADER_ACTION_IDS.includes(id));
+  // [화면, 탭 뿌리, 펼치면 모임 두 칸, B안, ⋯ 있음, 문자에서 읽기]
+  const screens = [
+    ['모임 상세(소유자·멤버)', false, true, true, true, false],
+    ['모임 상세(⋯ 없음)', false, true, true, false, false],
+    ['모임 목록', true, true, true, false, false],
+    ['홈', true, false, true, false, false],
+    ['여행 상세', false, false, true, true, false],
+    ['지출 추가', false, false, true, false, true],
+    ['지출 수정', false, false, true, false, false],
+  ];
+  for (const [name, primaryTab, groupsWideWhenOpen, bScreen, hasMore, readPayment] of screens) {
+    const base = { primaryTab, bScreen, hasMore, readPayment, accountTrailing: false };
+    const folded = headerButtons({ ...base, groupsWide: false });
+    const unfolded = headerButtons({ ...base, groupsWide: groupsWideWhenOpen });
+    assert.deepEqual(actions(unfolded), actions(folded), name);
+    if (hasMore) assert.ok(unfolded.trailing.includes('more'), `${name}: 펼침에도 ⋯`);
+  }
+  // 펼친 모임 상세 = 탭 뿌리 머리줄(⋯ → 종 → 계정), 접으면 뒤로 + ⋯만
+  assert.deepEqual(headerButtons({ primaryTab: false, groupsWide: true, bScreen: true, hasMore: true, readPayment: false, accountTrailing: true }).trailing, ['more', 'bell', 'account']);
+  assert.deepEqual(headerButtons({ primaryTab: false, groupsWide: false, bScreen: true, hasMore: true, readPayment: false, accountTrailing: true }), { root: false, trailing: ['more'] });
 });

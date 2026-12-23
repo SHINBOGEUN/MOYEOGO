@@ -218,3 +218,23 @@ export type PhotoUnderStatusBar = 'none' | 'full' | 'left';
 export function statusBarStyleFor(themeStyle: 'light' | 'dark', under: PhotoUnderStatusBar): 'light' | 'dark' {
   return under === 'full' ? 'light' : themeStyle;
 }
+
+const WORD_JOINER = '\u2060';
+const HANGUL = /[\u1100-\u11FF\u3130-\u318F\uAC00-\uD7A3]/;
+
+/**
+ * 261223_55 (점검 2 "단어 중간 줄바꿈"): 안드로이드는 한글을 글자마다 끊는다("6/자리", "정리돼/요").
+ * 붙어 있는 두 글자 중 하나라도 한글이면 사이에 WORD JOINER(보이지 않음)를 넣어 띄어쓰기에서만 줄이 바뀌게 한다.
+ * 한 줄보다 긴 낱말은 기기가 알아서 끊는다. 보이는 글자·읽어 주는 글은 같다.
+ */
+export function keepKoreanWords(text: string): string {
+  if (!HANGUL.test(text)) return text;
+  let out = '';
+  for (let index = 0; index < text.length; index += 1) {
+    const char = text[index];
+    const next = text[index + 1];
+    out += char;
+    if (next !== undefined && !/\s/.test(char) && !/\s/.test(next) && next !== WORD_JOINER && char !== WORD_JOINER && (HANGUL.test(char) || HANGUL.test(next))) out += WORD_JOINER;
+  }
+  return out;
+}

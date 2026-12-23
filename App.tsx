@@ -46,9 +46,12 @@ import { DateRangePicker, formatDateRange } from './src/components/DateRangePick
 import { KeyboardActionAccessory } from './src/components/KeyboardActionAccessory';
 import { PaymentPasteSheet } from './src/components/PaymentPasteSheet';
 import { RegionPicker } from './src/components/RegionPicker';
-import { TripPhotos, type TripPhotosControl } from './src/components/TripPhotos';
+import { TripPhotos, type TripPhotosControl, type TripPhotosFocus } from './src/components/TripPhotos';
 import { TripPhotoDays, TripPhotoDaysWide, TripWidePhoto, type DateHint } from './src/components/TripPhotoDays';
 import type { PhotoNoteHandlers, PhotoNoteSendOutcome } from './src/components/PhotoViewer';
+import type { PhotoDateSave } from './src/components/PhotoDateSheet';
+import { PhotoDateEditorSheet, usePhotoDateEditors } from './src/components/PhotoDateEditorSheet';
+import { photoDateEditorToast } from './src/domain/photoDateSheet';
 import { BErrorState, BLoadingGate, BSkeleton, BottomFade, ExpenseDetailSheet, InlineBand, NumberPad, PhotoOrSky, Pill, SkyBand, TopShade, applyPadKey, topShadeHeight, useInputFont, useKeyboardShown } from './src/components/BParts';
 import { BAvatar, BCheckRow, BEmpty, BIconButton, BListRow, BSectionHead, BSheet, BSwitchRow } from './src/components/BForm';
 import { expenseSplitLine, homeHeadline, memberPaidUsed, perPersonLine, remainderLine, settledOnLine, settlementNoteLine, transferProgressLine, tripBarSlots, tripPeopleLine, withSubject, tripCountLine, tripStatusWord, migrationProgress, statusBarStyleFor, type PhotoUnderStatusBar } from './src/domain/bScreens';
@@ -138,7 +141,7 @@ import {
   isKnownSharedGroup, mergeRemoteTripSyncSnapshot, mergeTripExpenses, preserveTripSyncEntities,
   separateCachedSharedGroupExpenses, setTripExpenseDraft,
 } from './src/domain/tripSyncMapping';
-import { hasPendingPhotoNote, withSharedPhotoEntity } from './src/domain/photoNote';
+import { canManagePhotoDateEditor, hasPendingPhotoNote, resolvePhotoNoteConflict, withPhotoTakenOn, withSharedPhotoEntity } from './src/domain/photoNote';
 import { sendPendingPhotoNote, sendPendingPhotoNotes, type PhotoNoteSendResult } from './src/data/photoNoteSync';
 import { backfillPhotoTakenDates } from './src/data/photoFileDate';
 import { groupTripPhotosByDate } from './src/domain/photoDate';
@@ -461,8 +464,10 @@ function AppContent() {
   const pastTopPhotoRef = useRef(false);
   const [tripWidePhotoId, setTripWidePhotoId] = useState<string | null>(null);
   const [tripPhotosOpen, setTripPhotosOpen] = useState(false);
-  // 261223_59c: 여행 상세에서 모두 보기를 열 자리. photoId = 그 사진 크게 보기(뒤로 = 여행 상세), dayKey·setDates = 그날 자리·날짜 정하기(59d가 씀)
-  const [tripPhotoTarget, setTripPhotoTarget] = useState<{ photoId?: string; dayKey?: string; setDates?: boolean } | null>(null);
+  /** 261223_59d: 모두 보기를 특정 날로 열기(여행 상세 "첫째 날 사진 N장 모두 보기"·"날짜 정하기"가 setTripPhotosFocus 후 setTripPhotosOpen(true)) */
+  const [tripPhotosFocus, setTripPhotosFocus] = useState<TripPhotosFocus | null>(null);
+  // 261223_59c: 여행 상세에서 사진을 눌러 그 사진 크게 보기로 열기(뒤로 = 여행 상세)
+  const [tripPhotoTarget, setTripPhotoTarget] = useState<{ photoId: string } | null>(null);
   const tripExpensesY = useRef(0);
   const photoNoteInFlight = useRef(new Set<string>());
   const photoNoteResend = useRef<() => void>(() => undefined);
@@ -481,6 +486,7 @@ function AppContent() {
     setPastTopPhoto(false);
     setTripPhotosOpen(false);
     setTripPhotoTarget(null);
+    setTripPhotosFocus(null);
     setMemberTableOpen(false);
     setActivityExpanded(false);
     setExpenseDetailId(null);
@@ -1535,6 +1541,10 @@ function AppContent() {
   const isAccountMember = Boolean(currentMemberId && remoteMemberStatuses[group?.id ?? '']?.[currentMemberId] === 'active');
   const selectedGroupDbId = group ? remoteGroupDbIds[group.id] : undefined;
   const isSharedExpenseGroup = Boolean(group && (selectedGroupDbId !== undefined || isKnownSharedGroup(group)));
+  // 261223_59d 구성안 6절: 모임 상세 날짜 권한 — 공유 모임 + 내가 모임장일 때만 읽는다(옛 서버면 'unsupported' → 숨김)
+  const photoDateEditors = usePhotoDateEditors(supabase, selectedGroupDbId,
+    Boolean(screen === 'group' && authUser && selectedGroupDbId && isGroupOwner), `${authUser?.id ?? ''}:${selectedGroupDbId ?? ''}`);
+  const [photoDateEditorMemberId, setPhotoDateEditorMemberId] = useState<string | null>(null);
   const creationUserId = authStatus === 'signed-in' ? authUser?.id : undefined;
   const groupCreationScope = screen === 'create-group' && creationUserId
     ? JSON.stringify([creationUserId, groupName, ownerNickname, memberNames, memberNames.map((name) =>
@@ -4607,6 +4617,57 @@ function AppContent() {
     }
   };
 
+  // 261223_59d 날짜 바꾸기 시트 저장: 기기에 먼저 반영(공유 모임은 저장 대기) → 공유된 사진만 date.set. 사진은 다시 올리지 않는다.
+  const handleTripPhotoDates: PhotoDateSave = async (photoIds, takenOn) => {
+    const none = { moved: [] as string[], failed: photoIds, conflicts: [] as string[], forbidden: false };
+    if (!group || !trip) return none;
+    const groupShared = Boolean(selectedGroupDbId || trip.syncRevision !== undefined || trip.photos?.some((photo) => photo.storageKey));
+    const base = latestPhotoGroups.current.find((item) => item.id === group.id)?.trips.find((item) => item.id === trip.id)?.photos ?? [];
+    const prepared = new Map(base.filter((photo) => photoIds.includes(photo.id)).map((photo) => [photo.id, withPhotoTakenOn(photo, takenOn, groupShared)]));
+    const scope = groupShared ? photoActionScope() : undefined;
+    if (scope && photoActions.current.has(scope.actionKey)) return none;
+    if (!saveTripPhotos((current) => current.map((photo) => prepared.get(photo.id) ?? photo))) return none;
+    const missing = photoIds.filter((id) => !prepared.has(id));
+    const toSend = [...prepared.values()].filter((photo) => photo.storageKey && photo.version !== undefined && photo.pendingNote?.date);
+    const result = { moved: [...prepared.keys()].filter((id) => !toSend.some((photo) => photo.id === id)), failed: missing, conflicts: [] as string[], forbidden: false };
+    if (!toSend.length) return result;
+    if (!scope || !scope.active()) return { ...result, failed: [...result.failed, ...toSend.map((photo) => photo.id)] };
+    photoActions.current.add(scope.actionKey);
+    let reload = false;
+    try {
+      for (const [index, photo] of toSend.entries()) {
+        const sent = await sendPendingPhotoNote(scope.client, scope.dbId, scope.tripId, photo)
+          .catch((): PhotoNoteSendResult => ({ photo, issues: ['stopped'], stoppedBy: 'network' }));
+        if (!scope.active()) return { ...result, failed: [...result.failed, ...toSend.slice(index).map((item) => item.id)] };
+        if (sent.photo !== photo) {
+          saveTripPhotos((current) => current.map((item) => item.id === photo.id && item.pendingNote === photo.pendingNote ? { ...sent.photo, uri: item.uri } : item));
+        }
+        if (sent.issues.includes('dateForbidden')) { result.forbidden = true; reload = true; }
+        else if (sent.issues.includes('conflict')) { result.conflicts.push(photo.id); reload = true; }
+        else if (sent.issues.length) result.failed.push(photo.id);
+        else result.moved.push(photo.id);
+        if (sent.stoppedBy) {
+          result.failed.push(...toSend.slice(index + 1).map((item) => item.id));
+          break;
+        }
+      }
+    } finally {
+      photoActions.current.delete(scope.actionKey);
+    }
+    // 동시 수정·권한 없어짐: 서버 값을 다시 읽어 "모임에 저장된 날짜"를 보여 준다
+    if (reload && scope.active()) {
+      const snapshot = await loadRemoteTripSync(scope.client, scope.dbId, scope.tripId).catch(() => undefined);
+      if (snapshot && scope.active()) await applyTripSyncSnapshot(snapshot, scope.groupId, scope.tripId, scope.dbId);
+    }
+    return result;
+  };
+
+  /** 동시 수정 화면을 저장 없이 닫음: 내 대기 날짜를 버리고 모임에 저장된 날짜로. */
+  const keepServerPhotoDates = (photoIds: string[]) => {
+    saveTripPhotos((current) => current.map((photo) => photoIds.includes(photo.id) && photo.pendingNote?.date
+      ? resolvePhotoNoteConflict(photo, 'date', 'server') : photo));
+  };
+
   const handleTripPhotoRemoved = async (photo: TripPhoto) => {
     if (!authUser || !group || !trip || activeNotificationUser.current !== authUser.id ||
       photoAccountEpoch.current !== photoAccountEpochAtRender) return false;
@@ -4737,12 +4798,8 @@ function AppContent() {
   }, []);
 
   const myPhotoName = group?.members.find(({ id }) => id === currentMemberId)?.name ?? ownerNickname;
-  const openTripPhoto = (photoId: string) => { setTripPhotoTarget({ photoId }); setTripPhotosOpen(true); };
-  const openTripPhotosAt = (dayKey?: string) => { setTripPhotoTarget(dayKey ? { dayKey } : null); setTripPhotosOpen(true); };
-  /** 크게 보기 ⋯ "날짜 바꾸기": 시트는 59d가 붙인다(지금은 자리만) */
-  const openPhotoDateSheet = (photoIds: string[]) => {
-    void photoIds;
-  };
+  const openTripPhoto = (photoId: string) => { setTripPhotosFocus(null); setTripPhotoTarget({ photoId }); setTripPhotosOpen(true); };
+  const openTripPhotosAt = (dayKey?: string) => { setTripPhotoTarget(null); setTripPhotosFocus(dayKey ? { sectionKey: dayKey } : null); setTripPhotosOpen(true); };
 
   const saveTripCoverPhoto = async (coverPhotoId?: string) => {
     if (!group || !trip || !coverPhotoId || !authUser || activeNotificationUser.current !== authUser.id ||
@@ -6065,11 +6122,22 @@ function AppContent() {
     const removedMembers = current.members.filter((member) => statusOf(member.id) === 'removed');
     const myMemberId = authUser ? currentMemberIdForTrip(current.id, remoteMemberAccounts, authUser.id) ?? (selectedGroupDbId ? undefined : ownerMemberId) : ownerMemberId;
     const memberType = (member: Member, status: 'pending' | 'active' | 'removed') => status === 'pending' ? '회원 초대' : status === 'removed' ? '이전 구성원' : remoteMemberAccounts[current.id]?.[member.id] ? '회원' : '비회원';
+    // 261223_59d 구성안 6절: 모임장만, 참여 중인 계정 멤버(나 제외)만 눌러 날짜 권한 시트. 기기 전용 모임·옛 서버는 숨김
+    const dateEditorUserOf = (member: Member, status: 'pending' | 'active' | 'removed') => {
+      const userId = remoteMemberAccounts[current.id]?.[member.id];
+      return userId && canManagePhotoDateEditor({
+        groupShared: Boolean(remoteGroupDbIds[current.id]), serverSupported: photoDateEditors.status !== 'off' && photoDateEditors.status !== 'unsupported',
+        isOwner: isGroupOwner, targetIsAccountMember: status === 'active', targetIsSelf: member.id === myMemberId,
+      }) ? userId : undefined;
+    };
+    const dateEditorTargets = current.members.filter((member) => dateEditorUserOf(member, statusOf(member.id) === 'active' ? 'active' : 'pending'));
     const memberRow = (member: Member, status: 'pending' | 'active' | 'removed') => {
       const owner = member.id === ownerMemberId;
       const mine = member.id === myMemberId;
       const tag = [owner ? '모임장' : '', mine ? '나' : ''].filter(Boolean).join(' · ');
       const type = memberType(member, status);
+      const editorUser = dateEditorUserOf(member, status);
+      const canEditDates = Boolean(editorUser && photoDateEditors.status === 'ready' && photoDateEditors.userIds.has(editorUser));
       return (
         <BListRow
           key={member.id}
@@ -6077,12 +6145,15 @@ function AppContent() {
           leading={<BAvatar name={member.name} uri={mine ? profilePhotoUri : undefined} />}
           title={member.name}
           muted={status !== 'active'}
-          sub={status === 'pending' ? '초대 수락 대기' : status === 'removed' ? '탈퇴 또는 제외' : type === '비회원' ? '비회원' : undefined}
+          sub={status === 'pending' ? '초대 수락 대기' : status === 'removed' ? '탈퇴 또는 제외' : type === '비회원' ? '비회원' : canEditDates ? '사진 날짜를 고칠 수 있어요' : undefined}
           right={tag ? <Text style={styles.bRowSmall}>{tag}</Text> : undefined}
-          accessibilityLabel={`${member.name}, ${owner ? '모임장, ' : ''}${type}, ${status === 'pending' ? '수락 대기' : status === 'removed' ? '탈퇴/제외' : '활성'}`}
+          onPress={editorUser ? () => setPhotoDateEditorMemberId(member.id) : undefined}
+          accessibilityLabel={`${member.name}, ${owner ? '모임장, ' : ''}${type}, ${status === 'pending' ? '수락 대기' : status === 'removed' ? '탈퇴/제외' : '활성'}${canEditDates ? ', 사진 날짜를 고칠 수 있어요' : ''}`}
         />
       );
     };
+    const dateEditorMember = photoDateEditorMemberId ? current.members.find((member) => member.id === photoDateEditorMemberId) : undefined;
+    const dateEditorUser = dateEditorMember ? dateEditorUserOf(dateEditorMember, 'active') : undefined;
     const createTripLabel = current.trips.length === 0 ? '첫 여행 만들기' : '새 여행 만들기';
     const createTripDisabled = tripSaving || (Boolean(authUser) && remoteGroupSnapshotState !== 'ready');
     const column = groupsTwoColumn ? [styles.bCol, styles.bColRight] : [styles.bCol];
@@ -6111,6 +6182,9 @@ function AppContent() {
         <View style={styles.bSection}>
           <View style={column}><BSectionHead title="멤버" count={!authUser || remoteGroupSnapshotState === 'ready' ? `${activeMembers.length}명` : undefined} /></View>
           {authUser && remoteGroupSnapshotState === 'loading' ? <Text style={[styles.bSmallCenter, column]} accessibilityLiveRegion="polite">멤버 상태를 확인하고 있어요.</Text> : null}
+          {authUser && remoteGroupSnapshotState === 'ready' && dateEditorTargets.length > 0 ? (
+            <Text style={[styles.bSmallCenter, column]}>멤버를 누르면 사진 날짜 고치기를 맡길 수 있어요</Text>
+          ) : null}
           {!authUser || remoteGroupSnapshotState === 'ready' ? (
             <View accessibilityLabel="모임 구성원 상태">
               {activeMembers.map((member) => memberRow(member, 'active'))}
@@ -6168,6 +6242,22 @@ function AppContent() {
             );
           })}
         </View>
+        <PhotoDateEditorSheet
+          memberName={dateEditorUser ? dateEditorMember?.name : undefined}
+          status={photoDateEditors.status}
+          enabled={Boolean(dateEditorUser && photoDateEditors.userIds.has(dateEditorUser))}
+          onRetry={() => { void photoDateEditors.reload(); }}
+          onClose={() => setPhotoDateEditorMemberId(null)}
+          onToggle={async (next) => {
+            if (!dateEditorUser || !dateEditorMember) return false;
+            const ok = await photoDateEditors.setEditor(dateEditorUser, next);
+            if (ok) {
+              setPhotoDateEditorMemberId(null);
+              setToastMessage(photoDateEditorToast(dateEditorMember.name, next));
+            }
+            return ok;
+          }}
+        />
       </>
     );
   };
@@ -6782,14 +6872,13 @@ function AppContent() {
           const photoDayProps = {
             photos: tripPhotoList, dateRange: trip.dateRange, coverPhotoId: tripCover?.id, groupShared: photoNotesGroupShared, myName: myPhotoName, dateHint,
             onOpenAll: openTripPhotosAt,
-            onSetDates: () => { setTripPhotoTarget({ dayKey: 'unknown', setDates: true }); setTripPhotosOpen(true); },
+            onSetDates: () => { setTripPhotoTarget(null); setTripPhotosFocus({ sectionKey: 'unknown', select: true }); setTripPhotosOpen(true); },
           };
           const photoNotes: PhotoNoteHandlers = {
             context: { groupShared: photoNotesGroupShared, trip: { photoNotesSupported: trip.photoNotesSupported, canEditPhotoDates: trip.canEditPhotoDates } },
             myMemberId: currentMemberId,
             myName: myPhotoName,
             send: sendTripPhotoNote,
-            onChangeDate: openPhotoDateSheet,
             dayTitleOf: (photo) => photoDayTitles.get(photo.id),
           };
           return (
@@ -6848,8 +6937,7 @@ function AppContent() {
                   controlRef={tripPhotosControl}
                   collapsed={!tripPhotosOpen}
                   inlineShare
-                  onClose={() => { setTripPhotosOpen(false); setTripPhotoTarget(null); }}
-                  dateRange={trip.dateRange}
+                  onClose={() => { setTripPhotosOpen(false); setTripPhotoTarget(null); setTripPhotosFocus(null); }}
                   openPhotoId={tripPhotoTarget?.photoId ?? null}
                   notes={photoNotes}
                   accountId={authUser!.id}
@@ -6862,6 +6950,11 @@ function AppContent() {
                   onCoverPhotoChange={saveTripCoverPhoto}
                   onSharePhotos={handleTripPhotosAdded}
                   onRemovePhoto={handleTripPhotoRemoved}
+                  dateRange={trip.dateRange}
+                  photoNoteTrip={{ photoNotesSupported: trip.photoNotesSupported, canEditPhotoDates: trip.canEditPhotoDates }}
+                  onSetPhotoDates={handleTripPhotoDates}
+                  onKeepServerDates={keepServerPhotoDates}
+                  focus={tripPhotosFocus ?? undefined}
                 />
               </View>
               {draftCount > 0 ? (

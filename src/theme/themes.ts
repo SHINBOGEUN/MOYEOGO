@@ -796,6 +796,9 @@ export const PHOTO_BADGE_SHADE: ThemeGradient = { colors: ['rgba(0,0,0,0)', 'rgb
 export const BET_PLATE = '#C9D2D5';
 /** 사진 칸 배지 글자(그늘 위) */
 export const PHOTO_BADGE_TEXT = '#FFFFFF';
+/** 261223_59d 구성안 5-2: 여러 장 고르기에서 안 고른 사진의 표시 원(사진 위 고정 색) — 검정 .42 바탕 + 흰 테두리 */
+export const PHOTO_PICK_FILL = 'rgba(0,0,0,0.42)';
+export const PHOTO_PICK_RING = '#FFFFFF';
 
 const photoChromeCache = new WeakMap<Theme, Theme>();
 /**

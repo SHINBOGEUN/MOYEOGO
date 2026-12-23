@@ -1,12 +1,13 @@
 import { useEffect, useImperativeHandle, useMemo, useRef, useState, type Ref } from 'react';
-import { Alert, Image, Modal, Platform, Pressable, ScrollView, StatusBar, View, useWindowDimensions } from 'react-native';
+import { Alert, Image, Modal, Platform, Pressable, ScrollView, StatusBar, View, useWindowDimensions, type ScrollViewInstance } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Directory, File, Paths } from 'expo-file-system';
 import * as ImagePicker from 'expo-image-picker';
 import type { TripPhoto } from '../domain/models';
 import { coordinatesFromExif } from '../domain/photoLocation';
 import { groupTripPhotosByDate, takenAtFromExif } from '../domain/photoDate';
-import { withFileTakenAt } from '../domain/photoNote';
+import { photoNoteAbilities, withFileTakenAt, type PhotoNoteContext } from '../domain/photoNote';
+import { photoGridBadge, photoSelectTitle } from '../domain/photoDateSheet';
 import { appendTripPhotos, copyTripPhotoBatch, isTripPhotoDraft, removeTripPhoto, TripPhotoBatchError } from '../data/localGroupPhotos';
 import { createIdempotencyKey } from '../data/remoteTripSync';
 import { useTheme } from '../theme/ThemeContext';
@@ -15,19 +16,31 @@ import { useTripPhotosStyles } from './TripPhotos.styles';
 import { GlassText as Text } from './GlassText';
 import { BadgeShade, ScreenGradient } from './BParts';
 import { BIconButton } from './BForm';
-import { SmallAction } from './ScreenActions';
+import { ActionIcon, PrimaryAction, SmallAction } from './ScreenActions';
 import { PhotoViewer, type PhotoNoteHandlers } from './PhotoViewer';
+import { PhotoDateSheet, type PhotoDateSave } from './PhotoDateSheet';
+import { Toast } from './Toast';
 
 /** 261222_53 B안: 여행 상세 아래 버튼 줄 "사진"이 이 부품의 사진 추가(위치 확인 포함)를 그대로 부른다 */
 export type TripPhotosControl = { addPhotos: () => void };
+/** 261223_59d: 모두 보기를 특정 날(묶음 키 'YYYY-MM-DD' | 'unknown')로 연다. select = 여러 장 고르기로 시작 */
+export type TripPhotosFocus = { sectionKey: string; select?: boolean };
 
-export function TripPhotos({ accountId, groupId, tripId, photos, coverPhotoId, shared, onChange, onCoverPhotoChange, onSharePhotos, onRemovePhoto, controlRef, collapsed = false, inlineShare = false, onClose, dateRange, openPhotoId, notes }: {
-  /** 261223_59c: 여행 기간(크게 보기를 모두 보기와 같은 날짜순으로 넘김) */
-  dateRange?: string;
+export function TripPhotos({ accountId, groupId, tripId, photos, coverPhotoId, shared, onChange, onCoverPhotoChange, onSharePhotos, onRemovePhoto, controlRef, collapsed = false, inlineShare = false, onClose,
+  dateRange = '', photoNoteTrip, onSetPhotoDates, onKeepServerDates, focus, openPhotoId, notes }: {
   /** 261223_59c: 여행 상세에서 사진을 눌러 열 때 그 사진의 크게 보기로 바로(뒤로 = 여행 상세) */
   openPhotoId?: string | null;
-  /** 261223_59c: 한마디 쓰기·보내기·날짜 바꾸기 콜백 */
+  /** 261223_59c: 한마디 쓰기·보내기 콜백(크게 보기 PhotoViewer) */
   notes?: PhotoNoteHandlers;
+  /** 261223_59d 날짜별 묶기·날짜 바꾸기 시트의 여행 기간 */
+  dateRange?: string;
+  /** 서버 지원·날짜 권한(Trip.photoNotesSupported·canEditPhotoDates). 기기 전용 모임은 shared=false로 판단 */
+  photoNoteTrip?: PhotoNoteContext['trip'];
+  /** 날짜 저장(App). 없으면 날짜 정하기를 숨긴다 */
+  onSetPhotoDates?: PhotoDateSave;
+  onKeepServerDates?: (photoIds: string[]) => void;
+  /** 열 때 이 날 제목이 머리줄 바로 아래에 오게(구성안 5-1·5-2) */
+  focus?: TripPhotosFocus;
   /** 접혀 있을 때도 "미공유 사진 N장 모임에 공유" 글자 버튼을 그린다(여행 상세 사진 자리, 261223_55 기능 점검 중간 1). 조건·동작은 모두 보기 안과 같음 */
   inlineShare?: boolean;
   /** 바깥 버튼에서 사진 추가를 부를 때 */
@@ -179,8 +192,7 @@ export function TripPhotos({ accountId, groupId, tripId, photos, coverPhotoId, s
   const viewerLastIndex = useRef(0);
   const columns = width >= LAYOUT.twoColumnMinWidth ? PHOTO.gridColsWide : PHOTO.gridCols;
   const cell = Math.floor((width - PHOTO.gridGap * (columns - 1)) / columns);
-  const viewerPhotos = useMemo(() => dateRange === undefined ? photos
-    : groupTripPhotosByDate(dateRange, photos).sections.flatMap((section) => section.photos), [dateRange, photos]);
+  const viewerPhotos = useMemo(() => groupTripPhotosByDate(dateRange, photos).sections.flatMap((section) => section.photos), [dateRange, photos]);
   const viewerIndex = viewerId === null ? -1 : viewerPhotos.findIndex((photo) => photo.id === viewerId);
   if (viewerIndex >= 0) viewerLastIndex.current = viewerIndex;
 
@@ -194,6 +206,7 @@ export function TripPhotos({ accountId, groupId, tripId, photos, coverPhotoId, s
     if (viewerId === null || viewerIndex >= 0) return;
     if (viewerPhotos.length === 0) closeViewer();
     else setViewerId(viewerPhotos[Math.min(viewerLastIndex.current, viewerPhotos.length - 1)].id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [viewerId, viewerIndex, viewerPhotos]);
   useEffect(() => { if (collapsed) { setViewerId(null); viewerDirect.current = false; } }, [collapsed]);
   useEffect(() => {
@@ -202,10 +215,53 @@ export function TripPhotos({ accountId, groupId, tripId, photos, coverPhotoId, s
     setViewerId(openPhotoId);
   }, [collapsed, openPhotoId]);
 
+  // ── 261223_59d 구성안 5절: 날짜별 격자 · 여러 장 고르기(날짜 정하기) · 날짜 바꾸기 시트 ──
+  const groups = useMemo(() => groupTripPhotosByDate(dateRange, photos), [dateRange, photos]);
+  const noteContext: PhotoNoteContext = { groupShared: shared, trip: photoNoteTrip ?? {} };
+  const canEditDates = Boolean(onSetPhotoDates) && photos.some((photo) => photoNoteAbilities(photo, noteContext).canEditDate);
+  const [selecting, setSelecting] = useState(false);
+  const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
+  const [dateSheetIds, setDateSheetIds] = useState<string[]>([]);
+  const [toast, setToast] = useState<string | null>(null);
+  const scrollRef = useRef<ScrollViewInstance>(null);
+  const sectionY = useRef(new Map<string, number>());
+  const pendingFocus = useRef<string | null>(null);
+  const exitSelect = () => { setSelecting(false); setSelected(new Set()); };
+  const startSelect = (sectionKey?: string) => {
+    setSelecting(true);
+    setSelected(new Set());
+    if (sectionKey) scrollToSection(sectionKey);
+  };
+  const scrollToSection = (key: string) => {
+    const y = sectionY.current.get(key);
+    if (y === undefined) { pendingFocus.current = key; return; }
+    pendingFocus.current = null;
+    scrollRef.current?.scrollTo({ y, animated: false });
+  };
+  // 열 때 특정 날로(5-1), 여행 상세 "날짜 정하기"는 고르기 + 날짜 모르는 사진 자리로(5-2)
+  useEffect(() => {
+    if (collapsed) { exitSelect(); setDateSheetIds([]); return; }
+    if (!focus) return;
+    if (focus.select && canEditDates) startSelect(focus.sectionKey);
+    else scrollToSection(focus.sectionKey);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [collapsed, focus?.sectionKey, focus?.select]);
+  // 고른 사진이 지워지면 고르기에서 뺀다
+  useEffect(() => {
+    if (!selected.size) return;
+    const live = new Set(photos.map((photo) => photo.id));
+    if ([...selected].some((id) => !live.has(id))) setSelected(new Set([...selected].filter((id) => live.has(id))));
+  }, [photos, selected]);
+  const toggleSelected = (ids: string[], on: boolean) => setSelected((current) => {
+    const next = new Set(current);
+    for (const id of ids) { if (on) next.add(id); else next.delete(id); }
+    return next;
+  });
+
   const back = () => {
-    if (viewerId !== null) {
-      if (!viewerBack.current?.()) closeViewer();
-    } else onClose?.();
+    if (viewerId !== null) { if (!viewerBack.current?.()) closeViewer(); }
+    else if (selecting) exitSelect();
+    else onClose?.();
   };
 
   const shareDraftsButton = shared && drafts.length > 0 ? (
@@ -216,47 +272,111 @@ export function TripPhotos({ accountId, groupId, tripId, photos, coverPhotoId, s
 
   const header = (
     <View style={[styles.header, { paddingTop: insets.top }]}>
-      <BIconButton icon="back" label="뒤로" onPress={back} />
+      {selecting
+        ? <BIconButton icon="close" label="고르기 닫기" onPress={exitSelect} />
+        : <BIconButton icon="back" label="뒤로" onPress={back} />}
       <View style={styles.headerSpacer} />
-      <BIconButton icon="plus" label="사진 추가" disabled={busy} onPress={() => { void addPhotos(); }} />
+      {selecting ? null : <BIconButton icon="plus" label="사진 추가" disabled={busy} onPress={() => { void addPhotos(); }} />}
     </View>
   );
 
+  const unknownHint = groups.sections.some((section) => section.kind === 'unknown'
+    && section.photos.some((photo) => photoNoteAbilities(photo, noteContext).showDateHint));
+
   const grid = (
-    <ScrollView contentContainerStyle={[styles.body, { paddingBottom: insets.bottom + SPACE.endWithBar }]}>
+    <ScrollView ref={scrollRef} contentContainerStyle={[styles.body, { paddingBottom: insets.bottom + SPACE.endWithBar }]}>
       <View style={styles.col}>
-        <Text style={styles.title} accessibilityRole="header">사진 {photos.length}장</Text>
-        <Text style={styles.meta}>위치 정보는 지도에 표시돼요. 대표를 설정하지 않으면 첫 사진을 보여줘요.</Text>
-        {shareDraftsButton}
+        <Text style={styles.title} accessibilityRole="header">{selecting ? photoSelectTitle(selected.size) : `사진 ${photos.length}장`}</Text>
+        {selecting ? null : (
+          <>
+            <Text style={styles.meta} numberOfLines={2}>위치가 있는 사진은 지도에 표시돼요. 대표를 정하지 않으면 첫 사진을 보여 줘요.</Text>
+            <View style={styles.actionRow}>
+              {shareDraftsButton}
+              {canEditDates && photos.length > 0 ? <SmallAction label="날짜 정하기" floating={false} disabled={busy} onPress={() => startSelect()} style={styles.share} /> : null}
+            </View>
+          </>
+        )}
       </View>
       {photos.length === 0 && !busy ? (
         <Text style={[styles.meta, styles.col, styles.empty]}>아직 추가한 사진이 없어요</Text>
       ) : (
-        <View style={styles.grid}>
-          {photos.map((photo, index) => {
-            const isCover = coverPhotoId === photo.id;
-            const mine = shared && isTripPhotoDraft(photo);
+        <View style={styles.sections}>
+          {groups.sections.map((section) => {
+            const ids = section.photos.map((photo) => photo.id);
+            const allPicked = ids.every((id) => selected.has(id));
             return (
-              <Pressable key={photo.id} onPress={() => { viewerDirect.current = false; setViewerId(photo.id); }} style={{ width: cell, height: cell }}
-                accessibilityRole="imagebutton" accessibilityLabel={`사진 ${index + 1}${isCover ? ', 대표' : ''}${mine ? ', 나만 보기' : ''} 크게 보기`}>
-                {photo.uri ? <Image source={{ uri: photo.uri }} style={styles.cellImage} />
-                  : <View style={[styles.cellImage, styles.skeleton, styles.cellWait]}><Text style={styles.small}>사진 다운로드 대기 중</Text></View>}
-                {isCover || mine ? (
-                  <>
-                    <BadgeShade />
-                    <Text style={styles.badge}>{isCover ? '대표' : '나만 보기'}</Text>
-                  </>
+              <View key={section.key} onLayout={(event) => {
+                sectionY.current.set(section.key, event.nativeEvent.layout.y);
+                if (pendingFocus.current === section.key) scrollToSection(section.key);
+              }}>
+                {groups.hideTitles ? null : (
+                  <View style={styles.dayHead}>
+                    <View style={styles.dayHeadText}>
+                      <Text style={styles.dayTitle} accessibilityRole="header">{section.title}</Text>
+                      {section.subtitle ? <Text style={styles.daySub}>{section.subtitle}</Text> : null}
+                    </View>
+                    {selecting ? (
+                      <SmallAction label={allPicked ? '모두 빼기' : '모두 고르기'} floating={false} onPress={() => toggleSelected(ids, !allPicked)}
+                        accessibilityLabel={`${section.title} ${allPicked ? '모두 빼기' : '모두 고르기'}`} />
+                    ) : null}
+                  </View>
+                )}
+                {!groups.hideTitles && !selecting && section.kind === 'unknown' ? (
+                  canEditDates ? (
+                    <View style={styles.unknownAction}><SmallAction label="날짜 정하기" floating={false} disabled={busy} onPress={() => startSelect('unknown')} /></View>
+                  ) : unknownHint ? <Text style={[styles.small, styles.unknownHint]}>날짜는 모임장이나 권한을 받은 멤버가 정할 수 있어요</Text> : null
                 ) : null}
-              </Pressable>
+                <View style={styles.grid}>
+                  {section.photos.map((photo) => {
+                    const isCover = coverPhotoId === photo.id;
+                    const mine = shared && isTripPhotoDraft(photo);
+                    const badge = photoGridBadge(isCover, mine);
+                    const picked = selected.has(photo.id);
+                    const label = `${groups.hideTitles ? '' : `${section.title} `}사진${badge ? `, ${badge}` : ''}`;
+                    return (
+                      <Pressable key={photo.id} style={{ width: cell, height: cell }}
+                        onPress={() => selecting ? toggleSelected([photo.id], !picked) : (() => { viewerDirect.current = false; setViewerId(photo.id); })()}
+                        accessibilityRole={selecting ? 'checkbox' : 'imagebutton'}
+                        accessibilityState={selecting ? { checked: picked } : undefined}
+                        accessibilityLabel={selecting ? label : `${label} 크게 보기`}>
+                        {photo.uri ? <Image source={{ uri: photo.uri }} style={styles.cellImage} />
+                          : <View style={[styles.cellImage, styles.skeleton, styles.cellWait]}><Text style={styles.small}>사진 다운로드 대기 중</Text></View>}
+                        {badge ? (
+                          <>
+                            <BadgeShade />
+                            <Text style={styles.badge}>{badge}</Text>
+                          </>
+                        ) : null}
+                        {selecting ? (
+                          <>
+                            {picked ? <View style={styles.pickedEdge} pointerEvents="none" /> : null}
+                            <View style={[styles.pickMark, picked && styles.pickMarkOn]} pointerEvents="none">
+                              {picked ? <ActionIcon name="check" size={PHOTO.pickMark - 8} color={theme.onPrimary} /> : null}
+                            </View>
+                          </>
+                        ) : null}
+                      </Pressable>
+                    );
+                  })}
+                </View>
+              </View>
             );
           })}
           {/* 추가 중: 새로 들어올 칸 skeleton */}
-          {busy ? <View style={[styles.skeleton, { width: cell, height: cell }]} accessibilityLabel="사진 처리 중" /> : null}
+          {busy ? <View style={[styles.skeleton, styles.busyCell, { width: cell, height: cell }]} accessibilityLabel="사진 처리 중" /> : null}
         </View>
       )}
     </ScrollView>
   );
 
+  const selectBar = selecting && viewerId === null ? (
+    <View style={[styles.bar, { paddingBottom: insets.bottom + LAYOUT.barBottom }]}>
+      <PrimaryAction label="날짜 고르기" disabled={selected.size === 0} onPress={() => setDateSheetIds(photos.filter((photo) => selected.has(photo.id)).map((photo) => photo.id))} />
+    </View>
+  ) : null;
+
+  // 261223_59c 구성안 3절: 크게 보기·한마디 쓰기는 PhotoViewer. ⋯ "날짜 바꾸기"는 이 화면의 날짜 시트(59d)
+  const viewerNotes: PhotoNoteHandlers | undefined = notes ? { ...notes, onChangeDate: onSetPhotoDates ? (ids) => setDateSheetIds(ids) : undefined } : undefined;
   const viewer = viewerIndex >= 0 ? (
     <PhotoViewer
       photos={viewerPhotos}
@@ -269,7 +389,7 @@ export function TripPhotos({ accountId, groupId, tripId, photos, coverPhotoId, s
       onSetCover={(photo) => { void runPhotoAction(async () => { await onCoverPhotoChange(photo.id); }); }}
       onRemove={(photo) => { void removePhoto(photo); }}
       onChange={onChange}
-      notes={notes}
+      notes={viewerNotes}
       backRef={viewerBack}
     />
   ) : null;
@@ -283,9 +403,26 @@ export function TripPhotos({ accountId, groupId, tripId, photos, coverPhotoId, s
           <>
             {header}
             {grid}
+            {selectBar}
           </>
         )}
+        {toast ? <Toast message={toast} onHide={() => setToast(null)} style={{ bottom: insets.bottom + SPACE.endWithBar }} /> : null}
       </View>
+      {onSetPhotoDates ? (
+        <PhotoDateSheet
+          photoIds={dateSheetIds}
+          photos={photos}
+          dateRange={dateRange}
+          onSave={onSetPhotoDates}
+          onKeepServer={onKeepServerDates}
+          onDone={({ toast: message, remaining }) => {
+            setDateSheetIds([]);
+            if (message) setToast(message);
+            if (remaining.length) setSelected(new Set(remaining));
+            else exitSelect();
+          }}
+        />
+      ) : null}
     </Modal>
   );
 }

@@ -111,3 +111,12 @@ export function composePhotoHeight(args: { width: number; available: number; rat
   const natural = args.ratio && args.ratio > 0 ? args.width * args.ratio : room;
   return Math.round(Math.min(room, natural));
 }
+
+/**
+ * 쓰기 화면 아래 버튼 줄이 키보드 위로 비워 둘 높이 (261223_60b-1).
+ * 키보드 높이 대신 "화면 뿌리 아래 끝 − 키보드 위 끝"을 쓴다(내비게이션 줄 높이가 빠지는 문제, 창이 줄어든 경우 0).
+ */
+export function composeKeyboardPad(args: { keyboardTop?: number; rootTop: number; rootHeight: number }): number {
+  if (args.keyboardTop === undefined || args.rootHeight <= 0) return 0;
+  return Math.max(0, Math.round(args.rootTop + args.rootHeight - args.keyboardTop));
+}

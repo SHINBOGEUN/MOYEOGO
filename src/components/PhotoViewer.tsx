@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type MutableRefObject } from 'react';
-import { Alert, Image, Keyboard, Platform, Pressable, ScrollView, TextInput, View, useWindowDimensions, type LayoutChangeEvent, type ScrollViewInstance } from 'react-native';
+import { Alert, Image, Keyboard, Platform, Pressable, ScrollView, TextInput, View, useWindowDimensions, type LayoutChangeEvent, type ScrollViewInstance, type ViewInstance } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as Clipboard from 'expo-clipboard';
 import Svg, { Path } from 'react-native-svg';
@@ -8,7 +8,7 @@ import {
   captionConflict, checkPhotoCaption, effectivePhotoCaption, photoNoteAbilities, photoNoteSaveState, resolvePhotoNoteConflict,
   withPhotoCaption, type CaptionConflict, type PhotoNoteAbilities, type PhotoNoteContext,
 } from '../domain/photoNote';
-import { captionCountLabel, captionView, clearCaptionMessage, composePhotoHeight, nameWithSubject, photoAccessibilityLabel, photoStatusText, viewerPhotoSize } from '../domain/photoNoteView';
+import { captionCountLabel, captionView, clearCaptionMessage, composeKeyboardPad, composePhotoHeight, nameWithSubject, photoAccessibilityLabel, photoStatusText, viewerPhotoSize } from '../domain/photoNoteView';
 import { useTheme } from '../theme/ThemeContext';
 import { LAYOUT, NOTE, PHOTO, STATE } from '../theme/typography';
 import { ACTION } from './actionTokens';
@@ -44,14 +44,15 @@ const NEWLINES = /\r\n|[\r\n\u2028\u2029]/g;
 
 type Compose = { photoId: string; text: string; initial: string; saving: boolean };
 
-function useKeyboardHeight() {
-  const [height, setHeight] = useState(0);
+/** 키보드 높이와 위 끝(화면 좌표). 닫히면 height 0·top 없음 */
+function useKeyboard() {
+  const [state, setState] = useState<{ height: number; top?: number }>({ height: 0 });
   useEffect(() => {
-    const show = Keyboard.addListener(Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow', (event) => setHeight(event.endCoordinates.height));
-    const hide = Keyboard.addListener(Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide', () => setHeight(0));
+    const show = Keyboard.addListener(Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow', (event) => setState({ height: event.endCoordinates.height, top: event.endCoordinates.screenY }));
+    const hide = Keyboard.addListener(Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide', () => setState({ height: 0 }));
     return () => { show.remove(); hide.remove(); };
   }, []);
-  return height;
+  return state;
 }
 
 function CheckMark({ color }: { color: string }) {
@@ -83,7 +84,8 @@ export function PhotoViewer({ photos, photoId, onPhotoIdChange, onBack, shared, 
   const { theme } = useTheme();
   const insets = useSafeAreaInsets();
   const { width, height } = useWindowDimensions();
-  const keyboard = useKeyboardHeight();
+  const keyboardState = useKeyboard();
+  const keyboard = keyboardState.height;
   const [moreOpen, setMoreOpen] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
   const [compose, setCompose] = useState<Compose | null>(null);
@@ -93,7 +95,8 @@ export function PhotoViewer({ photos, photoId, onPhotoIdChange, onBack, shared, 
   const [textHeights, setTextHeights] = useState<Record<string, number>>({});
   const [rootHeight, setRootHeight] = useState(0);
   const [composeParts, setComposeParts] = useState({ field: 0, bar: 0 });
-  const idleHeight = useRef(0);
+  const rootRef = useRef<ViewInstance>(null);
+  const [rootTop, setRootTop] = useState(0);
   const pager = useRef<ScrollViewInstance>(null);
   const [inputFocused, setInputFocused] = useState(false);
 
@@ -106,7 +109,8 @@ export function PhotoViewer({ photos, photoId, onPhotoIdChange, onBack, shared, 
 
   useEffect(() => { pager.current?.scrollTo({ x: index * width, animated: false }); }, [index, width]);
   useEffect(() => { setChoice(null); }, [photo?.id, conflict?.kind]);
-  useEffect(() => { if (keyboard === 0 && rootHeight) idleHeight.current = rootHeight; }, [keyboard, rootHeight]);
+  // 뿌리의 화면 위치: 키보드 위 끝과 같은 좌표로 비교한다(60b-1)
+  useEffect(() => { rootRef.current?.measureInWindow((_x, y) => setRootTop((current) => current === Math.round(y) ? current : Math.round(y))); }, [keyboardState.top, rootHeight]);
 
   const replacePhoto = (next: TripPhoto) => onChange((current) => current.map((item) => item.id === next.id ? { ...next, uri: item.uri } : item));
   const ratioOf = (item: TripPhoto) => loadedRatio[item.id] ?? (item.width && item.height ? item.height / item.width : undefined);
@@ -324,15 +328,14 @@ export function PhotoViewer({ photos, photoId, onPhotoIdChange, onBack, shared, 
   if (composing && compose) {
     const check = checkPhotoCaption(compose.text);
     const count = captionCountLabel(check.length, NOTE.countFrom);
-    // 안드로이드 창이 키보드만큼 줄었으면 따로 띄우지 않는다
-    const resized = idleHeight.current > 0 && rootHeight > 0 && idleHeight.current - rootHeight > keyboard / 2;
-    const keyboardPad = keyboard > 0 && !resized ? keyboard : 0;
+    // 키보드 높이 대신 뿌리 아래 끝 − 키보드 위 끝(내비게이션 줄 포함, 창이 줄었으면 0)
+    const keyboardPad = keyboard > 0 ? composeKeyboardPad({ keyboardTop: keyboardState.top, rootTop, rootHeight: screenHeight }) : 0;
     const available = screenHeight - keyboardPad - headerTop - composeParts.field - composeParts.bar - NOTE.composeGap;
     const ratio = ratioOf(photo);
     const photoHeight = composePhotoHeight({ width, available, ratio, pad: NOTE.composePhotoPad, minHeight: NOTE.composeMinPhoto });
     const photoWidth = ratio ? Math.min(width, Math.round(photoHeight / ratio)) : width;
     return (
-      <View style={styles.viewerRoot} onLayout={onRootLayout}>
+      <View ref={rootRef} style={styles.viewerRoot} onLayout={onRootLayout}>
         <View style={[styles.header, { paddingTop: insets.top }]}>
           <BIconButton icon="close" label="닫기" disabled={compose.saving} onPress={closeCompose} />
           <View style={styles.headerSpacer} />
@@ -381,7 +384,7 @@ export function PhotoViewer({ photos, photoId, onPhotoIdChange, onBack, shared, 
   // ── 3-1 보기 ──
   const available = screenHeight - headerTop - viewBar;
   return (
-    <View style={styles.viewerRoot} onLayout={onRootLayout}>
+    <View ref={rootRef} style={styles.viewerRoot} onLayout={onRootLayout}>
       <View style={[styles.header, { paddingTop: insets.top }]}>
         <BIconButton icon="back" label="뒤로" onPress={() => { if (!handleBack()) onBack(); }} />
         <View style={styles.headerSpacer} />

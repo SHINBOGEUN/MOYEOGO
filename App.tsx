@@ -4457,8 +4457,9 @@ function AppContent() {
   const changeTripPhase = () => {
     if (!trip) return;
     const phase = getTripPhase(trip);
-    if (phase === 'planned') return;
-    const action = phase === 'inProgress' ? 'end' : 'reopen';
+    // 261223_58: 시작 전 저장이어도 날짜로 여행 중이면 종료 확인 (tripDetailActions endTrip 조건과 같음)
+    if (phase === 'planned' && !isTripInProgressOn(trip, tripDateNow)) return;
+    const action = phase === 'ended' ? 'reopen' : 'end';
     const title = action === 'end' ? '여행을 종료할까요?' : '여행을 다시 열까요?';
     const message = action === 'end'
       ? '여행을 종료해도 지출과 사진은 계속 확인할 수 있어요. 정산은 별도로 완료 처리해 주세요.'
@@ -5473,7 +5474,7 @@ function AppContent() {
     const loginPhotoHeight = Math.round(windowSize.height * (keyboardShown ? STATE.loginPhotoKeyboardRatio : STATE.loginPhotoRatio));
     return (
       <SafeAreaView style={styles.safeArea}>
-        {loginPhoto ? <StatusBarPhotoSync under="full" /> : null}
+        {/* 261223_58: 로그인 사진은 위 그늘 없음(사진 위 글자 없음) → 상태바는 테마 색(낮·노을 어두운 글자, 밤 밝은 글자). 'full' 보고 안 함 */}
         {/* 261223_56 (재점검 2): 사진을 화면 맨 위(상태바 밑)까지. ScrollView가 안쪽 음수 여백을 잘라서 ScrollView째 올린다 */}
         <ScrollView
           ref={attachContentScroll}
@@ -5486,7 +5487,6 @@ function AppContent() {
           {loginPhoto ? (
             <View style={[styles.bLoginPhoto, { height: loginPhotoHeight + HEADER_STATUS_TOP }]} accessible={false}>
               <Image source={LOGIN_PHOTOS[themeId]} style={StyleSheet.absoluteFill} resizeMode="cover" accessible={false} />
-              <TopShade statusTop={HEADER_STATUS_TOP} />
               <BottomFade style={styles.bLoginPhotoFade} />
             </View>
           ) : null}
@@ -5692,6 +5692,7 @@ function AppContent() {
     expenseCount: trip.expenses.length,
     canConfirmStart: Boolean(authUser && isAccountMember && tripStartPrompt),
     canDeleteTrip: Boolean(remoteGroupSnapshotState === 'ready' && isGroupOwner && isAccountMember && group && remoteGroupDbIds[group.id] && supabase),
+    dateInProgress: isTripInProgressOn(trip, tripDateNow),
   }) : null;
   const settlementLockedHint = '지출을 먼저 기록하면 볼 수 있어요';
   const openSettlementFromTrip = () => {

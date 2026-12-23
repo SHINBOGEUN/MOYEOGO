@@ -158,6 +158,7 @@ test('중간 사진 실패와 서버 검증 실패 뒤 원본과 같은 요청�
     } },
     '../domain/localDataMigration': domain,
     './groupStore': api,
+    './photoNoteSync': { sendMigratedPhotoNotes: async () => ({ sent: 0, failed: 0 }) },
     './remoteTripSync': {
       createIdempotencyKey: () => requestId,
       uploadRemoteTripPhotoObject: async (_, group, trip, photo, upsert) => {

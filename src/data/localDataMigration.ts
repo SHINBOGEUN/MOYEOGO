@@ -7,6 +7,7 @@ import {
 import type { Group, TripPhoto } from '../domain/models';
 import { saveLocalMigrationJob } from './groupStore';
 import { createIdempotencyKey, uploadRemoteTripPhotoObject } from './remoteTripSync';
+import { sendMigratedPhotoNotes } from './photoNoteSync';
 
 function legacyPhotoFile(photo: TripPhoto): File {
   if (photo.uri.startsWith('file://')) {
@@ -184,4 +185,10 @@ export async function runLocalMigration(
     throw new Error('서버 검증을 마쳤지만 모임 목록을 불러오지 못했습니다. 다시 시도해 주세요.');
   }
   await persist({ ...job, photoProgress, complete: true });
+  // 이전 형식(prepare_local_data_migration)은 그대로 두고, 끝난 뒤 사진 한마디·날짜를 새 함수로 보낸다(261223_59b).
+  // 이전한 사람이 새 모임의 모임장이라 모두 저장할 수 있다. 실패해도 이전은 끝난 것으로 둔다.
+  if (job.includePhotos && status.groups && isActive()) {
+    const targets = new Map(status.groups.map(({ sourceId, groupId }) => [sourceId, groupId]));
+    await sendMigratedPhotoNotes(client, originals, targets).catch(() => undefined);
+  }
 }

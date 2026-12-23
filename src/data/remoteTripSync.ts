@@ -1,6 +1,8 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { Expense } from '../domain/settlement';
 import type { TripPhoto } from '../domain/models';
+import { photoFieldsFromRemoteNote, type RemotePhotoNote } from '../domain/photoNote.ts';
+import { isPhotoDate, isPhotoTime } from '../domain/photoDate.ts';
 
 const PHOTO_BUCKET = 'moyeogo-trip-photos';
 export const MAX_PHOTO_BYTES = 20 * 1024 * 1024;
@@ -53,6 +55,9 @@ export type RemoteTripSyncSnapshot = {
   inputVersion: number;
   photos: RemotePhoto[];
   expenses: RemoteExpense[];
+  /** Server has photo notes (261223_59). Missing = old server: hide shared-photo note writes. */
+  photoNotesSupported: boolean;
+  canEditPhotoDates: boolean;
 };
 export type RemoteSyncEvent = {
   id: string;
@@ -218,12 +223,15 @@ export async function loadRemoteTripSync(
       sizeBytes: Number(row.sizeBytes), width: row.width ?? undefined, height: row.height ?? undefined,
       latitude: row.latitude ?? undefined, longitude: row.longitude ?? undefined,
       addedAt: row.addedAt, version: Number(row.version),
+      ...(snapshot.photoNotesSupported === true ? photoFieldsFromRemoteNote(parseRemotePhotoNote(row.note)) : {}),
     })),
     expenses: snapshot.expenses.map((row: Record<string, any>) => ({
       id: row.id, title: row.title, amount: Number(row.amount),
       payerId: row.payerId, participantIds: row.participantIds,
       createdByUserId: row.createdByUserId ?? undefined, version: Number(row.version),
     })),
+    photoNotesSupported: snapshot.photoNotesSupported === true,
+    canEditPhotoDates: snapshot.photoNotesSupported === true && snapshot.canEditPhotoDates === true,
   };
 }
 
@@ -627,4 +635,120 @@ export function subscribeRemoteTripSync(
     closed = true;
     void client.removeChannel(channel);
   };
+}
+
+// --- 사진 한마디·날짜 (261223_59 공통계약) ---
+
+export type PhotoNoteAction = 'caption.set' | 'caption.clear' | 'date.file' | 'date.set';
+
+/** 계약 오류 문자열 + 'unsupported'(서버에 함수 없음 = 옛 서버) + 'network'(그 밖: 연결·알 수 없음, 대기 유지). */
+export type PhotoNoteErrorCode =
+  | 'authentication_required' | 'invalid_photo_note' | 'photo_note_not_found' | 'photo_note_forbidden'
+  | 'photo_date_forbidden' | 'photo_note_conflict' | 'photo_date_editor_forbidden' | 'photo_date_editor_invalid_member'
+  | 'unsupported' | 'network';
+
+const PHOTO_NOTE_ERROR_CODES: readonly PhotoNoteErrorCode[] = [
+  'authentication_required', 'invalid_photo_note', 'photo_note_not_found', 'photo_note_forbidden',
+  'photo_date_forbidden', 'photo_note_conflict', 'photo_date_editor_forbidden', 'photo_date_editor_invalid_member',
+];
+
+export class PhotoNoteError extends Error {
+  public readonly code: PhotoNoteErrorCode;
+
+  constructor(code: PhotoNoteErrorCode) {
+    super(`Photo note request failed: ${code}`);
+    this.code = code;
+    this.name = 'PhotoNoteError';
+  }
+}
+
+/** Supabase/PostgREST 오류 → 계약 코드. 서버 원문은 밖으로 내지 않는다. */
+export function classifyPhotoNoteError(error: unknown): PhotoNoteErrorCode {
+  if (error instanceof PhotoNoteError) return error.code;
+  const fields = error && typeof error === 'object' ? error as Record<string, unknown> : {};
+  const message = typeof fields.message === 'string' ? fields.message : '';
+  const known = PHOTO_NOTE_ERROR_CODES.find((code) => message.includes(code));
+  if (known) return known;
+  if (fields.code === 'PGRST202' || fields.code === '42883' || /could not find the function/i.test(message)) return 'unsupported';
+  return 'network';
+}
+
+/** 서버 PhotoNote JSON 검사. 모양이 틀리면 undefined(메모 없음으로 본다). */
+export function parseRemotePhotoNote(value: unknown): RemotePhotoNote | undefined {
+  if (!value || typeof value !== 'object') return undefined;
+  const note = value as Record<string, unknown>;
+  const text = (field: unknown) => typeof field === 'string' && field ? field : null;
+  const version = (field: unknown) => Number.isSafeInteger(Number(field)) && Number(field) >= 0 ? Number(field) : 0;
+  const takenOn = isPhotoDate(note.takenOn) ? note.takenOn : null;
+  const time = typeof note.takenTime === 'string' ? note.takenTime.slice(0, 8) : null;
+  const takenTime = isPhotoTime(time) ? time : null;
+  return {
+    caption: text(note.caption), captionMemberId: text(note.captionMemberId), captionMemberName: text(note.captionMemberName),
+    captionMemberActive: note.captionMemberActive !== false, takenOn, takenTime,
+    dateSetManually: note.dateSetManually === true, captionVersion: version(note.captionVersion), dateVersion: version(note.dateVersion),
+    canEditCaption: note.canEditCaption === true, canClearCaption: note.canClearCaption === true,
+  };
+}
+
+/** set_group_trip_photo_note 한 번. 성공 = 서버 PhotoNote. 실패 = PhotoNoteError(code). */
+export async function setRemotePhotoNote(
+  client: SupabaseClient, groupDbId: string, tripId: string, photoId: string,
+  request: { action: PhotoNoteAction; caption?: string | null; takenOn?: string | null; takenTime?: string | null; expectedVersion?: number | null },
+): Promise<RemotePhotoNote> {
+  assertId(tripId, 'trip ID');
+  assertId(photoId, 'photo ID');
+  let data: unknown;
+  let error: unknown;
+  try {
+    ({ data, error } = await client.rpc('set_group_trip_photo_note', {
+      target_group_id: groupDbId,
+      target_trip_id: tripId,
+      target_photo_id: photoId,
+      note_action: request.action,
+      note_caption: request.caption ?? null,
+      note_taken_on: request.takenOn ?? null,
+      note_taken_time: request.takenTime ?? null,
+      expected_version: request.expectedVersion ?? null,
+    }));
+  } catch (caught) {
+    throw new PhotoNoteError(classifyPhotoNoteError(caught));
+  }
+  if (error) throw new PhotoNoteError(classifyPhotoNoteError(error));
+  const note = parseRemotePhotoNote(data);
+  if (!note) throw new PhotoNoteError('network');
+  return note;
+}
+
+/** 모임장만: 멤버의 사진 날짜 고치기 권한 켜기·끄기. */
+export async function setRemotePhotoDateEditor(
+  client: SupabaseClient, groupDbId: string, userId: string, enabled: boolean,
+): Promise<boolean> {
+  let data: unknown;
+  let error: unknown;
+  try {
+    ({ data, error } = await client.rpc('set_group_photo_date_editor', {
+      target_group_id: groupDbId, target_user_id: userId, enabled,
+    }));
+  } catch (caught) {
+    throw new PhotoNoteError(classifyPhotoNoteError(caught));
+  }
+  if (error) throw new PhotoNoteError(classifyPhotoNoteError(error));
+  return data === true;
+}
+
+/** 이 모임에서 사진 날짜 권한을 받은 계정 목록(활성 멤버). */
+export async function listRemotePhotoDateEditors(
+  client: SupabaseClient, groupDbId: string,
+): Promise<Array<{ userId: string; grantedAt: string }>> {
+  let data: unknown;
+  let error: unknown;
+  try {
+    ({ data, error } = await client.rpc('list_group_photo_date_editors', { target_group_id: groupDbId }));
+  } catch (caught) {
+    throw new PhotoNoteError(classifyPhotoNoteError(caught));
+  }
+  if (error) throw new PhotoNoteError(classifyPhotoNoteError(error));
+  if (!Array.isArray(data)) throw new PhotoNoteError('network');
+  return data.filter((row) => row && typeof row.user_id === 'string')
+    .map((row) => ({ userId: row.user_id as string, grantedAt: typeof row.granted_at === 'string' ? row.granted_at : '' }));
 }

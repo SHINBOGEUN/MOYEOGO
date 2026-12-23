@@ -24,6 +24,10 @@ export type Trip = {
   settledAt?: string;
   /** Revision of the normalized shared-trip records last merged on this device. */
   syncRevision?: number;
+  /** Last shared snapshot carried photo notes (server has 261223_59). */
+  photoNotesSupported?: boolean;
+  /** Last shared snapshot said this account may change photo dates. */
+  canEditPhotoDates?: boolean;
 };
 
 export type TripPhoto = {
@@ -41,6 +45,38 @@ export type TripPhoto = {
   width?: number;
   height?: number;
   version?: number;
+  /** Capture date 'YYYY-MM-DD' from the file's EXIF or a person. No time zone conversion. */
+  takenOn?: string;
+  /** Capture time 'HH:MM:SS' from the file's EXIF. A manual date change keeps it. */
+  takenTime?: string;
+  /** True once a person set the date (or "unknown"); file dates never replace it. */
+  dateSetManually?: boolean;
+  /** Server note state for shared photos; the caption itself for device-only groups. */
+  note?: TripPhotoNote;
+  /** This device's caption/date changes not yet confirmed by the server. */
+  pendingNote?: TripPhotoPendingNote;
+  /** Device marker: the stored file was already read for a capture date (261223_59 step 4). */
+  fileDateRead?: true;
+};
+
+export type TripPhotoNote = {
+  caption?: string;
+  captionMemberId?: string;
+  captionMemberName?: string;
+  captionMemberActive?: boolean;
+  captionVersion: number;
+  dateVersion: number;
+  canEditCaption?: boolean;
+  canClearCaption?: boolean;
+};
+
+export type TripPhotoPendingNote = {
+  /** text null = clear. baseVersion = captionVersion seen when written (0 = empty). */
+  caption?: { text: string | null; baseVersion: number; updatedAt: string; conflict?: true };
+  /** takenOn null = "date unknown". */
+  date?: { takenOn: string | null; baseVersion: number; conflict?: true };
+  /** The file's own capture date, sent once by the uploader via date.file. */
+  fileDate?: { takenOn: string; takenTime?: string };
 };
 
 export type Group = {

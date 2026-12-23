@@ -5,8 +5,8 @@ import { Directory, File, Paths } from 'expo-file-system';
 import * as ImagePicker from 'expo-image-picker';
 import type { TripPhoto } from '../domain/models';
 import { coordinatesFromExif } from '../domain/photoLocation';
-import { groupTripPhotosByDate, photoDateTimeLabel, takenAtFromExif } from '../domain/photoDate';
-import { effectivePhotoTakenOn, effectivePhotoTakenTime, photoNoteAbilities, withFileTakenAt, type PhotoNoteContext } from '../domain/photoNote';
+import { groupTripPhotosByDate, takenAtFromExif } from '../domain/photoDate';
+import { photoNoteAbilities, withFileTakenAt, type PhotoNoteContext } from '../domain/photoNote';
 import { photoGridBadge, photoSelectTitle } from '../domain/photoDateSheet';
 import { appendTripPhotos, copyTripPhotoBatch, isTripPhotoDraft, removeTripPhoto, TripPhotoBatchError } from '../data/localGroupPhotos';
 import { createIdempotencyKey } from '../data/remoteTripSync';
@@ -16,7 +16,8 @@ import { useTripPhotosStyles } from './TripPhotos.styles';
 import { GlassText as Text } from './GlassText';
 import { BadgeShade, ScreenGradient } from './BParts';
 import { BIconButton } from './BForm';
-import { ActionIcon, MoreSheet, PrimaryAction, SmallAction } from './ScreenActions';
+import { ActionIcon, PrimaryAction, SmallAction } from './ScreenActions';
+import { PhotoViewer, type PhotoNoteHandlers } from './PhotoViewer';
 import { PhotoDateSheet, type PhotoDateSave } from './PhotoDateSheet';
 import { Toast } from './Toast';
 
@@ -25,18 +26,12 @@ export type TripPhotosControl = { addPhotos: () => void };
 /** 261223_59d: 모두 보기를 특정 날(묶음 키 'YYYY-MM-DD' | 'unknown')로 연다. select = 여러 장 고르기로 시작 */
 export type TripPhotosFocus = { sectionKey: string; select?: boolean };
 
-/** 크게 보기 아래 줄: 공유·위치 상태 (문구는 예전 사진 카드 그대로) */
-const photoStatusLine = (photo: TripPhoto, shared: boolean) => {
-  const location = photo.latitude !== undefined && photo.longitude !== undefined ? `${photo.latitude.toFixed(3)}, ${photo.longitude.toFixed(3)}` : '위치 정보 없음';
-  const draft = shared && isTripPhotoDraft(photo)
-    ? photo.latitude === undefined || photo.longitude === undefined ? '미공유 · 위치 정보 없음' : photo.shareLocation ? '미공유 · 공유 시 위치 포함' : '미공유 · 공유 시 위치 제외'
-    : null;
-  // 261223_59d 구성안 0-6: 넣은 날(addedAt) 대신 찍은 날, 모르면 "날짜 모름"
-  return [photoDateTimeLabel(effectivePhotoTakenOn(photo), effectivePhotoTakenTime(photo)), draft ?? location].join(' · ');
-};
-
 export function TripPhotos({ accountId, groupId, tripId, photos, coverPhotoId, shared, onChange, onCoverPhotoChange, onSharePhotos, onRemovePhoto, controlRef, collapsed = false, inlineShare = false, onClose,
-  dateRange = '', photoNoteTrip, onSetPhotoDates, onKeepServerDates, focus }: {
+  dateRange = '', photoNoteTrip, onSetPhotoDates, onKeepServerDates, focus, openPhotoId, notes }: {
+  /** 261223_59c: 여행 상세에서 사진을 눌러 열 때 그 사진의 크게 보기로 바로(뒤로 = 여행 상세) */
+  openPhotoId?: string | null;
+  /** 261223_59c: 한마디 쓰기·보내기 콜백(크게 보기 PhotoViewer) */
+  notes?: PhotoNoteHandlers;
   /** 261223_59d 날짜별 묶기·날짜 바꾸기 시트의 여행 기간 */
   dateRange?: string;
   /** 서버 지원·날짜 권한(Trip.photoNotesSupported·canEditPhotoDates). 기기 전용 모임은 shared=false로 판단 */
@@ -97,7 +92,7 @@ export function TripPhotos({ accountId, groupId, tripId, photos, coverPhotoId, s
       const assetTakenAt = new Map(result.assets.map((asset) => [asset, takenAtFromExif(asset.exif)]));
       const locatedSelected = [...assetCoordinates.values()].filter((coordinates) => coordinates !== undefined).length;
       const shareLocation = shared ? await new Promise<boolean | undefined>((resolve) => {
-        Alert.alert('공유할 때 사진 위치를 포함할까요?', `선택한 ${result.assets.length}장 중 ${locatedSelected}장에 위치 정보가 있어요. 위치 정보를 포함하면 모임 멤버가 지도와 사진 파일에서 확인할 수 있어요. 사진은 먼저 이 기기에 저장돼요. HEIC·HEIF는 위치를 포함할 때 공유할 수 있어요.`, [
+        Alert.alert('공유할 때 사진 위치를 포함할까요?', `선택한 ${result.assets.length}장 중 ${locatedSelected}장에 위치 정보가 있어요. 위치 정보를 포함하면 모임 멤버가 지도와 사진 파일에서 확인할 수 있어요. 사진은 먼저 이 기기에 저장돼요. HEIC·HEIF는 위치를 포함할 때 공유할 수 있어요.\n위치를 빼도 찍은 날과 시각은 모임 멤버에게 보여요.`, [
           { text: '취소', style: 'cancel', onPress: () => resolve(undefined) },
           { text: '위치 제외', onPress: () => resolve(false) },
           { text: '위치 포함', onPress: () => resolve(true) },
@@ -189,22 +184,36 @@ export function TripPhotos({ accountId, groupId, tripId, photos, coverPhotoId, s
   // ── B안 규격 8-3: 모두 보기(3칸 격자, 펼침 5칸) → 크게 보기(좌우로 밀어 다음 사진) ──
   const { theme } = useTheme();
   const insets = useSafeAreaInsets();
-  const { width, height } = useWindowDimensions();
-  const [viewerIndex, setViewerIndex] = useState<number | null>(null);
-  const [moreOpen, setMoreOpen] = useState(false);
-  // 261223_55: 크게 보기 비율은 불러온 이미지의 실제 크기(높이/폭)로 다시 정한다. 저장된 width·height는 바꾸지 않음
-  const [loadedRatio, setLoadedRatio] = useState<Record<string, number>>({});
+  const { width } = useWindowDimensions();
+  // 261223_59c: 크게 보기는 사진 ID로 연다. 순서는 모두 보기와 같은 날짜순(groupTripPhotosByDate)
+  const [viewerId, setViewerId] = useState<string | null>(null);
+  const viewerDirect = useRef(false);
+  const viewerBack = useRef<(() => boolean) | null>(null);
+  const viewerLastIndex = useRef(0);
   const columns = width >= LAYOUT.twoColumnMinWidth ? PHOTO.gridColsWide : PHOTO.gridCols;
   const cell = Math.floor((width - PHOTO.gridGap * (columns - 1)) / columns);
-  const viewerPhoto = viewerIndex !== null ? photos[Math.min(viewerIndex, photos.length - 1)] : undefined;
+  const viewerPhotos = useMemo(() => groupTripPhotosByDate(dateRange, photos).sections.flatMap((section) => section.photos), [dateRange, photos]);
+  const viewerIndex = viewerId === null ? -1 : viewerPhotos.findIndex((photo) => photo.id === viewerId);
+  if (viewerIndex >= 0) viewerLastIndex.current = viewerIndex;
 
-  // 크게 보는 사진이 지워져 목록이 줄면 범위 안으로, 다 지워지면 격자로
+  const closeViewer = () => {
+    setViewerId(null);
+    if (viewerDirect.current) { viewerDirect.current = false; onClose?.(); }
+  };
+
+  // 크게 보는 사진이 지워지면 같은 자리의 다음 사진으로, 다 지워지면 닫기
   useEffect(() => {
-    if (viewerIndex === null) return;
-    if (photos.length === 0) setViewerIndex(null);
-    else if (viewerIndex > photos.length - 1) setViewerIndex(photos.length - 1);
-  }, [photos.length, viewerIndex]);
-  useEffect(() => { if (collapsed) { setViewerIndex(null); setMoreOpen(false); } }, [collapsed]);
+    if (viewerId === null || viewerIndex >= 0) return;
+    if (viewerPhotos.length === 0) closeViewer();
+    else setViewerId(viewerPhotos[Math.min(viewerLastIndex.current, viewerPhotos.length - 1)].id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [viewerId, viewerIndex, viewerPhotos]);
+  useEffect(() => { if (collapsed) { setViewerId(null); viewerDirect.current = false; } }, [collapsed]);
+  useEffect(() => {
+    if (collapsed || !openPhotoId) return;
+    viewerDirect.current = true;
+    setViewerId(openPhotoId);
+  }, [collapsed, openPhotoId]);
 
   // ── 261223_59d 구성안 5절: 날짜별 격자 · 여러 장 고르기(날짜 정하기) · 날짜 바꾸기 시트 ──
   const groups = useMemo(() => groupTripPhotosByDate(dateRange, photos), [dateRange, photos]);
@@ -250,7 +259,7 @@ export function TripPhotos({ accountId, groupId, tripId, photos, coverPhotoId, s
   });
 
   const back = () => {
-    if (viewerIndex !== null) setViewerIndex(null);
+    if (viewerId !== null) { if (!viewerBack.current?.()) closeViewer(); }
     else if (selecting) exitSelect();
     else onClose?.();
   };
@@ -263,13 +272,11 @@ export function TripPhotos({ accountId, groupId, tripId, photos, coverPhotoId, s
 
   const header = (
     <View style={[styles.header, { paddingTop: insets.top }]}>
-      {selecting && viewerIndex === null
+      {selecting
         ? <BIconButton icon="close" label="고르기 닫기" onPress={exitSelect} />
-        : <BIconButton icon="back" label={viewerIndex !== null ? '사진 모두 보기로' : '뒤로'} onPress={back} />}
+        : <BIconButton icon="back" label="뒤로" onPress={back} />}
       <View style={styles.headerSpacer} />
-      {viewerIndex !== null
-        ? <BIconButton icon="more" label="더 보기" disabled={busy || !viewerPhoto} onPress={() => setMoreOpen(true)} />
-        : selecting ? null : <BIconButton icon="plus" label="사진 추가" disabled={busy} onPress={() => { void addPhotos(); }} />}
+      {selecting ? null : <BIconButton icon="plus" label="사진 추가" disabled={busy} onPress={() => { void addPhotos(); }} />}
     </View>
   );
 
@@ -328,7 +335,7 @@ export function TripPhotos({ accountId, groupId, tripId, photos, coverPhotoId, s
                     const label = `${groups.hideTitles ? '' : `${section.title} `}사진${badge ? `, ${badge}` : ''}`;
                     return (
                       <Pressable key={photo.id} style={{ width: cell, height: cell }}
-                        onPress={() => selecting ? toggleSelected([photo.id], !picked) : setViewerIndex(photos.indexOf(photo))}
+                        onPress={() => selecting ? toggleSelected([photo.id], !picked) : (() => { viewerDirect.current = false; setViewerId(photo.id); })()}
                         accessibilityRole={selecting ? 'checkbox' : 'imagebutton'}
                         accessibilityState={selecting ? { checked: picked } : undefined}
                         accessibilityLabel={selecting ? label : `${label} 크게 보기`}>
@@ -362,55 +369,29 @@ export function TripPhotos({ accountId, groupId, tripId, photos, coverPhotoId, s
     </ScrollView>
   );
 
-  const selectBar = selecting && viewerIndex === null ? (
+  const selectBar = selecting && viewerId === null ? (
     <View style={[styles.bar, { paddingBottom: insets.bottom + LAYOUT.barBottom }]}>
       <PrimaryAction label="날짜 고르기" disabled={selected.size === 0} onPress={() => setDateSheetIds(photos.filter((photo) => selected.has(photo.id)).map((photo) => photo.id))} />
     </View>
   ) : null;
 
-  const viewer = viewerIndex !== null ? (
-    <View style={styles.viewer}>
-      <ScrollView
-        horizontal
-        pagingEnabled
-        showsHorizontalScrollIndicator={false}
-        contentOffset={{ x: viewerIndex * width, y: 0 }}
-        onMomentumScrollEnd={(event) => setViewerIndex(Math.max(0, Math.min(photos.length - 1, Math.round(event.nativeEvent.contentOffset.x / width))))}
-      >
-        {photos.map((photo) => {
-          const maxHeight = Math.round(height * PHOTO.viewerMaxRatio);
-          const ratio = loadedRatio[photo.id] ?? (photo.width && photo.height ? photo.height / photo.width : undefined);
-          const natural = ratio ? Math.round(width * ratio) : maxHeight;
-          return (
-            <View key={photo.id} style={{ width }}>
-              {photo.uri ? <Image
-                source={{ uri: photo.uri }}
-                style={{ width, height: Math.min(maxHeight, natural) }}
-                resizeMode="contain"
-                accessibilityIgnoresInvertColors
-                onLoad={(event) => {
-                  const { width: w, height: h } = event.nativeEvent.source;
-                  if (!w || !h) return;
-                  const next = h / w;
-                  setLoadedRatio((current) => (current[photo.id] !== undefined && Math.abs(current[photo.id] - next) < 0.001 ? current : { ...current, [photo.id]: next }));
-                }}
-              />
-                : <View style={[styles.skeleton, styles.cellWait, { width, height: maxHeight }]}><Text style={styles.small}>사진 다운로드 대기 중</Text></View>}
-              <Text style={[styles.meta, styles.col, styles.viewerMeta]}>{photoStatusLine(photo, shared)}</Text>
-            </View>
-          );
-        })}
-      </ScrollView>
-      {viewerPhoto ? (
-        <View style={[styles.bar, { paddingBottom: insets.bottom + LAYOUT.barBottom }]}>
-          {coverPhotoId === viewerPhoto.id ? (
-            <SmallAction label="대표로 표시 중" floating={false} disabled onPress={() => undefined} />
-          ) : !shared || viewerPhoto.storageKey ? (
-            <SmallAction label="대표로 설정" floating={false} disabled={busy} onPress={() => runPhotoAction(async () => { await onCoverPhotoChange(viewerPhoto.id); })} />
-          ) : null}
-        </View>
-      ) : null}
-    </View>
+  // 261223_59c 구성안 3절: 크게 보기·한마디 쓰기는 PhotoViewer. ⋯ "날짜 바꾸기"는 이 화면의 날짜 시트(59d)
+  const viewerNotes: PhotoNoteHandlers | undefined = notes ? { ...notes, onChangeDate: onSetPhotoDates ? (ids) => setDateSheetIds(ids) : undefined } : undefined;
+  const viewer = viewerIndex >= 0 ? (
+    <PhotoViewer
+      photos={viewerPhotos}
+      photoId={viewerPhotos[viewerIndex].id}
+      onPhotoIdChange={setViewerId}
+      onBack={closeViewer}
+      shared={shared}
+      coverPhotoId={coverPhotoId}
+      busy={busy}
+      onSetCover={(photo) => { void runPhotoAction(async () => { await onCoverPhotoChange(photo.id); }); }}
+      onRemove={(photo) => { void removePhoto(photo); }}
+      onChange={onChange}
+      notes={viewerNotes}
+      backRef={viewerBack}
+    />
   ) : null;
 
   return (
@@ -418,9 +399,13 @@ export function TripPhotos({ accountId, groupId, tripId, photos, coverPhotoId, s
       <View style={styles.screen}>
         <StatusBar barStyle={theme.statusBar === 'light' ? 'light-content' : 'dark-content'} />
         <ScreenGradient />
-        {header}
-        {viewer ?? grid}
-        {selectBar}
+        {viewer ?? (
+          <>
+            {header}
+            {grid}
+            {selectBar}
+          </>
+        )}
         {toast ? <Toast message={toast} onHide={() => setToast(null)} style={{ bottom: insets.bottom + SPACE.endWithBar }} /> : null}
       </View>
       {onSetPhotoDates ? (
@@ -438,11 +423,6 @@ export function TripPhotos({ accountId, groupId, tripId, photos, coverPhotoId, s
           }}
         />
       ) : null}
-      <MoreSheet
-        visible={moreOpen && viewerPhoto !== undefined}
-        items={viewerPhoto ? [{ key: 'remove', label: '사진 삭제…', icon: 'trash', danger: true, onPress: () => { void removePhoto(viewerPhoto); } }] : []}
-        onClose={() => setMoreOpen(false)}
-      />
     </Modal>
   );
 }

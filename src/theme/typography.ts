@@ -248,3 +248,43 @@ export const PICKER = {
   dayMark: 42,
   todayDot: 4,
 } as const;
+
+/** 사진 한마디·날짜별 보기 (작업지시 261223_59c, 구성안 2·3절) */
+export const NOTE = {
+  /** 2-1 접은 여행 상세: 날 제목 위 44(첫 묶음)·88(다음 묶음), 제목 아래 30, 날짜 줄 위 4 */
+  dayTitleFirstTop: 44,
+  dayTitleTop: 88,
+  dayTitleBelow: 30,
+  dayDateTop: 4,
+  /** 사진 아래 한마디 위 16·좌우 26, 쓴 사람 위 4, 다음 사진까지 44 */
+  captionTop: 16,
+  captionSide: 26,
+  authorTop: 4,
+  photoGap: 44,
+  /** 그날 모두 보기 위 20, 맨 끝 모두 보기 위 44 */
+  dayMoreTop: 20,
+  allMoreTop: 44,
+  /** 지출 내역으로: 지출 제목이 머리줄 아래 26에 오게 */
+  jumpBelowHeader: 26,
+  /** 2-3 펼침: 날 제목 위 56·아래 16, 왼쪽 글 자리 위 20·좌우 24·아래 20 */
+  wideTitleTop: 56,
+  wideTitleBelow: 16,
+  wideTextPadY: 20,
+  /** 사진·글이 함께 바뀌는 시간 .28초 */
+  fadeMs: 280,
+  /** 3-1 크게 보기: 사진 → 16 → 한마디 → 4 → 쓴 사람 → 12 → 상태 줄. 사진 최소 40% */
+  viewerCaptionTop: 16,
+  viewerStatusTop: 12,
+  viewerMinRatio: 0.4,
+  /** 3-2 쓰기: 사진 위아래 틈 32, 남은 높이 120보다 작으면 사진 숨김, 4줄까지 늘어남, 40자부터 글자 수 */
+  composeGap: 16,
+  composePhotoPad: 32,
+  composeMinPhoto: 120,
+  composeMaxLines: 4,
+  countFrom: 40,
+  /** 3-3·3-4: 제목 → 12 → 글 → 32 → 내 글. 고르는 줄 최소 64, 체크 24 */
+  conflictGap: 12,
+  conflictMineTop: 32,
+  choiceMinHeight: 64,
+  choiceCheck: 24,
+} as const;

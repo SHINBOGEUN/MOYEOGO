@@ -72,3 +72,13 @@ test('compose photo hides under 120', () => {
   assert.equal(composePhotoHeight({ width: 411, available: 400, ratio: 0.5 }), 206);
   assert.equal(composePhotoHeight({ width: 411, available: 400, ratio: 2 }), 368);
 });
+
+test('compose keyboard pad: root bottom minus keyboard top (60b-1)', async () => {
+  const { composeKeyboardPad } = await import('../src/domain/photoNoteView.ts');
+  // 창이 화면 전체(내비 줄 뒤까지), 키보드 위 끝 500 → 키보드+내비 높이만큼
+  assert.equal(composeKeyboardPad({ keyboardTop: 500, rootTop: 0, rootHeight: 900 }), 400);
+  // 창이 키보드만큼 줄었으면 0
+  assert.equal(composeKeyboardPad({ keyboardTop: 500, rootTop: 0, rootHeight: 500 }), 0);
+  assert.equal(composeKeyboardPad({ keyboardTop: undefined, rootTop: 0, rootHeight: 900 }), 0);
+  assert.equal(composeKeyboardPad({ keyboardTop: 500, rootTop: 0, rootHeight: 0 }), 0);
+});

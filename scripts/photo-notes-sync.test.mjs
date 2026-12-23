@@ -10,7 +10,8 @@ import { preserveLocalGroupPhotoUris } from '../src/data/localGroupPhotos.ts';
 import {
   classifyPhotoNoteError, listRemotePhotoDateEditors, loadRemoteTripSync, setRemotePhotoDateEditor, setRemotePhotoNote,
 } from '../src/data/remoteTripSync.ts';
-import { sendPendingPhotoNote, sendMigratedPhotoNotes } from '../src/data/photoNoteSync.ts';
+import { sendPendingPhotoNote, sendMigratedPhotoNotes, planMigratedPhotoNotes } from '../src/data/photoNoteSync.ts';
+import { attachMigratedPhotoNotes } from '../src/domain/photoNote.ts';
 
 const serverNote = (extra = {}) => ({
   caption: null, captionMemberId: null, captionMemberName: null, captionMemberActive: true,
@@ -259,8 +260,32 @@ test('after phone-record migration, device notes go out through the new function
     draftPhoto({ takenOn: '2026-10-16', takenTime: '10:00:00', note: { caption: '추억', captionVersion: 0, dateVersion: 0 } }),
     draftPhoto({ id: 'd2' }),
   ] }] }];
-  const result = await sendMigratedPhotoNotes(client, originals, new Map([['local-g', 'db-g']]));
+  const result = await sendMigratedPhotoNotes(client, planMigratedPhotoNotes(originals, new Map([['local-g', 'db-g']])));
   assert.deepEqual(calls.map(([, args]) => [args.target_group_id, args.target_photo_id, args.note_action]),
     [['db-g', 'd1', 'date.file'], ['db-g', 'd1', 'caption.set']]);
-  assert.deepEqual(result, { sent: 1, failed: 0 });
+  assert.deepEqual(result, { sent: 1, failed: 0, unsent: [] });
+});
+
+test('60b-5: migration notes that fail stay as unsent, and attach to the new photo as pendingNote', async () => {
+  const originals = [{ id: 'local-g', name: 'G', members: [], trips: [{ id: 't', name: 'T', expenses: [], photos: [
+    draftPhoto({ note: { caption: '추억', captionVersion: 0, dateVersion: 0 } }),
+    draftPhoto({ id: 'd2', note: { caption: '바다', captionVersion: 0, dateVersion: 0 } }),
+  ] }] }];
+  const planned = planMigratedPhotoNotes(originals, new Map([['local-g', 'db-g']]));
+  assert.deepEqual(planned.map((entry) => [entry.groupDbId, entry.tripId, entry.photoId, entry.pendingNote.caption.text]),
+    [['db-g', 't', 'd1', '추억'], ['db-g', 't', 'd2', '바다']]);
+  // 연결이 끊기면 멈추고, 그 사진과 남은 사진 모두 unsent
+  const result = await sendMigratedPhotoNotes(scriptedClient([new Error('Network request failed')]), planned);
+  assert.equal(result.sent, 0);
+  assert.deepEqual(result.unsent.map((entry) => entry.photoId), ['d1', 'd2']);
+  assert.equal(result.unsent[0].pendingNote.caption.text, '추억');
+
+  // 스냅샷을 받으면 이 여행 사진에만 붙고, 이미 대기가 있는 사진은 덮지 않는다
+  const photos = [sharedPhoto({ id: 'd1', storageKey: 'db-g/t/d1' }), sharedPhoto({ id: 'd2', storageKey: 'db-g/t/d2', pendingNote: { caption: { text: '새 글', baseVersion: 0, updatedAt: 'x' } } })];
+  const other = { groupDbId: 'db-x', tripId: 't', photoId: 'd1', pendingNote: { caption: { text: '남의', baseVersion: 0, updatedAt: 'x' } } };
+  const attached = attachMigratedPhotoNotes(photos, [...result.unsent, other], 'db-g', 't');
+  assert.equal(attached.attached, 1);
+  assert.equal(attached.photos[0].pendingNote.caption.text, '추억');
+  assert.equal(attached.photos[1].pendingNote.caption.text, '새 글');
+  assert.deepEqual(attached.rest, [other]);
 });

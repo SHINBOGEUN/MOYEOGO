@@ -196,6 +196,12 @@ export async function loadLocalMigrationJob(): Promise<LocalMigrationJob | null>
     || typeof job.complete !== 'boolean') {
     throw new Error('기기에 저장된 이전 상태를 읽을 수 없습니다.');
   }
+  // 60b-5: 못 보낸 사진 한마디·날짜 목록은 모양이 틀린 항목만 버린다(이전 상태 자체는 그대로 읽음)
+  if ('unsentPhotoNotes' in job) {
+    const notes = Array.isArray(job.unsentPhotoNotes) ? job.unsentPhotoNotes.filter((entry: unknown) => isObject(entry)
+      && typeof entry.groupDbId === 'string' && typeof entry.tripId === 'string' && typeof entry.photoId === 'string' && isObject(entry.pendingNote)) : [];
+    if (notes.length) job.unsentPhotoNotes = notes; else delete job.unsentPhotoNotes;
+  }
   return job as LocalMigrationJob;
 }
 

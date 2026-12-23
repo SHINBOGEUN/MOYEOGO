@@ -7,7 +7,7 @@ import {
 import type { Group, TripPhoto } from '../domain/models';
 import { saveLocalMigrationJob } from './groupStore';
 import { createIdempotencyKey, uploadRemoteTripPhotoObject } from './remoteTripSync';
-import { sendMigratedPhotoNotes } from './photoNoteSync';
+import { planMigratedPhotoNotes, sendMigratedPhotoNotes, type MigratedPhotoNote } from './photoNoteSync';
 
 function legacyPhotoFile(photo: TripPhoto): File {
   if (photo.uri.startsWith('file://')) {
@@ -126,7 +126,7 @@ function verifyReceipt(job: LocalMigrationJob, status: MigrationStatus) {
 export async function runLocalMigration(
   client: SupabaseClient, job: LocalMigrationJob, originals: Group[], isActive: () => boolean,
   onProgress: (job: LocalMigrationJob) => void, refreshGroups: () => Promise<boolean>,
-): Promise<void> {
+): Promise<{ unsentPhotoNotes: MigratedPhotoNote[] }> {
   const assertActive = () => {
     if (!isActive()) throw new Error('이전을 시작한 계정으로 다시 로그인해 주세요.');
   };
@@ -184,11 +184,17 @@ export async function runLocalMigration(
   if (!await refreshGroups()) {
     throw new Error('서버 검증을 마쳤지만 모임 목록을 불러오지 못했습니다. 다시 시도해 주세요.');
   }
-  await persist({ ...job, photoProgress, complete: true });
   // 이전 형식(prepare_local_data_migration)은 그대로 두고, 끝난 뒤 사진 한마디·날짜를 새 함수로 보낸다(261223_59b).
   // 이전한 사람이 새 모임의 모임장이라 모두 저장할 수 있다. 실패해도 이전은 끝난 것으로 둔다.
-  if (job.includePhotos && status.groups && isActive()) {
-    const targets = new Map(status.groups.map(({ sourceId, groupId }) => [sourceId, groupId]));
-    await sendMigratedPhotoNotes(client, originals, targets).catch(() => undefined);
-  }
+  // 261223_60b-5: 보낼 것을 완료와 함께 먼저 기기에 적어 두고(앱이 꺼져도 남음), 보낸 뒤 남은 것만 다시 적는다.
+  // 남은 것은 여행 스냅샷을 받을 때 새 사진의 저장 대기(pendingNote)로 옮겨 다시 보낸다.
+  const targets = new Map((status.groups ?? []).map(({ sourceId, groupId }) => [sourceId, groupId]));
+  const planned = job.includePhotos ? planMigratedPhotoNotes(originals, targets) : [];
+  const done: LocalMigrationJob = { ...job, photoProgress, complete: true, ...(planned.length ? { unsentPhotoNotes: planned } : {}) };
+  await persist(done);
+  if (!planned.length || !isActive()) return { unsentPhotoNotes: planned };
+  const result = await sendMigratedPhotoNotes(client, planned).catch(() => undefined);
+  const unsent = result?.unsent ?? planned;
+  if (isActive()) await persist({ ...done, unsentPhotoNotes: unsent.length ? unsent : undefined }).catch(() => undefined);
+  return { unsentPhotoNotes: unsent };
 }

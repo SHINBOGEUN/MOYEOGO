@@ -2,7 +2,7 @@
 // 사진을 다시 올리지 않고 set_group_trip_photo_note만 부른다. expo import 금지 — scripts/photo-notes-sync.test.mjs가 직접 읽는다.
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { Group, TripPhoto, TripPhotoPendingNote } from '../domain/models';
-import { migrationPendingNote, photoFieldsFromRemoteNote, withServerNoteFields, type RemotePhotoNote } from '../domain/photoNote.ts';
+import { migrationPendingNote, photoFieldsFromRemoteNote, withServerNoteFields, type MigratedPhotoNote, type RemotePhotoNote } from '../domain/photoNote.ts';
 import { PhotoNoteError, setRemotePhotoNote, type PhotoNoteErrorCode } from './remoteTripSync.ts';
 
 /**
@@ -126,29 +126,42 @@ export async function sendPendingPhotoNotes(
   return { photos: updated, issues };
 }
 
+export type { MigratedPhotoNote };
+
+/** 이전한 모임 사진 중 보낼 한마디·날짜(이전 원본에서 만든 저장 대기) */
+export function planMigratedPhotoNotes(originals: readonly Group[], targets: ReadonlyMap<string, string>): MigratedPhotoNote[] {
+  return originals.flatMap((group) => {
+    const groupDbId = targets.get(group.id);
+    if (!groupDbId) return [];
+    return group.trips.flatMap((trip) => (trip.photos ?? []).flatMap((photo) => {
+      const pendingNote = migrationPendingNote(photo);
+      return pendingNote ? [{ groupDbId, tripId: trip.id, photoId: photo.id, pendingNote }] : [];
+    }));
+  });
+}
+
 /**
  * 휴대폰 기록 이전 뒤: 이전한 모임 사진의 한마디·날짜를 새 함수로 보낸다(이전 형식은 그대로).
- * targets = (원래 모임 ID → 서버 모임 ID). 실패는 개수만 돌려준다(이전 자체는 이미 끝남).
+ * entries = planMigratedPhotoNotes 결과(또는 남은 것). 이전 자체는 이미 끝났으므로 던지지 않는다.
+ * unsent = 아직 남은 대기(연결 끊김·서버 옛것으로 멈춤, 멈춘 뒤 못 보낸 사진, 먼저 씀 등) → 새 사진의 pendingNote로 옮긴다(60b-5).
  */
 export async function sendMigratedPhotoNotes(
-  client: SupabaseClient, originals: readonly Group[], targets: ReadonlyMap<string, string>,
-): Promise<{ sent: number; failed: number }> {
+  client: SupabaseClient, entries: readonly MigratedPhotoNote[],
+): Promise<{ sent: number; failed: number; unsent: MigratedPhotoNote[] }> {
   let sent = 0;
   let failed = 0;
-  for (const group of originals) {
-    const groupDbId = targets.get(group.id);
-    if (!groupDbId) continue;
-    for (const trip of group.trips) {
-      for (const photo of trip.photos ?? []) {
-        const pendingNote = migrationPendingNote(photo);
-        if (!pendingNote) continue;
-        const result = await sendPendingPhotoNote(client, groupDbId, trip.id, {
-          ...photo, storageKey: `${groupDbId}/${trip.id}/${photo.id}`, version: 0, note: undefined, pendingNote,
-        });
-        if (result.issues.length) failed += 1; else sent += 1;
-        if (result.stoppedBy === 'unsupported') return { sent, failed };
-      }
-    }
+  let stopped = false;
+  const unsent: MigratedPhotoNote[] = [];
+  for (const entry of entries) {
+    if (stopped) { unsent.push(entry); continue; }
+    const { groupDbId, tripId, photoId, pendingNote } = entry;
+    const result = await sendPendingPhotoNote(client, groupDbId, tripId, {
+      id: photoId, uri: '', addedAt: '', storageKey: `${groupDbId}/${tripId}/${photoId}`, version: 0, pendingNote,
+    }).catch(() => undefined);
+    if (!result) { failed += 1; unsent.push(entry); continue; }
+    if (result.issues.length) failed += 1; else sent += 1;
+    if (result.photo.pendingNote) unsent.push({ ...entry, pendingNote: result.photo.pendingNote });
+    if (result.stoppedBy) stopped = true;
   }
-  return { sent, failed };
+  return { sent, failed, unsent };
 }

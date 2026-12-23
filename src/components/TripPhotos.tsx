@@ -225,22 +225,26 @@ export function TripPhotos({ accountId, groupId, tripId, photos, coverPhotoId, s
   const [toast, setToast] = useState<string | null>(null);
   const scrollRef = useRef<ScrollViewInstance>(null);
   const sectionY = useRef(new Map<string, number>());
+  // 60b-2: 날 위치 = sections 묶음의 y + 묶음 안 날의 y (스크롤 전체 기준)
+  const sectionsY = useRef<number | null>(null);
   const pendingFocus = useRef<string | null>(null);
   const exitSelect = () => { setSelecting(false); setSelected(new Set()); };
   const startSelect = (sectionKey?: string) => {
     setSelecting(true);
     setSelected(new Set());
-    if (sectionKey) scrollToSection(sectionKey);
+    // 고르기로 바뀌면 위 안내가 사라져 높이가 달라진다 → 다시 배치된 뒤(onLayout) 스크롤
+    if (sectionKey) { pendingFocus.current = sectionKey; setTimeout(flushFocus, 250); }
   };
   const scrollToSection = (key: string) => {
     const y = sectionY.current.get(key);
-    if (y === undefined) { pendingFocus.current = key; return; }
+    if (y === undefined || sectionsY.current === null) { pendingFocus.current = key; return; }
     pendingFocus.current = null;
-    scrollRef.current?.scrollTo({ y, animated: false });
+    scrollRef.current?.scrollTo({ y: sectionsY.current + y, animated: false });
   };
+  const flushFocus = () => { if (pendingFocus.current) scrollToSection(pendingFocus.current); };
   // 열 때 특정 날로(5-1), 여행 상세 "날짜 정하기"는 고르기 + 날짜 모르는 사진 자리로(5-2)
   useEffect(() => {
-    if (collapsed) { exitSelect(); setDateSheetIds([]); return; }
+    if (collapsed) { exitSelect(); setDateSheetIds([]); sectionsY.current = null; sectionY.current.clear(); return; }
     if (!focus) return;
     if (focus.select && canEditDates) startSelect(focus.sectionKey);
     else scrollToSection(focus.sectionKey);
@@ -300,14 +304,14 @@ export function TripPhotos({ accountId, groupId, tripId, photos, coverPhotoId, s
       {photos.length === 0 && !busy ? (
         <Text style={[styles.meta, styles.col, styles.empty]}>아직 추가한 사진이 없어요</Text>
       ) : (
-        <View style={styles.sections}>
+        <View style={styles.sections} onLayout={(event) => { sectionsY.current = event.nativeEvent.layout.y; flushFocus(); }}>
           {groups.sections.map((section) => {
             const ids = section.photos.map((photo) => photo.id);
             const allPicked = ids.every((id) => selected.has(id));
             return (
               <View key={section.key} onLayout={(event) => {
                 sectionY.current.set(section.key, event.nativeEvent.layout.y);
-                if (pendingFocus.current === section.key) scrollToSection(section.key);
+                if (pendingFocus.current === section.key) flushFocus();
               }}>
                 {groups.hideTitles ? null : (
                   <View style={styles.dayHead}>

@@ -149,6 +149,9 @@ test('중간 사진 실패와 서버 검증 실패 뒤 원본과 같은 요청�
       } };
     },
   };
+  // 60b-5: 한마디·날짜 전송이 실패하면 완료된 이전 작업에 남겨 둔다
+  const noteEntry = { groupDbId, tripId: 'trip', photoId: 'a', pendingNote: { caption: { text: '추억', baseVersion: 0, updatedAt: time } } };
+  const sentNotes = [];
   const { createLocalMigrationJob, runLocalMigration } = loadWithDependencies('../src/data/localDataMigration.ts', {
     'expo-file-system': { File: class {
       exists = true;
@@ -158,7 +161,7 @@ test('중간 사진 실패와 서버 검증 실패 뒤 원본과 같은 요청�
     } },
     '../domain/localDataMigration': domain,
     './groupStore': api,
-    './photoNoteSync': { sendMigratedPhotoNotes: async () => ({ sent: 0, failed: 0 }) },
+    './photoNoteSync': { planMigratedPhotoNotes: () => [noteEntry], sendMigratedPhotoNotes: async (_client, entries) => { sentNotes.push(entries.length); return { sent: 0, failed: 1, unsent: entries }; } },
     './remoteTripSync': {
       createIdempotencyKey: () => requestId,
       uploadRemoteTripPhotoObject: async (_, group, trip, photo, upsert) => {
@@ -199,8 +202,11 @@ test('중간 사진 실패와 서버 검증 실패 뒤 원본과 같은 요청�
   assert.equal(records.get(backupKey), originalBytes);
   assert.deepEqual(await api.createAccountGroupStore(userId).loadAll(), []);
   receiptIsValid = true;
-  await run(await api.loadLocalMigrationJob());
+  const finished = await run(await api.loadLocalMigrationJob());
   assert.equal((await api.loadLocalMigrationJob()).complete, true);
+  assert.deepEqual(sentNotes, [1]);
+  assert.deepEqual(finished.unsentPhotoNotes, [noteEntry]);
+  assert.deepEqual((await api.loadLocalMigrationJob()).unsentPhotoNotes, [noteEntry]);
   assert.equal(refreshed, 1);
   assert.deepEqual(uploads, ['a', 'b', 'b']);
   assert.ok(rpcCalls.every(([, args]) => args.requested_id === requestId && args.expected_user_id === userId));

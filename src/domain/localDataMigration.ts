@@ -1,4 +1,5 @@
 import type { Group, Trip, TripPhoto } from './models';
+import type { MigratedPhotoNote } from './photoNote';
 
 export type OwnerChoice = { memberId: string } | { newName: string };
 type MigrationPhoto = Pick<TripPhoto, 'id' | 'addedAt' | 'latitude' | 'longitude'>;
@@ -13,6 +14,8 @@ export type LocalMigrationJob = {
   groups: MigrationGroup[];
   photoProgress: PhotoProgress;
   complete: boolean;
+  /** 261223_60b-5: 끝난 뒤 아직 못 보낸 사진 한마디·날짜. 여행 스냅샷을 받으면 새 사진의 저장 대기로 옮기고 여기서 뺀다 */
+  unsentPhotoNotes?: MigratedPhotoNote[];
 };
 
 export function previewLocalMigration(groups: Group[]) {

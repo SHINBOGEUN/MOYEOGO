@@ -287,5 +287,32 @@ test('60b-5: migration notes that fail stay as unsent, and attach to the new pho
   assert.equal(attached.attached, 1);
   assert.equal(attached.photos[0].pendingNote.caption.text, '추억');
   assert.equal(attached.photos[1].pendingNote.caption.text, '새 글');
-  assert.deepEqual(attached.rest, [other]);
+  // 겹치는 d2 한마디는 버리지 않고 rest(이전 작업)에 남는다
+  assert.deepEqual(attached.rest.map((entry) => [entry.groupDbId, entry.photoId, entry.pendingNote.caption?.text]),
+    [['db-g', 'd2', '바다'], ['db-x', 'd1', '남의']]);
+});
+
+test('60c: leftover migrated note merges with a non-conflicting pending, waits on a conflicting one, attaches later', () => {
+  const caption = { text: '추억', baseVersion: 0, updatedAt: 'a' };
+  const migrated = { groupDbId: 'db-g', tripId: 't', photoId: 'd1', pendingNote: { caption, fileDate: { takenOn: '2026-10-16' } } };
+  // 날짜만 대기 중 + 이전 글(한마디·파일 날짜): 한마디는 합치고, 날짜 칸은 겹쳐서 남긴다
+  const dateOnly = sharedPhoto({ id: 'd1', storageKey: 'db-g/t/d1', pendingNote: { date: { takenOn: '2026-10-17', baseVersion: 1 } } });
+  const first = attachMigratedPhotoNotes([dateOnly], [migrated], 'db-g', 't');
+  assert.equal(first.attached, 1);
+  assert.deepEqual(first.photos[0].pendingNote, { date: { takenOn: '2026-10-17', baseVersion: 1 }, caption });
+  assert.deepEqual(first.rest, [{ ...migrated, pendingNote: { fileDate: { takenOn: '2026-10-16' } } }]);
+
+  // 한마디가 대기 중이면 덮지 않고 통째로 남긴다(붙인 것 없음 → 이전 작업 그대로)
+  const captionPending = sharedPhoto({ id: 'd1', storageKey: 'db-g/t/d1', pendingNote: { caption: { text: '새 글', baseVersion: 0, updatedAt: 'b' } } });
+  const blocked = attachMigratedPhotoNotes([captionPending], [{ ...migrated, pendingNote: { caption } }], 'db-g', 't');
+  assert.equal(blocked.attached, 0);
+  assert.equal(blocked.photos[0].pendingNote.caption.text, '새 글');
+  assert.deepEqual(blocked.rest, [{ ...migrated, pendingNote: { caption } }]);
+
+  // 그 대기가 끝난 뒤(대기 없음) 다음 스냅샷에서 남은 것이 붙는다
+  const done = sharedPhoto({ id: 'd1', storageKey: 'db-g/t/d1' });
+  const later = attachMigratedPhotoNotes([done], [...first.rest, ...blocked.rest], 'db-g', 't');
+  assert.equal(later.attached, 1);
+  assert.deepEqual(later.photos[0].pendingNote, { fileDate: { takenOn: '2026-10-16' }, caption });
+  assert.deepEqual(later.rest, []);
 });

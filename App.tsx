@@ -1692,6 +1692,10 @@ function AppContent() {
     const migrationJob = migration && migration !== 'error' && migration.job?.userId === userId ? migration.job : null;
     const snapshotPhotoIds = new Set(snapshot.photos.map((photo) => photo.id));
     const migratedNotes = (migrationJob?.unsentPhotoNotes ?? []).filter((entry) => entry.groupDbId === dbId && entry.tripId === tripId && snapshotPhotoIds.has(entry.photoId));
+    // 사진에 이미 다른 저장 대기가 있어 겹치는 칸은 옮기지 않고 이전 작업에 남긴다(그 대기가 끝난 뒤 다음 스냅샷 때 옮김)
+    const migratedPlan = migratedNotes.length && previous
+      ? attachMigratedPhotoNotes(mergeRemoteTripSyncSnapshot(previous, snapshot).photos ?? [], migratedNotes, dbId, tripId)
+      : null;
     setGroups((current) => current.map((item) => item.id !== groupId ? item : {
       ...item,
       trips: item.trips.map((existingTrip) => existingTrip.id !== tripId
@@ -1701,11 +1705,11 @@ function AppContent() {
           const photos = merged.photos?.map((photo) => photo.storageKey
             ? { ...photo, uri: validUris.get(photo.id) ?? (photo.uri && new File(photo.uri).exists ? photo.uri : '') }
             : photo);
-          return { ...merged, photos: photos && migratedNotes.length ? attachMigratedPhotoNotes(photos, migratedNotes, dbId, tripId).photos : photos };
+          return { ...merged, photos: photos && migratedPlan?.attached ? attachMigratedPhotoNotes(photos, migratedNotes, dbId, tripId).photos : photos };
         })()),
     }));
-    if (migrationJob && migratedNotes.length && migration && migration !== 'error') {
-      const rest = (migrationJob.unsentPhotoNotes ?? []).filter((entry) => !migratedNotes.includes(entry));
+    if (migrationJob && migratedPlan?.attached && migration && migration !== 'error') {
+      const rest = [...(migrationJob.unsentPhotoNotes ?? []).filter((entry) => !migratedNotes.includes(entry)), ...migratedPlan.rest];
       const nextJob: LocalMigrationJob = { ...migrationJob, unsentPhotoNotes: rest.length ? rest : undefined };
       setLegacyMigration({ groups: migration.groups, job: nextJob });
       legacyMigrationRef.current = { groups: migration.groups, job: nextJob };

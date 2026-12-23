@@ -3,6 +3,7 @@
 // React Native import 금지 — node 단위 테스트(scripts/b-screens.test.mjs)에서 직접 읽는다.
 import { calculateExpenseShares, type Expense, type Member } from './settlement.ts';
 import type { TripActions, TripActionId } from './screenActions.ts';
+import { tripDisplayPhase } from './tripInProgress.ts';
 
 const SEOUL_TIME_ZONE = 'Asia/Seoul';
 const DAY_MS = 86_400_000;
@@ -55,16 +56,9 @@ export function withSubject(name: string): string {
 
 export type TripMoment = 'planned' | 'inProgress' | 'ended';
 
-/** 여행 상태: 끝·정산 표시가 있으면 끝, 시작 표시가 있으면 여행 중, 아니면 날짜와 오늘로 (홈 제목용) */
+/** 여행 상태 (홈 제목용): '여행 중' 판정은 tripInProgress 한 곳(261223_57) */
 export function tripMoment(trip: { dateRange: string; startedAt?: string; endedAt?: string; settledAt?: string }, now: Date): TripMoment {
-  if (trip.settledAt || trip.endedAt) return 'ended';
-  if (trip.startedAt) return 'inProgress';
-  const days = parseTripDays(trip.dateRange);
-  if (!days) return 'planned';
-  const today = seoulTodayUtc(now);
-  if (today < days.start.utc) return 'planned';
-  if (today <= days.end.utc) return 'inProgress';
-  return 'ended';
+  return tripDisplayPhase(trip, now);
 }
 
 /** "11월 27일 금요일, 2박 3일" (당일이면 "당일치기") */

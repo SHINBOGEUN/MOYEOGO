@@ -75,6 +75,7 @@ import { makeStyleHook, ThemeOverride, ThemeProvider, useTheme } from './src/the
 import { photoCardThemes, photoChromeTheme, SOCIAL_BRAND, THEME_MODE_LABEL, THEME_MODE_ORDER, themes, type Theme, type ThemeId, type ThemeMode } from './src/theme/themes';
 import { AppFontsProvider } from './src/theme/AppFonts';
 import { getTripPhase } from './src/domain/tripLifecycle';
+import { isTripInProgressOn, msUntilNextLocalDay, tripDisplayPhase } from './src/domain/tripInProgress';
 import { DEFAULT_EXPENSE_REMINDER_SETTINGS, EXPENSE_REMINDER_KIND, expenseReminderDay, planExpenseReminders, shouldOfferReminderPrompt, type ExpenseReminderSettings } from './src/domain/expenseReminder';
 import { ensureExpenseReminderPermission, getExpenseReminderPermissionState, loadExpenseReminderSettings, resetExpenseReminderSync, saveExpenseReminderSettings, syncExpenseReminders } from './src/data/expenseReminder';
 import { ExpenseReminderSettings as ExpenseReminderSettingsRows } from './src/components/ExpenseReminderSettings';
@@ -292,18 +293,13 @@ function formatJournalDate(dateRange: string) {
   return `${start.year}. ${String(start.month).padStart(2, '0')}. ${String(start.day).padStart(2, '0')} — ${String(end.month).padStart(2, '0')}. ${String(end.day).padStart(2, '0')}`;
 }
 
-function getJournalTripStatus(trip: Trip) {
+// 261223_57: '여행 중'은 isTripInProgressOn 한 곳에서 (휴대폰 오늘 날짜, 표시만)
+function getJournalTripStatus(trip: Trip, today: Date = new Date()) {
   if (trip.settledAt) return '정산완료';
   if (trip.endedAt) return '여행 종료';
-  if (trip.startedAt) return '진행중';
-  const dates = getTripDateParts(trip.dateRange);
-  if (!dates) return '정산대기';
-  const today = new Date();
-  const todayUtc = Date.UTC(today.getFullYear(), today.getMonth(), today.getDate());
-  const [start, end] = dates;
-  if (todayUtc < start.timestamp) return '여행 예정';
-  if (todayUtc <= end.timestamp) return '진행중';
-  return '정산대기';
+  if (isTripInProgressOn(trip, today)) return '진행중';
+  if (!getTripDateParts(trip.dateRange)) return '정산대기';
+  return tripDisplayPhase(trip, today) === 'planned' ? '여행 예정' : '정산대기';
 }
 
 function currentMemberIdForTrip(groupId: string, accounts: Record<string, Record<string, string>>, userId: string): string | undefined {
@@ -1288,7 +1284,7 @@ function AppContent() {
       timer = setTimeout(() => {
         setTripDateNow(new Date());
         scheduleNextSeoulDay();
-      }, getMillisecondsUntilNextSeoulDay(new Date()) + 25);
+      }, Math.min(msUntilNextLocalDay(new Date()), getMillisecondsUntilNextSeoulDay(new Date())) + 25);
     };
     const subscription = AppState.addEventListener('change', (state) => {
       if (state === 'active') {
@@ -1875,7 +1871,8 @@ function AppContent() {
   };
   const tripRecords = getTripRecords(groups);
   // 261223 사용자 결정(B안 규격 §10-1): 여행 중인 여행이 있으면 홈 큰 여행 = 그 여행(순서상 첫째). 없으면 지금처럼 첫째
-  const homeTripStates: HomeTripState[] = tripRecords.map(({ trip: item }) => ({ phase: getTripPhase(item), settled: Boolean(item.settledAt), expenseCount: item.expenses.length }));
+  // 261223_57: 홈의 '여행 중'은 날짜 판정(표시용). 지출 추가 자체의 조건은 여행 상세와 같음(저장 상태와 무관하게 정산 전이면 가능)
+  const homeTripStates: HomeTripState[] = tripRecords.map(({ trip: item }) => ({ phase: tripDisplayPhase(item, tripDateNow), settled: Boolean(item.settledAt), expenseCount: item.expenses.length }));
   const homeActiveIndex = homeActiveTripIndex(homeTripStates);
   const homeTripRecord = tripRecords[homeActiveIndex >= 0 ? homeActiveIndex : 0];
   const homeTripCoverPhoto = homeTripRecord ? getTripCoverPhoto(homeTripRecord.trip.photos, homeTripRecord.trip.coverPhotoId) : undefined;
@@ -6029,8 +6026,8 @@ function AppContent() {
             </View>
           ) : current.trips.map((item) => {
             const cover = getTripCoverPhoto(item.photos, item.coverPhotoId);
-            const dday = getTripPhase(item) === 'planned' ? getTripDday(item.dateRange, tripDateNow) : null;
-            const status = dday !== null ? formatTripDday(dday) : tripStatusWord(getJournalTripStatus(item));
+            const dday = tripDisplayPhase(item, tripDateNow) === 'planned' ? getTripDday(item.dateRange, tripDateNow) : null;
+            const status = dday !== null ? formatTripDday(dday) : tripStatusWord(getJournalTripStatus(item, tripDateNow));
             const total = item.expenses.reduce((sum, expense) => sum + expense.amount, 0);
             const where = [formatJournalDate(item.dateRange), item.destination, item.detailAddress].filter(Boolean).join(' · ');
             return (
@@ -6189,7 +6186,7 @@ function AppContent() {
                   <Text style={[styles.bSectionTitle, bColumn]} accessibilityRole="header">내 여행</Text>
                   {tripRecords.slice(0, 5).map(({ group: recordGroup, trip: recordTrip }) => {
                     const cover = getTripCoverPhoto(recordTrip.photos, recordTrip.coverPhotoId);
-                    const status = getJournalTripStatus(recordTrip).replace('정산완료', '정산 완료').replace('진행중', '여행 중').replace('정산대기', '정산 대기');
+                    const status = getJournalTripStatus(recordTrip, tripDateNow).replace('정산완료', '정산 완료').replace('진행중', '여행 중').replace('정산대기', '정산 대기');
                     return (
                       <Pressable
                         key={`${recordGroup.id}-${recordTrip.id}`}
@@ -6235,7 +6232,7 @@ function AppContent() {
               <View style={styles.bListTop}>
                 {tripRecords.map(({ group: recordGroup, trip: recordTrip }, index) => {
                   const cover = getTripCoverPhoto(recordTrip.photos, recordTrip.coverPhotoId);
-                  const status = tripStatusWord(getJournalTripStatus(recordTrip));
+                  const status = tripStatusWord(getJournalTripStatus(recordTrip, tripDateNow));
                   const total = recordTrip.expenses.reduce((sum, expense) => sum + expense.amount, 0);
                   const where = [formatJournalDate(recordTrip.dateRange), recordTrip.destination, recordGroup.name].filter(Boolean).join(' · ');
                   return (
@@ -6629,7 +6626,8 @@ function AppContent() {
 
         {screen === 'trip' && group && trip && (() => {
           // 261222_53 B안 규격 8-2: 판 없이 글자만. 사진 없는 여행은 하늘을 맨 위로, 사진이 있으면 장면(대표 + 최근 2장)
-          const phase = getTripPhase(trip);
+          // 261223_57: '여행 중' 표시는 날짜 판정(표시만). 버튼(tripButtons)은 저장 상태 getTripPhase 그대로
+          const phase = tripDisplayPhase(trip, tripDateNow);
           const dday = phase === 'planned' ? getTripDday(trip.dateRange, tripDateNow) : null;
           const memberNames = group.members.map((member) => member.name);
           const average = group.members.length ? Math.round(tripTotal / group.members.length) : 0;
@@ -6639,7 +6637,7 @@ function AppContent() {
           const statusLine = trip.settledAt
             ? { text: `정산 완료 ${new Date(trip.settledAt).toLocaleDateString('ko-KR')}`, style: styles.bStatusSuccess }
             : phase === 'inProgress' ? { text: '여행 중', style: styles.bStatusAccent }
-              : phase === 'ended' ? { text: '여행 종료', style: styles.bStatusMuted }
+              : phase === 'ended' ? { text: trip.endedAt ? '여행 종료' : '여행 일정 끝', style: styles.bStatusMuted }
                 : { text: dday !== null ? `여행 예정 (${formatTripDday(dday)})` : '여행 예정', style: styles.bStatusMuted };
           const draftCount = trip.expenseDrafts?.length ?? 0;
           const tripThumbSize = Math.floor((windowSize.width - leftPaneWidth - LAYOUT.rightPadX * 2 - LAYOUT.thumbGap * 2) / 3);

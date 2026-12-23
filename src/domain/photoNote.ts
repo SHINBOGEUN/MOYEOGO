@@ -337,27 +337,38 @@ export type MigratedPhotoNote = { groupDbId: string; tripId: string; photoId: st
 
 /**
  * 여행 스냅샷을 받은 순간, 보관한 것 중 이 여행 것을 새 사진의 저장 대기(pendingNote)로 옮긴다.
- * 이미 대기가 있는 사진(그사이 고친 글)은 덮지 않는다. 사진이 아직 없으면 rest에 남긴다.
+ * 사진에 이미 대기가 있으면 겹치지 않는 칸(한마디 / 날짜)만 합치고, 겹치는 칸은 덮지 않고 rest에 남긴다
+ * → 그 대기가 끝난 뒤 다음 스냅샷 때 다시 옮겨 보낸다(버리지 않음). 사진이 아직 없어도 rest에 남긴다.
  */
 export function attachMigratedPhotoNotes(
   photos: readonly TripPhoto[], entries: readonly MigratedPhotoNote[], groupDbId: string, tripId: string,
 ): { photos: TripPhoto[]; attached: number; rest: MigratedPhotoNote[] } {
   const byId = new Map(photos.map((photo) => [photo.id, photo]));
-  const mine = new Map<string, TripPhotoPendingNote>();
+  const pendingById = new Map<string, TripPhotoPendingNote | undefined>();
+  const touched = new Set<string>();
   const rest: MigratedPhotoNote[] = [];
   for (const entry of entries) {
     const photo = entry.groupDbId === groupDbId && entry.tripId === tripId ? byId.get(entry.photoId) : undefined;
-    if (photo?.storageKey) mine.set(entry.photoId, entry.pendingNote);
-    else rest.push(entry);
+    if (!photo?.storageKey) { rest.push(entry); continue; }
+    const current = pendingById.has(photo.id) ? pendingById.get(photo.id) : photo.pendingNote;
+    const merged: TripPhotoPendingNote = { ...current };
+    const left: TripPhotoPendingNote = {};
+    const incoming = entry.pendingNote;
+    if (incoming.caption) {
+      if (merged.caption) left.caption = incoming.caption; else merged.caption = incoming.caption;
+    }
+    // 날짜는 사람이 정한 날짜(date)와 파일 날짜(fileDate)가 한 칸이다.
+    const dateTaken = Boolean(merged.date || merged.fileDate);
+    if (incoming.date) { if (dateTaken) left.date = incoming.date; else merged.date = incoming.date; }
+    if (incoming.fileDate) { if (dateTaken) left.fileDate = incoming.fileDate; else merged.fileDate = incoming.fileDate; }
+    if (left.caption || left.date || left.fileDate) rest.push({ ...entry, pendingNote: left });
+    if (merged.caption !== current?.caption || merged.date !== current?.date || merged.fileDate !== current?.fileDate) {
+      pendingById.set(photo.id, merged);
+      touched.add(photo.id);
+    }
   }
-  let attached = 0;
-  const next = photos.map((photo) => {
-    const pendingNote = mine.get(photo.id);
-    if (!pendingNote || photo.pendingNote) return photo;
-    attached += 1;
-    return { ...photo, pendingNote };
-  });
-  return { photos: next, attached, rest };
+  const next = photos.map((photo) => touched.has(photo.id) ? { ...photo, pendingNote: pendingById.get(photo.id) } : photo);
+  return { photos: next, attached: touched.size, rest };
 }
 
 // --- 4단계: 이미 있는 사진의 찍은 날 다시 읽기 ---

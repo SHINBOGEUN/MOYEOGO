@@ -139,7 +139,7 @@ import {
   isKnownSharedGroup, mergeRemoteTripSyncSnapshot, mergeTripExpenses, preserveTripSyncEntities,
   separateCachedSharedGroupExpenses, setTripExpenseDraft,
 } from './src/domain/tripSyncMapping';
-import { hasPendingPhotoNote, resolvePhotoNoteConflict, withPhotoTakenOn, withSharedPhotoEntity } from './src/domain/photoNote';
+import { canManagePhotoDateEditor, hasPendingPhotoNote, resolvePhotoNoteConflict, withPhotoTakenOn, withSharedPhotoEntity } from './src/domain/photoNote';
 import { sendPendingPhotoNote, type PhotoNoteSendResult } from './src/data/photoNoteSync';
 import { settlementStatusToastMessage, tripSyncFailureMessage } from './src/domain/tripSyncMessage';
 import {
@@ -1530,6 +1530,10 @@ function AppContent() {
   const isAccountMember = Boolean(currentMemberId && remoteMemberStatuses[group?.id ?? '']?.[currentMemberId] === 'active');
   const selectedGroupDbId = group ? remoteGroupDbIds[group.id] : undefined;
   const isSharedExpenseGroup = Boolean(group && (selectedGroupDbId !== undefined || isKnownSharedGroup(group)));
+  // 261223_59d 구성안 6절: 모임 상세 날짜 권한 — 공유 모임 + 내가 모임장일 때만 읽는다(옛 서버면 'unsupported' → 숨김)
+  const photoDateEditors = usePhotoDateEditors(supabase, selectedGroupDbId,
+    Boolean(screen === 'group' && authUser && selectedGroupDbId && isGroupOwner), `${authUser?.id ?? ''}:${selectedGroupDbId ?? ''}`);
+  const [photoDateEditorMemberId, setPhotoDateEditorMemberId] = useState<string | null>(null);
   const creationUserId = authStatus === 'signed-in' ? authUser?.id : undefined;
   const groupCreationScope = screen === 'create-group' && creationUserId
     ? JSON.stringify([creationUserId, groupName, ownerNickname, memberNames, memberNames.map((name) =>
@@ -6021,11 +6025,22 @@ function AppContent() {
     const removedMembers = current.members.filter((member) => statusOf(member.id) === 'removed');
     const myMemberId = authUser ? currentMemberIdForTrip(current.id, remoteMemberAccounts, authUser.id) ?? (selectedGroupDbId ? undefined : ownerMemberId) : ownerMemberId;
     const memberType = (member: Member, status: 'pending' | 'active' | 'removed') => status === 'pending' ? '회원 초대' : status === 'removed' ? '이전 구성원' : remoteMemberAccounts[current.id]?.[member.id] ? '회원' : '비회원';
+    // 261223_59d 구성안 6절: 모임장만, 참여 중인 계정 멤버(나 제외)만 눌러 날짜 권한 시트. 기기 전용 모임·옛 서버는 숨김
+    const dateEditorUserOf = (member: Member, status: 'pending' | 'active' | 'removed') => {
+      const userId = remoteMemberAccounts[current.id]?.[member.id];
+      return userId && canManagePhotoDateEditor({
+        groupShared: Boolean(remoteGroupDbIds[current.id]), serverSupported: photoDateEditors.status !== 'off' && photoDateEditors.status !== 'unsupported',
+        isOwner: isGroupOwner, targetIsAccountMember: status === 'active', targetIsSelf: member.id === myMemberId,
+      }) ? userId : undefined;
+    };
+    const dateEditorTargets = current.members.filter((member) => dateEditorUserOf(member, statusOf(member.id) === 'active' ? 'active' : 'pending'));
     const memberRow = (member: Member, status: 'pending' | 'active' | 'removed') => {
       const owner = member.id === ownerMemberId;
       const mine = member.id === myMemberId;
       const tag = [owner ? '모임장' : '', mine ? '나' : ''].filter(Boolean).join(' · ');
       const type = memberType(member, status);
+      const editorUser = dateEditorUserOf(member, status);
+      const canEditDates = Boolean(editorUser && photoDateEditors.status === 'ready' && photoDateEditors.userIds.has(editorUser));
       return (
         <BListRow
           key={member.id}
@@ -6033,12 +6048,15 @@ function AppContent() {
           leading={<BAvatar name={member.name} uri={mine ? profilePhotoUri : undefined} />}
           title={member.name}
           muted={status !== 'active'}
-          sub={status === 'pending' ? '초대 수락 대기' : status === 'removed' ? '탈퇴 또는 제외' : type === '비회원' ? '비회원' : undefined}
+          sub={status === 'pending' ? '초대 수락 대기' : status === 'removed' ? '탈퇴 또는 제외' : type === '비회원' ? '비회원' : canEditDates ? '사진 날짜를 고칠 수 있어요' : undefined}
           right={tag ? <Text style={styles.bRowSmall}>{tag}</Text> : undefined}
-          accessibilityLabel={`${member.name}, ${owner ? '모임장, ' : ''}${type}, ${status === 'pending' ? '수락 대기' : status === 'removed' ? '탈퇴/제외' : '활성'}`}
+          onPress={editorUser ? () => setPhotoDateEditorMemberId(member.id) : undefined}
+          accessibilityLabel={`${member.name}, ${owner ? '모임장, ' : ''}${type}, ${status === 'pending' ? '수락 대기' : status === 'removed' ? '탈퇴/제외' : '활성'}${canEditDates ? ', 사진 날짜를 고칠 수 있어요' : ''}`}
         />
       );
     };
+    const dateEditorMember = photoDateEditorMemberId ? current.members.find((member) => member.id === photoDateEditorMemberId) : undefined;
+    const dateEditorUser = dateEditorMember ? dateEditorUserOf(dateEditorMember, 'active') : undefined;
     const createTripLabel = current.trips.length === 0 ? '첫 여행 만들기' : '새 여행 만들기';
     const createTripDisabled = tripSaving || (Boolean(authUser) && remoteGroupSnapshotState !== 'ready');
     const column = groupsTwoColumn ? [styles.bCol, styles.bColRight] : [styles.bCol];
@@ -6067,6 +6085,9 @@ function AppContent() {
         <View style={styles.bSection}>
           <View style={column}><BSectionHead title="멤버" count={!authUser || remoteGroupSnapshotState === 'ready' ? `${activeMembers.length}명` : undefined} /></View>
           {authUser && remoteGroupSnapshotState === 'loading' ? <Text style={[styles.bSmallCenter, column]} accessibilityLiveRegion="polite">멤버 상태를 확인하고 있어요.</Text> : null}
+          {authUser && remoteGroupSnapshotState === 'ready' && dateEditorTargets.length > 0 ? (
+            <Text style={[styles.bSmallCenter, column]}>멤버를 누르면 사진 날짜 고치기를 맡길 수 있어요</Text>
+          ) : null}
           {!authUser || remoteGroupSnapshotState === 'ready' ? (
             <View accessibilityLabel="모임 구성원 상태">
               {activeMembers.map((member) => memberRow(member, 'active'))}
@@ -6124,6 +6145,22 @@ function AppContent() {
             );
           })}
         </View>
+        <PhotoDateEditorSheet
+          memberName={dateEditorUser ? dateEditorMember?.name : undefined}
+          status={photoDateEditors.status}
+          enabled={Boolean(dateEditorUser && photoDateEditors.userIds.has(dateEditorUser))}
+          onRetry={() => { void photoDateEditors.reload(); }}
+          onClose={() => setPhotoDateEditorMemberId(null)}
+          onToggle={async (next) => {
+            if (!dateEditorUser || !dateEditorMember) return false;
+            const ok = await photoDateEditors.setEditor(dateEditorUser, next);
+            if (ok) {
+              setPhotoDateEditorMemberId(null);
+              setToastMessage(photoDateEditorToast(dateEditorMember.name, next));
+            }
+            return ok;
+          }}
+        />
       </>
     );
   };

@@ -781,8 +781,14 @@ export const photoOverlay = { bg: 'rgba(0,0,0,0.55)', text: '#FFFFFF' } as const
  */
 export const photoCardThemes: Record<ThemeId, Theme> = themes;
 
-/** B안 규격 §5: 사진(또는 하늘) 위 머리줄이 읽히게 위쪽에 까는 그늘 (검정 .42 → 0). 사진 위 고정 색 */
-export const PHOTO_TOP_SHADE: ThemeGradient = { colors: ['rgba(0,0,0,0.42)', 'rgba(0,0,0,0)'], locations: [0, 1] };
+/**
+ * B안 규격 §5: 사진(또는 하늘) 위 머리줄이 읽히게 위쪽에 까는 그늘. 사진 위 고정 색.
+ * 261223_56 (재점검 1, 하늘처럼 위가 밝은 사진): 맨 위 .60 → 머리줄 아래 끝(상태바+48) .55 → 그 아래 72에 걸쳐 0.
+ * 가운데 자리(locations[1])는 상태바 높이에 따라 TopShade가 다시 계산한다. 새하얀 사진에서도 #FFFFFF 글자 4.8
+ */
+export const PHOTO_TOP_SHADE: ThemeGradient = { colors: ['rgba(0,0,0,0.6)', 'rgba(0,0,0,0.55)', 'rgba(0,0,0,0)'], locations: [0, 0.4, 1] };
+/** 261223_56: 사진 위 머리줄 글자·아이콘(로고·종·뒤로·⋯) — 세 테마 모두 흰색 */
+export const PHOTO_CHROME_TEXT = '#FFFFFF';
 /** B안 규격 8-3: 사진 모아보기 칸의 "대표"·"나만 보기" 글자 뒤 아래쪽 그늘 (검정 0 → .5, 위→아래) */
 /** 261223_55 (점검 1-4): 칸 아래 40%에 검정 0 → .72 — 밝은 사진 위 "나만 보기"도 4.5 이상 */
 export const PHOTO_BADGE_SHADE: ThemeGradient = { colors: ['rgba(0,0,0,0)', 'rgba(0,0,0,0.72)'], locations: [0, 1] };
@@ -793,13 +799,13 @@ export const PHOTO_BADGE_TEXT = '#FFFFFF';
 
 const photoChromeCache = new WeakMap<Theme, Theme>();
 /**
- * 사진 위 머리줄(로고·종·뒤로·⋯)용 테마: 글자·아이콘을 photoText로 (규격 1-1, 세 테마 모두 #f0ebe0).
+ * 사진 위 머리줄(로고·종·뒤로·⋯)용 테마: 글자·아이콘을 PHOTO_CHROME_TEXT(#FFFFFF, 261223_56)로.
  * 테마마다 한 객체만 만들어 makeStyleHook 캐시가 그대로 듣게 한다.
  */
 export function photoChromeTheme(t: Theme): Theme {
   let derived = photoChromeCache.get(t);
   if (!derived) {
-    derived = { ...t, ink: t.photoText, onSecondaryGlass: t.photoText, statusBar: 'light' };
+    derived = { ...t, ink: PHOTO_CHROME_TEXT, onSecondaryGlass: PHOTO_CHROME_TEXT, statusBar: 'light' };
     photoChromeCache.set(t, derived);
   }
   return derived;

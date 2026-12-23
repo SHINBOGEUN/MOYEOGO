@@ -211,7 +211,7 @@ export function migrationProgress(done: number, total: number): { line: string; 
 
 /**
  * 상태바 글자색 (1단계 캡처 피드백 3). 사진 밝기는 네이티브 모듈 없이 잴 수 없어서, 사진 위쪽에 늘 까는
- * 그늘(PHOTO_TOP_SHADE 검정 .42 → 0, 규격 §5)을 근거로 쓴다: 사진·하늘이 상태바 전체 밑에 있으면 늘 밝은 글자.
+ * 그늘(PHOTO_TOP_SHADE 검정 .60 → .55 → 0, 261223_56)을 근거로 쓴다: 사진·하늘이 상태바 전체 밑에 있으면 늘 밝은 글자.
  * 펼침 두 칸('left')은 오른쪽 시스템 아이콘이 테마 바탕 위라 테마 색을 따른다.
  */
 export type PhotoUnderStatusBar = 'none' | 'full' | 'left';

@@ -1,21 +1,21 @@
-import { useEffect, useMemo, useRef, useState, type ComponentType } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Animated, Easing, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { makeStyleHook, useTheme } from '../../theme/ThemeContext';
 import type { Theme } from '../../theme/themes';
 import { GlassText as Text } from '../GlassText';
-import { GlassSurface } from '../GlassSurface';
+import { LAYOUT, SPACE, typeStyle } from '../../theme/typography';
+import { PrimaryAction, SmallAction } from '../ScreenActions';
 import { TRIP_BET_TIMING } from '../../domain/tripBetTiming';
 import { getBetBuyerHeading, getBetResultSentence } from '../../domain/tripBet';
 import { runBetAnimation, useBetScheduler } from './betRuntime';
 
 const C = TRIP_BET_TIMING.common;
-type ButtonProps = { title: string; onPress: () => void; disabled?: boolean };
 
 /**
  * 결과 = 발표(구성안 v2 §5). 아래 40px에서 올라옴 → (발표로 왔으면) 이름 터짐 + 축하 조각.
  * 이름은 자르지 않는다(§7). "당첨" 대신 "살 사람"·"부탁해요".
  */
-export function TripBetResult({ tag, itemName, names, celebrate, reduceMotion, wide, againDisabled, onConfirm, onChange, onAgain, PrimaryButton, SecondaryButton }: {
+export function TripBetResult({ tag, itemName, names, celebrate, reduceMotion, wide, againDisabled, onConfirm, onChange, onAgain }: {
   tag: string;
   itemName: string;
   names: string[];
@@ -28,8 +28,6 @@ export function TripBetResult({ tag, itemName, names, celebrate, reduceMotion, w
   onConfirm: () => void;
   onChange: () => void;
   onAgain: () => void;
-  PrimaryButton: ComponentType<ButtonProps>;
-  SecondaryButton: ComponentType<ButtonProps>;
 }) {
   const styles = useStyles();
   const getScheduler = useBetScheduler();
@@ -56,11 +54,13 @@ export function TripBetResult({ tag, itemName, names, celebrate, reduceMotion, w
   const nameSize = names.length <= 1 ? styles.name1 : names.length <= 3 ? styles.name3 : styles.nameMany;
   const translateY = rise.interpolate({ inputRange: [0, 1], outputRange: [C.resultRisePx, 0] });
 
+  // 261222_54b B안 규격 8-11 결과: 판 없음. 게임 이름 small → "커피 살 사람" section muted → 이름(지금 크기, ink) → 문장 body accent → 안내 small
+  // → 긴 버튼 "확인" → 작은 글자 버튼 "설정 바꾸기"·"한 번 더". 움직임(올라옴·이름 터짐·종이 조각)은 그대로
   return (
-    <View>
+    <View style={[styles.col, wide && styles.colWide]}>
       <Animated.View style={{ opacity: rise, transform: [{ translateY }] }}>
-        <GlassSurface kind="panel" style={[styles.panel, wide && styles.panelWide]} accessibilityRole="alert">
-          <View style={styles.tag}><Text style={styles.tagText}>{tag}</Text></View>
+        <View style={styles.panel} accessibilityRole="alert">
+          <Text style={styles.tagText}>{tag}</Text>
           <Text style={styles.heading}>{getBetBuyerHeading(itemName)}</Text>
           <Animated.View style={[styles.names, { transform: [{ scale: pop }] }]}>
             {names.map((name, index) => <Text key={`${index}-${name}`} style={[styles.name, nameSize]}>{name}</Text>)}
@@ -68,15 +68,15 @@ export function TripBetResult({ tag, itemName, names, celebrate, reduceMotion, w
           <Text style={styles.sentence}>{getBetResultSentence(itemName, names)}</Text>
           <Text style={styles.note}>결과는 저장되지 않아요.</Text>
           {confetti ? <Confetti /> : null}
-        </GlassSurface>
+        </View>
       </Animated.View>
-      {/* 주 버튼 `확인`(여행으로) 한 줄 + 보조 `설정 바꾸기`·`한 번 더` 한 줄(작업지시 41) */}
-      <View style={[styles.confirmRow, wide && styles.panelWide]}>
-        <PrimaryButton title="확인" onPress={onConfirm} />
-      </View>
-      <View style={[styles.buttonRow, wide && styles.panelWide]}>
-        <View style={styles.buttonCell}><SecondaryButton title="설정 바꾸기" onPress={onChange} /></View>
-        <View style={styles.buttonCell}><SecondaryButton title="한 번 더" onPress={onAgain} disabled={againDisabled} /></View>
+      {/* 주 버튼 `확인`(여행으로) + 작은 글자 버튼 `설정 바꾸기`·`한 번 더`(작업지시 41) */}
+      <View style={styles.actions}>
+        <PrimaryAction label="확인" onPress={onConfirm} style={styles.confirm} />
+        <View style={styles.smallRow}>
+          <SmallAction label="설정 바꾸기" floating={false} onPress={onChange} />
+          <SmallAction label="한 번 더" floating={false} onPress={onAgain} disabled={againDisabled} />
+        </View>
       </View>
     </View>
   );
@@ -136,20 +136,20 @@ const confettiStyles = StyleSheet.create({
 });
 
 const useStyles = makeStyleHook((t: Theme) => StyleSheet.create({
-  panel: { padding: 20, marginBottom: 10, alignItems: 'center', overflow: 'hidden' },
-  panelWide: { width: '100%', maxWidth: 560, alignSelf: 'center' },
-  tag: { borderRadius: 999, paddingHorizontal: 12, paddingVertical: 4, backgroundColor: t.betSlices[0] },
-  tagText: { color: t.betSliceText[0], fontSize: 12, fontWeight: '800' },
-  heading: { color: t.glassMuted, fontSize: 18, fontWeight: '800', marginTop: 14 },
-  names: { alignItems: 'center', marginTop: 6 },
-  name: { color: t.ink, fontWeight: '800', textAlign: 'center' },
+  col: { width: '100%', maxWidth: LAYOUT.columnMax, alignSelf: 'center', paddingHorizontal: SPACE.side, paddingTop: SPACE.titleTop },
+  colWide: {},
+  panel: { paddingVertical: SPACE.titleTop, alignItems: 'center', overflow: 'hidden' },
+  tagText: { ...typeStyle('small', t.isDark), color: t.muted, textAlign: 'center' },
+  heading: { ...typeStyle('section', t.isDark), color: t.muted, marginTop: SPACE.smallGap * 2, textAlign: 'center' },
+  names: { alignItems: 'center', marginTop: SPACE.titleToDesc },
+  // 이름 크기는 지금 그대로(44·34·26), 색 ink, 굵기는 제목 굵기
+  name: { color: t.ink, fontWeight: typeStyle('title', t.isDark).fontWeight, textAlign: 'center' },
   name1: { fontSize: 44 },
   name3: { fontSize: 34 },
   nameMany: { fontSize: 26 },
-  // 사요 글자색. 어두운 테마(A)는 판 받침이 어두워 같은 계열 밝은 색
-  sentence: { color: t.isDark ? t.dangerText : t.betBuyText, fontSize: 17, fontWeight: '800', marginTop: 12, textAlign: 'center' },
-  note: { color: t.glassMuted, fontSize: 13, fontWeight: '700', marginTop: 8, textAlign: 'center' },
-  confirmRow: {},
-  buttonRow: { flexDirection: 'row', gap: 10 },
-  buttonCell: { flex: 1 },
+  sentence: { ...typeStyle('body', t.isDark), color: t.accent, marginTop: SPACE.smallGap * 2, textAlign: 'center' },
+  note: { ...typeStyle('small', t.isDark), color: t.muted, marginTop: SPACE.smallGap, textAlign: 'center' },
+  actions: { alignItems: 'center', gap: SPACE.smallGap, marginTop: SPACE.smallGap },
+  confirm: { maxWidth: LAYOUT.longMax },
+  smallRow: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', gap: SPACE.smallGap },
 }));

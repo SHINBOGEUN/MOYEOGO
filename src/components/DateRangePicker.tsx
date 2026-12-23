@@ -1,10 +1,17 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Keyboard, Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Keyboard, Modal, Pressable, ScrollView, StyleSheet, View, useWindowDimensions } from 'react-native';
 import { GlassText } from './GlassText';
-import { GlassButton } from './GlassButton';
-import { GLASS_SHEET_RADIUS, GlassSurface, ModalGlassScope } from './GlassSurface';
+import { GLASS_SHEET_RADIUS, ModalGlassScope } from './GlassSurface';
+import { BIconButton } from './BForm';
+import { PrimaryAction } from './ScreenActions';
+import { SHEET_MODAL_PROPS, useSheetBottomInset } from './sheetInsets';
 import { makeStyleHook } from '../theme/ThemeContext';
 import type { Theme } from '../theme/themes';
+import { LAYOUT, PICKER, ROW, SPACE, typeStyle } from '../theme/typography';
+
+// 261222_54c B안 규격 8-5 날짜 고르기: 누르는 칸(4-2 입력칸 모양: 이름 small, 값 body, 아래 선. 261223_55 꺾쇠 없음) → 시트(4-8).
+// 시트: 단계 안내 제목 → "2026년 11월"과 양옆 44 화살표 → 요일 small → 7칸(칸 46, 숫자 body). 시작·끝 = 42 원 primary,
+// 사이 날 = 이어진 띠 selected 42, 오늘 = 숫자 아래 4 점 accent → 아래 고정 긴 버튼 "이 기간으로 선택", 위 오른쪽 닫기. 고르는 규칙은 그대로.
 
 function dayNumber(date: Date) {
   return new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime();
@@ -50,20 +57,13 @@ export function DateRangePicker({
       <GlassText style={styles.label}>여행 날짜</GlassText>
       <Pressable
         onPress={openCalendar}
-        style={styles.dateRangeButton}
+        style={({ pressed }) => [styles.dateRangeButton, pressed && styles.pressed]}
         accessibilityRole="button"
         accessibilityLabel={startDate && endDate ? `여행 날짜 ${formatDate(startDate)}부터 ${formatDate(endDate)}` : '여행 날짜 범위 선택'}
       >
-        <View style={styles.dateRangeIcon}>
-          <Text style={styles.dateRangeIconText}>▦</Text>
-        </View>
-        <View style={styles.dateRangeTextWrap}>
-          <Text style={styles.dateRangeTitle}>{startDate && endDate ? '선택한 여행 기간' : '여행 날짜를 선택해 주세요'}</Text>
-          <Text style={[styles.dateRangeValue, !(startDate && endDate) && styles.placeholder]}>
-            {startDate && endDate ? `${formatDate(startDate)}  -  ${formatDate(endDate)}` : '시작일과 종료일을 한 번에 선택'}
-          </Text>
-        </View>
-        <Text style={styles.dateRangeChevron}>›</Text>
+        <GlassText style={[styles.dateRangeValue, !(startDate && endDate) && styles.placeholder]}>
+          {startDate && endDate ? `${formatDate(startDate)}  -  ${formatDate(endDate)}` : '시작일과 종료일을 한 번에 선택'}
+        </GlassText>
       </Pressable>
       <CalendarRangeModal
         visible={visible}
@@ -90,6 +90,8 @@ function CalendarRangeModal({
   onConfirm: (start: Date, end: Date) => void;
 }) {
   const styles = useDateRangeStyles();
+  const { height: windowHeight } = useWindowDimensions();
+  const bottomInset = useSheetBottomInset();
   const [month, setMonth] = useState(() => {
     const initial = startDate ?? new Date();
     return new Date(initial.getFullYear(), initial.getMonth(), 1);
@@ -138,35 +140,28 @@ function CalendarRangeModal({
     if (draftStart && draftEnd) onConfirm(draftStart, draftEnd);
   };
 
+  const todayNumber = dayNumber(new Date());
   return (
-    <Modal visible={visible} transparent animationType="slide" onRequestClose={onCancel}>
+    <Modal visible={visible} transparent animationType="slide" onRequestClose={onCancel} {...SHEET_MODAL_PROPS}>
       <ModalGlassScope>
       <View style={styles.backdrop}>
-        <Pressable style={StyleSheet.absoluteFill} onPress={onCancel} accessibilityLabel="닫기" />
-        <GlassSurface kind="strong" radius={GLASS_SHEET_RADIUS} style={styles.calendarSheet}>
+        <Pressable style={StyleSheet.absoluteFill} onPress={onCancel} importantForAccessibility="no" accessibilityElementsHidden />
+        <View style={[styles.calendarSheet, { maxHeight: Math.round(windowHeight * 0.88), paddingBottom: SPACE.side + SPACE.smallGap + bottomInset }]} accessibilityViewIsModal>
           <View style={styles.calendarHeader}>
-            <View>
-              <GlassText style={styles.calendarTitle}>여행 날짜</GlassText>
-              <GlassText style={styles.calendarHint}>{hint}</GlassText>
-            </View>
-            <Pressable onPress={onCancel} style={styles.closeButton} accessibilityRole="button" accessibilityLabel="닫기">
-              <Text style={styles.closeText}>×</Text>
-            </Pressable>
+            <View style={styles.headerSide} />
+            <GlassText style={styles.calendarTitle} accessibilityRole="header">{hint}</GlassText>
+            <BIconButton icon="close" label="닫기" onPress={onCancel} />
           </View>
 
           <View style={styles.monthHeader}>
-            <Pressable onPress={previousMonth} style={styles.monthArrowButton} accessibilityRole="button" accessibilityLabel="이전 달">
-              <Text style={styles.monthArrow}>‹</Text>
-            </Pressable>
+            <BIconButton icon="back" label="이전 달" onPress={previousMonth} />
             <GlassText style={styles.monthLabel}>{monthLabel}</GlassText>
-            <Pressable onPress={nextMonth} style={styles.monthArrowButton} accessibilityRole="button" accessibilityLabel="다음 달">
-              <Text style={styles.monthArrow}>›</Text>
-            </Pressable>
+            <BIconButton icon="forward" label="다음 달" onPress={nextMonth} />
           </View>
 
           <View style={styles.weekdays}>
             {['일', '월', '화', '수', '목', '금', '토'].map((weekday) => (
-              <GlassText key={weekday} variant="light" style={styles.weekday}>{weekday}</GlassText>
+              <GlassText key={weekday} style={styles.weekday}>{weekday}</GlassText>
             ))}
           </View>
 
@@ -185,23 +180,19 @@ function CalendarRangeModal({
                 const selected = startSelected || endSelected;
                 const selectedLabel = startSelected ? '시작일' : endSelected ? '종료일' : '';
                 return (
-                  <View
-                    key={date.toISOString()}
-                    style={[
-                      styles.dayCell,
-                      inRange && styles.inRangeCell,
-                      rangeStartCell && styles.rangeStartCell,
-                      rangeEndCell && styles.rangeEndCell,
-                    ]}
-                  >
+                  <View key={date.toISOString()} style={styles.dayCell}>
+                    {inRange && rangeStart !== rangeEnd ? (
+                      <View style={[styles.rangeBand, rangeStartCell && styles.rangeBandStart, rangeEndCell && styles.rangeBandEnd]} />
+                    ) : null}
                     <Pressable
                       onPress={() => selectDate(date)}
                       style={[styles.dayButton, selected && styles.selectedDayButton]}
                       accessibilityRole="button"
-                      accessibilityLabel={`${date.getFullYear()}년 ${date.getMonth() + 1}월 ${date.getDate()}일${selectedLabel ? `, ${selectedLabel}` : ''}`}
+                      accessibilityLabel={`${date.getFullYear()}년 ${date.getMonth() + 1}월 ${date.getDate()}일${day === todayNumber ? ', 오늘' : ''}${selectedLabel ? `, ${selectedLabel}` : ''}`}
                       accessibilityState={{ selected }}
                     >
-                      <GlassText variant={selected ? 'none' : 'light'} style={[styles.dayText, selected && styles.selectedDayText]}>{date.getDate()}</GlassText>
+                      <GlassText style={[styles.dayText, selected && styles.selectedDayText]}>{date.getDate()}</GlassText>
+                      {day === todayNumber && !selected ? <View style={styles.todayDot} /> : null}
                     </Pressable>
                   </View>
                 );
@@ -212,15 +203,8 @@ function CalendarRangeModal({
           <GlassText style={styles.rangeSummary}>
             {draftStart ? formatDate(draftStart) : '시작일'}  -  {draftEnd ? formatDate(draftEnd) : '종료일'}
           </GlassText>
-          <View style={styles.calendarActions}>
-            <GlassButton tone="secondary" onPress={onCancel} style={styles.cancelButton}>
-              <Text style={styles.cancelButtonText}>취소</Text>
-            </GlassButton>
-            <GlassButton tone="primary" onPress={confirm} disabled={!draftStart || !draftEnd} style={styles.confirmButton}>
-              <Text style={[styles.confirmButtonText, (!draftStart || !draftEnd) && styles.disabledConfirmText]}>이 기간으로 선택</Text>
-            </GlassButton>
-          </View>
-        </GlassSurface>
+          <PrimaryAction label="이 기간으로 선택" onPress={confirm} disabled={!draftStart || !draftEnd} style={styles.confirmButton} />
+        </View>
       </View>
       </ModalGlassScope>
     </Modal>
@@ -228,45 +212,32 @@ function CalendarRangeModal({
 }
 
 const useDateRangeStyles = makeStyleHook((t: Theme) => StyleSheet.create({
-  field: { marginBottom: 17 },
-  label: { color: t.ink, fontSize: 13, fontWeight: '700', marginBottom: 8, marginTop: 4 },
-  dateRangeButton: { minHeight: 76, borderRadius: 5, borderWidth: 1, borderColor: t.fieldEdge, backgroundColor: t.fieldBg, paddingHorizontal: 14, flexDirection: 'row', alignItems: 'center' },
-  dateRangeIcon: { width: 42, height: 42, borderRadius: 21, backgroundColor: t.primaryPale, alignItems: 'center', justifyContent: 'center', marginRight: 12 },
-  dateRangeIconText: { color: t.primaryPaleText, fontSize: 21, fontWeight: '800' },
-  dateRangeTextWrap: { flex: 1 },
-  dateRangeTitle: { color: t.ink, fontSize: 13, fontWeight: '700' },
-  dateRangeValue: { color: t.link, fontSize: 12, fontWeight: '600', marginTop: 5 },
-  dateRangeChevron: { color: t.glassMuted, fontWeight: '700', fontSize: 25, marginLeft: 8 },
-  placeholder: { color: t.glassMuted, fontWeight: '700' },
-  // 떠 있는 시트: 좌우 8 · 아래 8, 모서리 24 (GLASS_SHEET_RADIUS, strong)
-  backdrop: { flex: 1, justifyContent: 'flex-end', backgroundColor: t.scrim, paddingHorizontal: 8, paddingBottom: 8 },
-  calendarSheet: { maxHeight: '90%', paddingHorizontal: 20, paddingTop: 20, paddingBottom: 22 },
-  calendarHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-  calendarTitle: { color: t.ink, fontSize: 19, fontWeight: '800' },
-  calendarHint: { color: t.glassMuted, fontWeight: '700', fontSize: 12, marginTop: 4 },
-  closeButton: { width: 34, height: 34, borderRadius: 17, backgroundColor: t.neutralPale, alignItems: 'center', justifyContent: 'center' },
-  closeText: { color: t.ink, fontSize: 23, lineHeight: 26 },
-  monthHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 14, marginBottom: 7 },
-  monthArrowButton: { width: 38, height: 38, alignItems: 'center', justifyContent: 'center', borderRadius: 19, backgroundColor: t.neutralPale },
-  monthArrow: { color: t.link, fontSize: 27, lineHeight: 30 },
-  monthLabel: { color: t.ink, fontSize: 17, fontWeight: '800' },
-  weekdays: { flexDirection: 'row', marginBottom: 5 },
-  weekday: { width: `${100 / 7}%`, color: t.glassMuted, textAlign: 'center', fontSize: 12, fontWeight: '700', paddingVertical: 7 },
-  calendarScroll: { paddingBottom: 5 },
+  field: { marginBottom: ROW.fieldGap },
+  label: { ...typeStyle('small', t.isDark), color: t.muted },
+  dateRangeButton: { minHeight: ROW.fieldHeight, flexDirection: 'row', alignItems: 'center', borderBottomWidth: 1, borderColor: t.fieldEdge },
+  pressed: { backgroundColor: t.surfaceAlt },
+  dateRangeValue: { ...typeStyle('body', t.isDark), color: t.ink, flex: 1 },
+  placeholder: { color: t.placeholder },
+  backdrop: { flex: 1, justifyContent: 'flex-end', backgroundColor: t.scrim },
+  calendarSheet: { width: '100%', maxWidth: LAYOUT.columnMax, alignSelf: 'center', backgroundColor: t.surface, borderTopLeftRadius: GLASS_SHEET_RADIUS, borderTopRightRadius: GLASS_SHEET_RADIUS, boxShadow: `0px 8px 28px ${t.glassShadow}`, paddingHorizontal: SPACE.side, paddingTop: SPACE.smallGap * 2, paddingBottom: SPACE.side + SPACE.smallGap },
+  calendarHeader: { flexDirection: 'row', alignItems: 'center' },
+  headerSide: { width: ROW.iconButton },
+  calendarTitle: { ...typeStyle('section', t.isDark), color: t.ink, textAlign: 'center', flex: 1 },
+  monthHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: SPACE.smallGap * 2, marginBottom: SPACE.smallGap },
+  monthLabel: { ...typeStyle('body', t.isDark), color: t.ink },
+  weekdays: { flexDirection: 'row' },
+  weekday: { ...typeStyle('small', t.isDark), width: `${100 / 7}%`, color: t.muted, textAlign: 'center', paddingVertical: SPACE.smallGap },
+  calendarScroll: { paddingBottom: 4 },
   daysGrid: { flexDirection: 'row', flexWrap: 'wrap' },
-  dayCell: { width: `${100 / 7}%`, height: 45, alignItems: 'center', justifyContent: 'center' },
-  inRangeCell: { backgroundColor: t.primaryPale },
-  rangeStartCell: { borderTopLeftRadius: 23, borderBottomLeftRadius: 23 },
-  rangeEndCell: { borderTopRightRadius: 23, borderBottomRightRadius: 23 },
-  dayButton: { width: 38, height: 38, borderRadius: 19, alignItems: 'center', justifyContent: 'center' },
+  dayCell: { width: `${100 / 7}%`, height: PICKER.dayCell, alignItems: 'center', justifyContent: 'center' },
+  rangeBand: { position: 'absolute', left: 0, right: 0, height: PICKER.dayMark, backgroundColor: t.selected },
+  rangeBandStart: { left: '50%' },
+  rangeBandEnd: { right: '50%' },
+  dayButton: { width: PICKER.dayMark, height: PICKER.dayMark, borderRadius: PICKER.dayMark / 2, alignItems: 'center', justifyContent: 'center' },
   selectedDayButton: { backgroundColor: t.primary },
-  dayText: { color: t.ink, fontSize: 14, fontWeight: '600' },
-  selectedDayText: { color: t.onPrimary, fontWeight: '800' },
-  rangeSummary: { color: t.link, fontSize: 12, fontWeight: '700', textAlign: 'center', marginTop: 10 },
-  calendarActions: { flexDirection: 'row', gap: 9, marginTop: 15 },
-  cancelButton: { minHeight: 48, flex: 1 },
-  cancelButtonText: { color: t.secondaryText, fontSize: 13, fontWeight: '700' },
-  confirmButton: { minHeight: 48, flex: 2 },
-  disabledConfirmText: { color: t.disabledText },
-  confirmButtonText: { color: t.onPrimary, fontSize: 13, fontWeight: '800' },
+  dayText: { ...typeStyle('body', t.isDark), color: t.ink },
+  selectedDayText: { color: t.onPrimary },
+  todayDot: { position: 'absolute', bottom: 3, width: PICKER.todayDot, height: PICKER.todayDot, borderRadius: PICKER.todayDot / 2, backgroundColor: t.accent },
+  rangeSummary: { ...typeStyle('small', t.isDark), color: t.muted, textAlign: 'center', marginTop: SPACE.smallGap },
+  confirmButton: { marginTop: SPACE.smallGap * 2 },
 }));

@@ -1,9 +1,14 @@
-// 글래스 v3 테마 3종 토큰. 정본: docs/02_디자인/글래스_시안/gen_v3.py `T`·`COMMON` (구성안 docs/02_디자인/글래스_v3_구성안.md §3).
-// v4c 유리 토큰(veil·glass…halo)은 docs/02_디자인/글래스_v4_구성안.md §10·§9·§4 / gen_v4c.py 정본, v4d 변경(받침·버튼 가운데·글자색·띠)은 §11-3 / gen_v4d.py 정본. v3 값(surface 등)은 '유리 효과 줄이기' 대체로 쓴다.
-// 기존 역할 키(…Pale = gen_v3 …Tonal, secondaryBg = surfaceAlt 등)는 이름을 유지하고 v3 값을 넣었다.
+// B안 테마 3종 낮·노을·밤 (작업지시 261222_52). 정본: docs/02_디자인/B안_규격.md §1(값), 시안 docs/02_디자인/방향_시안4/ (.B 밤·.D 낮·.E 노을).
+// 배치·글꼴·크기는 세 테마가 같고 색만 다르다. 유리(흐림·투명 판·테두리 빛) 토큰은 키만 남기고 B 값(불투명·투명 0)을 넣었다 — 옛 유리 규칙은 폐지.
+// 테마 선택(ThemeMode) = 휴대폰 따라가기(기본, 밝음→낮·어두움→밤) / 낮 / 노을 / 밤. 옛 저장값 A·B·C는 migrateStoredThemeMode로 옮긴다.
 // React Native import 금지 — node 단위 테스트(scripts/theme.test.mjs)에서 직접 읽는다.
 
-export type ThemeId = 'A' | 'B' | 'C';
+export type ThemeId = 'day' | 'dusk' | 'night';
+/** 설정에서 고르는 값. system = 휴대폰 밝은/어두운 모드 따라가기 */
+export type ThemeMode = 'system' | ThemeId;
+
+/** 세로 그라데이션 (위→아래) 색·위치 */
+export type ThemeGradient = { colors: readonly string[]; locations: readonly number[] };
 
 export type ThemeRadius = {
   card: number;
@@ -23,6 +28,10 @@ export type Theme = {
   // ---- 바탕·판 (§2) ----
   /** 화면 바탕 단색 (바탕 JPG bg-*.jpg 아래) */
   bg: string;
+  /** B안 규격 1-2: 화면 바탕 그라데이션 (GlassBackgroundProvider가 화면 전체에 고정) */
+  bgGradient: ThemeGradient;
+  /** B안 규격 1-1: 고른 알약·고른 날짜 바탕 */
+  selected: string;
   /** 내용 판(불투명) */
   surface: string;
   /** 묶음 안 채움·보조 버튼 */
@@ -38,9 +47,10 @@ export type Theme = {
   muted: string;
   faint: string;
   link: string;
-  /** undefined = 시스템 기본 글꼴(sans), 'serif' = 명조 계열 */
+  /** 늘 undefined (글꼴은 GlassText가 굵기별 IBM Plex Sans KR로 고른다). 키만 유지 */
   headingFamily: string | undefined;
-  headingWeight: '700' | '800';
+  /** 큰 제목 굵기: 밤 300, 낮·노을 400 */
+  headingWeight: '300' | '400' | '700' | '800';
   // ---- 역할 색 ----
   primary: string;
   primaryPressed: string;
@@ -275,7 +285,8 @@ const COMMON = {
   photoGlass: 'rgba(8,12,22,0.52)',
   photoGlassEdge: 'rgba(255,255,255,0.32)',
   photoGlassSolid: 'rgba(8,12,22,0.62)',
-  photoText: '#FFFFFF',
+  // B안 규격 1-1: 사진 위 글자·아이콘은 세 테마 모두 #f0ebe0
+  photoText: '#F0EBE0',
   photoBlur: 40,
   photoScrimBottom: 'rgba(0,0,0,0.50)',
   photoPill: 'rgba(255,255,255,0.92)',
@@ -347,397 +358,464 @@ const COMMON = {
   betVignette: 'rgb(10,20,30)',
 } as const;
 
+// 유리 효과가 없는 B: 흐림 0, 반사광·테두리 빛·버튼 그림자 투명
+const CLEAR = 'rgba(0,0,0,0)';
+// 규격 §3: 그림자는 ⋯ 메뉴·알림 띠·시트에만 0 8 28 (GlassSurface strong이 glassShadow로 쓴다)
+const FLOAT_SHADOW = 'rgba(10,25,35,0.18)';
+
 export const themes: Record<ThemeId, Theme> = {
-  C: {
-    id: 'C',
-    name: '맑은 바다',
+  // B 낮 (.D): 위 옅은 하늘 → 아래 물안개, 햇빛색 긴 버튼, 금액 깊은 바다색, 글자 한 단계 굵게(400)
+  day: {
+    id: 'day',
+    name: '낮',
     isDark: false,
     statusBar: 'dark',
-    default: true,
-    bg: '#F2F6F8',
-    surface: '#FFFFFF',
-    surfaceAlt: '#EDF2F5',
-    surfaceEdge: 'rgba(15,42,58,0.07)',
-    surfaceShadow: 'rgba(15,42,58,0.04)',
-    line: 'rgba(15,42,58,0.10)',
-    ink: '#0F2A3A',
-    muted: '#35525F',
-    faint: '#4A6472',
-    link: '#085E67',
+    default: false,
+    bg: '#E3EBEA',
+    bgGradient: { colors: ['#C9DDE6', '#D9E6EA', '#E3EBEA'], locations: [0, 0.45, 0.88] },
+    selected: '#FFFFFF',
+    surface: '#F3F7F6',
+    surfaceAlt: '#C9DDE5',
+    surfaceEdge: '#C5D5D8',
+    surfaceShadow: CLEAR,
+    line: '#C5D5D8',
+    ink: '#12303D',
+    muted: '#3D5B67',
+    faint: '#466069',
+    link: '#0C5570',
     headingFamily: undefined,
-    headingWeight: '800',
-    primary: '#0E7C86',
-    primaryPressed: '#0A5F67',
-    onPrimary: '#FFFFFF',
-    primaryPale: '#DDEFF1',
-    primaryPaleText: '#0A5D65',
-    secondaryBg: '#EDF2F5',
-    secondaryText: '#0F2A3A',
-    success: '#24734F',
-    successPressed: '#1B5A3D',
-    onSuccess: '#FFFFFF',
-    successPale: '#DCEEE3',
-    successText: '#1B5E3E',
-    danger: '#B3261E',
-    dangerPressed: '#8E1E18',
-    onDanger: '#FFFFFF',
-    dangerPale: '#F8E1DE',
-    dangerText: '#A3221B',
-    disabledBg: '#DCE5EA',
-    disabledText: '#56707C',
-    warnPale: '#F8E6D6',
-    warnText: '#8A4612',
-    neutralPale: '#EDF2F5',
-    neutralText: '#2D4653',
-    fieldBg: '#F5F8FA',
-    fieldEdge: '#6A8794',
-    placeholder: '#56707C',
-    focusEdge: '#0E7C86',
-    accentTeal: '#0E7C86',
-    accentRust: '#E0603F',
-    scrim: 'rgba(10,30,45,0.45)',
-    skeleton: 'rgba(15,42,58,0.08)',
-    toggleOff: '#6A8794',
-    toggleOn: '#0E7C86',
+    headingWeight: '400',
+    primary: '#F1BA58',
+    primaryPressed: '#E2A740',
+    onPrimary: '#1B2A30',
+    primaryPale: CLEAR,
+    primaryPaleText: '#0C5570',
+    secondaryBg: '#C9DDE5',
+    secondaryText: '#12303D',
+    success: '#1D5C45',
+    successPressed: '#E2A740',
+    onSuccess: '#1B2A30',
+    successPale: '#D3E6DA',
+    successText: '#1D5C45',
+    danger: '#9A2F24',
+    dangerPressed: '#F3DCD6',
+    onDanger: '#9A2F24',
+    dangerPale: '#F3DCD6',
+    dangerText: '#9A2F24',
+    disabledBg: '#CCD8DB',
+    disabledText: '#5B727C',
+    warnPale: '#F3E3C0',
+    warnText: '#6B4708',
+    neutralPale: CLEAR,
+    neutralText: '#3D5B67',
+    fieldBg: CLEAR,
+    fieldEdge: '#607B86',
+    placeholder: '#466069',
+    focusEdge: '#0C5570',
+    accentTeal: '#0C5570',
+    accentRust: '#F1BA58',
+    scrim: 'rgba(18,48,61,0.44)',
+    skeleton: '#CDDCE1',
+    toggleOff: '#607B86',
+    toggleOn: '#0C5570',
     knob: '#FFFFFF',
     keyboardAppearance: 'light',
     radius: RADIUS,
-    chrome: 'rgba(248,251,252,0.74)',
-    chromeSolid: 'rgba(255,255,255,0.96)',
-    chromeEdge: 'rgba(255,255,255,0.75)',
-    chromeHair: 'rgba(15,42,58,0.10)',
-    chromeShadow: 'rgba(15,42,58,0.14)',
+    chrome: '#E3EBEA',
+    chromeSolid: '#E3EBEA',
+    chromeEdge: '#C5D5D8',
+    chromeHair: '#C5D5D8',
+    chromeShadow: CLEAR,
     chromeTint: 'light',
-    tabSelected: '#DDEFF1',
-    tabIcon: '#35525F',
-    tabIconOn: '#0A5D65',
-    navSelectedDot: '#E0603F',
-    veil: 'rgba(255,255,255,0.10)',
-    glass: 'rgba(255,255,255,0.20)',
-    glassBed: 'rgba(255,255,255,0.46)',
-    glassBandWidth: 7,
-    glassStrong: 'rgba(255,255,255,0.34)',
-    glassFlat: 'rgba(255,255,255,0.72)',
-    glassStrongFlat: 'rgba(255,255,255,0.86)',
-    rowGlass: 'rgba(255,255,255,0.12)',
-    fieldGlass: 'rgba(255,255,255,0.30)',
-    rimA: 'rgba(255,255,255,0.90)',
-    rimB: 'rgba(255,255,255,0.18)',
-    rimEnd: 'rgba(255,255,255,0.45)',
-    sheen: 'rgba(255,255,255,0.30)',
-    glassShadow: 'rgba(10,40,60,0.18)',
-    glassBlurIntensity: 70,
-    glassMuted: '#1E3A48',
-    amount: '#0F2A3A',
-    accent: '#06444A',
-    primaryGlass: 'rgba(6,74,81,0.26)',
-    primaryGlassCore: 'rgba(6,74,81,0.80)',
-    successGlass: 'rgba(36,115,79,0.26)',
-    successGlassCore: 'rgba(27,90,61,0.88)',
-    secondaryGlass: 'rgba(255,255,255,0.12)',
-    secondaryGlassCore: 'rgba(255,255,255,0.42)',
-    photoSecondaryGlass: 'rgba(255,255,255,0.22)',
-    photoSecondaryGlassCore: 'rgba(255,255,255,0.68)',
-    dangerOnGlass: '#8E1E18',
-    chipInPanel: 'rgba(255,255,255,0.30)',
-    chipInPanelLine: 'rgba(15,42,58,0.16)',
-    chipOwnerText: '#084A50',
-    onPrimaryGlass: '#FFFFFF',
-    onSecondaryGlass: '#0F2A3A',
-    buttonSpecular: 'rgba(255,255,255,0.28)',
-    buttonRim: 'rgba(255,255,255,0.60)',
-    buttonShadow: 'rgba(10,40,60,0.20)',
-    buttonPressLift: 'rgba(255,255,255,0.10)',
-    glassTabSelected: 'rgba(255,255,255,0.55)',
-    glassTabOn: '#0A5D65',
-    glassChipProgress: 'rgba(221,239,241,0.85)',
-    glassChipProgressText: '#0A5D65',
-    glassChipDone: 'rgba(220,238,227,0.85)',
-    glassChipDoneText: '#1B5E3E',
-    glassChipWait: 'rgba(248,230,214,0.90)',
-    glassChipWaitText: '#8A4612',
-    haloLight: 'rgb(255,255,255)',
-    haloDark: 'rgb(0,36,42)',
-    glassBandFade: 'rgb(255,255,255)',
+    tabSelected: CLEAR,
+    tabIcon: '#466069',
+    tabIconOn: '#0C5570',
+    navSelectedDot: '#0C5570',
+    veil: CLEAR,
+    glass: CLEAR,
+    glassBed: CLEAR,
+    glassBandWidth: 0,
+    glassStrong: '#F3F7F6',
+    glassFlat: CLEAR,
+    glassStrongFlat: '#F3F7F6',
+    rowGlass: CLEAR,
+    fieldGlass: CLEAR,
+    rimA: CLEAR,
+    rimB: CLEAR,
+    rimEnd: CLEAR,
+    sheen: CLEAR,
+    glassShadow: FLOAT_SHADOW,
+    glassBlurIntensity: 0,
+    glassMuted: '#3D5B67',
+    amount: '#0C5570',
+    accent: '#0C5570',
+    primaryGlass: '#F1BA58',
+    primaryGlassCore: '#F1BA58',
+    successGlass: '#F1BA58',
+    successGlassCore: '#F1BA58',
+    secondaryGlass: CLEAR,
+    secondaryGlassCore: CLEAR,
+    photoSecondaryGlass: CLEAR,
+    photoSecondaryGlassCore: CLEAR,
+    dangerOnGlass: '#9A2F24',
+    chipInPanel: CLEAR,
+    chipInPanelLine: '#C5D5D8',
+    chipOwnerText: '#0C5570',
+    onPrimaryGlass: '#1B2A30',
+    onSecondaryGlass: '#12303D',
+    buttonSpecular: CLEAR,
+    buttonRim: CLEAR,
+    buttonShadow: CLEAR,
+    buttonPressLift: '#C9DDE5',
+    glassTabSelected: '#FFFFFF',
+    glassTabOn: '#0C5570',
+    glassChipProgress: CLEAR,
+    glassChipProgressText: '#0C5570',
+    glassChipDone: '#D3E6DA',
+    glassChipDoneText: '#1D5C45',
+    glassChipWait: '#F3E3C0',
+    glassChipWaitText: '#6B4708',
+    haloLight: CLEAR,
+    haloDark: CLEAR,
+    glassBandFade: 'rgb(227,235,234)',
     ...COMMON,
   },
-  A: {
-    id: 'A',
-    name: '깊은 밤',
+  // B 노을 (.E): 위 남은 금빛 → 아래 푸른 어스름, 호박색 긴 버튼, 금액 저녁 남색. 굵기는 낮과 같음
+  dusk: {
+    id: 'dusk',
+    name: '노을',
+    isDark: false,
+    statusBar: 'dark',
+    default: false,
+    bg: '#BFC7D7',
+    bgGradient: { colors: ['#E9D7B0', '#DCD3C1', '#C9CDD3', '#BFC7D7'], locations: [0, 0.34, 0.6, 0.9] },
+    selected: '#F3F3F1',
+    surface: '#ECEAE6',
+    surfaceAlt: '#B0B8CB',
+    surfaceEdge: '#A6AFC3',
+    surfaceShadow: CLEAR,
+    line: '#A6AFC3',
+    ink: '#232A3D',
+    muted: '#434A5B',
+    faint: '#454C5E',
+    link: '#2F3F74',
+    headingFamily: undefined,
+    headingWeight: '400',
+    primary: '#E0A243',
+    primaryPressed: '#CF8F2F',
+    onPrimary: '#241F1C',
+    primaryPale: CLEAR,
+    primaryPaleText: '#2F3F74',
+    secondaryBg: '#B0B8CB',
+    secondaryText: '#232A3D',
+    success: '#1C4C3A',
+    successPressed: '#CF8F2F',
+    onSuccess: '#241F1C',
+    successPale: '#CFDDD0',
+    successText: '#1C4C3A',
+    danger: '#84261F',
+    dangerPressed: '#ECD5CD',
+    onDanger: '#84261F',
+    dangerPale: '#ECD5CD',
+    dangerText: '#84261F',
+    disabledBg: '#B3BAC9',
+    disabledText: '#4F5769',
+    warnPale: '#F0DCB0',
+    warnText: '#5A3A08',
+    neutralPale: CLEAR,
+    neutralText: '#434A5B',
+    fieldBg: CLEAR,
+    fieldEdge: '#646D84',
+    placeholder: '#454C5E',
+    focusEdge: '#2F3F74',
+    accentTeal: '#2F3F74',
+    accentRust: '#E0A243',
+    scrim: 'rgba(35,42,61,0.48)',
+    skeleton: '#B6BFD0',
+    toggleOff: '#646D84',
+    toggleOn: '#2F3F74',
+    knob: '#FFFFFF',
+    keyboardAppearance: 'light',
+    radius: RADIUS,
+    chrome: '#BFC7D7',
+    chromeSolid: '#BFC7D7',
+    chromeEdge: '#A6AFC3',
+    chromeHair: '#A6AFC3',
+    chromeShadow: CLEAR,
+    chromeTint: 'light',
+    tabSelected: CLEAR,
+    tabIcon: '#454C5E',
+    tabIconOn: '#2F3F74',
+    navSelectedDot: '#2F3F74',
+    veil: CLEAR,
+    glass: CLEAR,
+    glassBed: CLEAR,
+    glassBandWidth: 0,
+    glassStrong: '#ECEAE6',
+    glassFlat: CLEAR,
+    glassStrongFlat: '#ECEAE6',
+    rowGlass: CLEAR,
+    fieldGlass: CLEAR,
+    rimA: CLEAR,
+    rimB: CLEAR,
+    rimEnd: CLEAR,
+    sheen: CLEAR,
+    glassShadow: FLOAT_SHADOW,
+    glassBlurIntensity: 0,
+    glassMuted: '#434A5B',
+    amount: '#2F3F74',
+    accent: '#2F3F74',
+    primaryGlass: '#E0A243',
+    primaryGlassCore: '#E0A243',
+    successGlass: '#E0A243',
+    successGlassCore: '#E0A243',
+    secondaryGlass: CLEAR,
+    secondaryGlassCore: CLEAR,
+    photoSecondaryGlass: CLEAR,
+    photoSecondaryGlassCore: CLEAR,
+    dangerOnGlass: '#84261F',
+    chipInPanel: CLEAR,
+    chipInPanelLine: '#A6AFC3',
+    chipOwnerText: '#2F3F74',
+    onPrimaryGlass: '#241F1C',
+    onSecondaryGlass: '#232A3D',
+    buttonSpecular: CLEAR,
+    buttonRim: CLEAR,
+    buttonShadow: CLEAR,
+    buttonPressLift: '#B0B8CB',
+    glassTabSelected: '#F3F3F1',
+    glassTabOn: '#2F3F74',
+    glassChipProgress: CLEAR,
+    glassChipProgressText: '#2F3F74',
+    glassChipDone: '#CFDDD0',
+    glassChipDoneText: '#1C4C3A',
+    glassChipWait: '#F0DCB0',
+    glassChipWaitText: '#5A3A08',
+    haloLight: CLEAR,
+    haloDark: CLEAR,
+    glassBandFade: 'rgb(191,199,215)',
+    ...COMMON,
+  },
+  // B 밤 (.B): 짙은 남색 한 색, 등불색 긴 버튼·금액, 큰 글자 가늘게(300)
+  night: {
+    id: 'night',
+    name: '밤',
     isDark: true,
     statusBar: 'light',
     default: false,
-    bg: '#0A0C16',
-    surface: '#151827',
-    surfaceAlt: '#1D2135',
-    surfaceEdge: 'rgba(255,255,255,0.07)',
-    surfaceShadow: 'rgba(0,0,0,0)',
-    line: 'rgba(255,255,255,0.08)',
-    ink: '#F2F3F8',
-    muted: '#BAC0D2',
-    faint: '#A3A9BE',
-    link: '#F7D98A',
+    bg: '#122028',
+    bgGradient: { colors: ['#122028', '#122028'], locations: [0, 1] },
+    selected: '#283C46',
+    surface: '#1B2C35',
+    surfaceAlt: '#1F3039',
+    surfaceEdge: '#2A3E48',
+    surfaceShadow: CLEAR,
+    line: '#2A3E48',
+    ink: '#F0EBE0',
+    muted: '#A3B3B8',
+    faint: '#94A6AC',
+    link: '#EEBF7C',
     headingFamily: undefined,
-    headingWeight: '800',
-    primary: '#F2C14E',
-    primaryPressed: '#D9A93A',
-    onPrimary: '#1A1405',
-    primaryPale: 'rgba(242,193,78,0.14)',
-    primaryPaleText: '#F7D98A',
-    secondaryBg: '#1D2135',
-    secondaryText: '#F2F3F8',
-    success: '#4CC38F',
-    successPressed: '#3BAA7A',
-    onSuccess: '#0E2A1D',
-    successPale: 'rgba(76,195,143,0.14)',
-    successText: '#8FE3BD',
-    danger: '#FF6B81',
-    dangerPressed: '#F0566E',
-    onDanger: '#2A0A18',
-    dangerPale: 'rgba(255,107,129,0.14)',
-    dangerText: '#FFA3B1',
-    disabledBg: '#23273A',
-    disabledText: '#9097AC',
-    warnPale: 'rgba(255,177,92,0.12)',
-    warnText: '#FFD7A0',
-    neutralPale: 'rgba(255,255,255,0.08)',
-    neutralText: '#D5D9E6',
-    fieldBg: '#1D2135',
-    fieldEdge: '#6E7697',
-    placeholder: '#A3A9BE',
-    focusEdge: '#F2C14E',
-    accentTeal: '#F7D98A',
-    accentRust: '#F2C14E',
-    scrim: 'rgba(0,0,0,0.60)',
-    skeleton: 'rgba(255,255,255,0.10)',
-    toggleOff: '#6E7697',
-    toggleOn: '#F2C14E',
-    knob: '#FFFFFF',
+    headingWeight: '300',
+    primary: '#EEBF7C',
+    primaryPressed: '#DCAB64',
+    onPrimary: '#1A2023',
+    primaryPale: CLEAR,
+    primaryPaleText: '#EEBF7C',
+    secondaryBg: '#1F3039',
+    secondaryText: '#F0EBE0',
+    success: '#A3CFB5',
+    successPressed: '#DCAB64',
+    onSuccess: '#1A2023',
+    successPale: '#23403A',
+    successText: '#A3CFB5',
+    danger: '#F2A594',
+    dangerPressed: '#43302F',
+    onDanger: '#F2A594',
+    dangerPale: '#43302F',
+    dangerText: '#F2A594',
+    disabledBg: '#24353E',
+    disabledText: '#8397A0',
+    warnPale: '#3D3A2C',
+    warnText: '#ECCB8F',
+    neutralPale: CLEAR,
+    neutralText: '#A3B3B8',
+    fieldBg: CLEAR,
+    fieldEdge: '#6F858E',
+    placeholder: '#94A6AC',
+    focusEdge: '#EEBF7C',
+    accentTeal: '#EEBF7C',
+    accentRust: '#EEBF7C',
+    scrim: 'rgba(5,11,15,0.64)',
+    skeleton: '#1D2F39',
+    toggleOff: '#6F858E',
+    toggleOn: '#EEBF7C',
+    knob: '#122028',
     keyboardAppearance: 'dark',
     radius: RADIUS,
-    chrome: 'rgba(20,23,38,0.76)',
-    chromeSolid: 'rgba(21,24,39,0.96)',
-    chromeEdge: 'rgba(255,255,255,0.12)',
-    chromeHair: 'rgba(0,0,0,0.40)',
-    chromeShadow: 'rgba(0,0,0,0.45)',
+    chrome: '#122028',
+    chromeSolid: '#122028',
+    chromeEdge: '#2A3E48',
+    chromeHair: '#2A3E48',
+    chromeShadow: CLEAR,
     chromeTint: 'dark',
-    tabSelected: 'rgba(255,255,255,0.12)',
-    tabIcon: '#CDD2E0',
-    tabIconOn: '#F7D98A',
-    navSelectedDot: '#FF6B81',
-    veil: 'rgba(10,12,22,0.30)',
-    glass: 'rgba(16,18,32,0.26)',
-    glassBed: 'rgba(16,18,32,0.59)',
-    glassBandWidth: 7,
-    glassStrong: 'rgba(16,18,32,0.40)',
-    glassFlat: 'rgba(21,24,39,0.78)',
-    glassStrongFlat: 'rgba(21,24,39,0.90)',
-    rowGlass: 'rgba(255,255,255,0.04)',
-    fieldGlass: 'rgba(16,18,32,0.30)',
-    rimA: 'rgba(255,255,255,0.45)',
-    rimB: 'rgba(255,255,255,0.06)',
-    rimEnd: 'rgba(255,255,255,0.22)',
-    sheen: 'rgba(255,255,255,0.10)',
-    glassShadow: 'rgba(0,0,0,0.45)',
-    glassBlurIntensity: 70,
-    glassMuted: '#E4E7F0',
-    amount: '#FFFFFF',
-    accent: '#FBE3A6',
-    primaryGlass: 'rgba(242,193,78,0.26)',
-    primaryGlassCore: 'rgba(242,193,78,0.62)',
-    successGlass: 'rgba(76,195,143,0.26)',
-    successGlassCore: 'rgba(76,195,143,0.80)',
-    secondaryGlass: 'rgba(16,18,32,0.10)',
-    secondaryGlassCore: 'rgba(16,18,32,0.52)',
-    photoSecondaryGlass: 'rgba(16,18,32,0.24)',
-    photoSecondaryGlassCore: 'rgba(16,18,32,0.64)',
-    dangerOnGlass: '#FFC2CB',
-    chipInPanel: 'rgba(255,255,255,0.08)',
-    chipInPanelLine: 'rgba(255,255,255,0.18)',
-    chipOwnerText: '#FFF0C8',
-    onPrimaryGlass: '#1A1405',
-    onSecondaryGlass: '#FFFFFF',
-    buttonSpecular: 'rgba(255,255,255,0.14)',
-    buttonRim: 'rgba(255,255,255,0.32)',
-    buttonShadow: 'rgba(0,0,0,0.40)',
-    buttonPressLift: 'rgba(255,255,255,0.10)',
-    glassTabSelected: 'rgba(255,255,255,0.10)',
-    glassTabOn: '#FFF0C8',
-    glassChipProgress: 'rgba(242,193,78,0.12)',
-    glassChipProgressText: '#FFF0C8',
-    glassChipDone: 'rgba(76,195,143,0.12)',
-    glassChipDoneText: '#DAFAEA',
-    glassChipWait: 'rgba(255,177,92,0.12)',
-    glassChipWaitText: '#FFEEDA',
-    haloLight: 'rgb(255,240,200)',
-    haloDark: 'rgb(6,8,18)',
-    glassBandFade: 'rgb(10,12,22)',
-    ...COMMON,
-  },
-  B: {
-    id: 'B',
-    name: '종이 위 유리',
-    isDark: false,
-    statusBar: 'dark',
-    default: false,
-    bg: '#F5F0E6',
-    surface: '#FFFDF8',
-    surfaceAlt: '#EFE8DC',
-    surfaceEdge: 'rgba(32,34,31,0.07)',
-    surfaceShadow: 'rgba(32,34,31,0.04)',
-    line: 'rgba(32,34,31,0.10)',
-    ink: '#20221F',
-    muted: '#5B554B',
-    faint: '#5D564B',
-    link: '#8F3526',
-    headingFamily: 'serif',
-    headingWeight: '700',
-    primary: '#B84731',
-    primaryPressed: '#8F3526',
-    onPrimary: '#FFFFFF',
-    primaryPale: '#F5E1D8',
-    primaryPaleText: '#8F3526',
-    secondaryBg: '#EFE8DC',
-    secondaryText: '#20221F',
-    success: '#24734F',
-    successPressed: '#1B5A3D',
-    onSuccess: '#FFFFFF',
-    successPale: '#E1EDE3',
-    successText: '#1F5A3F',
-    danger: '#B3261E',
-    dangerPressed: '#8E1E18',
-    onDanger: '#FFFFFF',
-    dangerPale: '#F9E3E0',
-    dangerText: '#A3221B',
-    disabledBg: '#E6DFD3',
-    disabledText: '#6B6458',
-    warnPale: '#F6E7D2',
-    warnText: '#7F4F1D',
-    neutralPale: '#EFE8DC',
-    neutralText: '#4A453D',
-    fieldBg: '#FAF6EE',
-    fieldEdge: '#7E7668',
-    placeholder: '#6B6458',
-    focusEdge: '#B84731',
-    accentTeal: '#2F7F7A',
-    accentRust: '#B84731',
-    scrim: 'rgba(32,34,31,0.40)',
-    skeleton: 'rgba(32,34,31,0.07)',
-    toggleOff: '#7E7668',
-    toggleOn: '#B84731',
-    knob: '#FFFFFF',
-    keyboardAppearance: 'light',
-    radius: RADIUS,
-    chrome: 'rgba(250,246,238,0.76)',
-    chromeSolid: 'rgba(255,253,248,0.96)',
-    chromeEdge: 'rgba(255,255,255,0.75)',
-    chromeHair: 'rgba(32,34,31,0.10)',
-    chromeShadow: 'rgba(110,80,40,0.14)',
-    chromeTint: 'light',
-    tabSelected: '#F5E1D8',
-    tabIcon: '#5B554B',
-    tabIconOn: '#8F3526',
-    navSelectedDot: '#B84731',
-    // v4c 유리 (B는 design 확인 대기: docs/02_디자인/글래스_v4_B값_요청.md)
-    veil: 'rgba(255,252,245,0.10)',
-    glass: 'rgba(255,252,245,0.20)',
-    glassBed: 'rgba(255,252,245,0.46)',
-    glassBandWidth: 7,
-    glassStrong: 'rgba(255,252,245,0.34)',
-    glassFlat: 'rgba(255,253,248,0.72)',
-    glassStrongFlat: 'rgba(255,253,248,0.86)',
-    rowGlass: 'rgba(255,252,245,0.12)',
-    fieldGlass: 'rgba(255,252,245,0.30)',
-    rimA: 'rgba(255,255,255,0.90)',
-    rimB: 'rgba(255,255,255,0.18)',
-    rimEnd: 'rgba(255,255,255,0.45)',
-    sheen: 'rgba(255,255,255,0.30)',
-    glassShadow: 'rgba(110,80,40,0.18)',
-    glassBlurIntensity: 70,
-    glassMuted: '#3A362F',
-    amount: '#20221F',
-    accent: '#8F3526',
-    primaryGlass: 'rgba(143,53,38,0.26)',
-    primaryGlassCore: 'rgba(143,53,38,0.86)',
-    successGlass: 'rgba(36,115,79,0.26)',
-    successGlassCore: 'rgba(27,90,61,0.88)',
-    secondaryGlass: 'rgba(255,252,245,0.12)',
-    secondaryGlassCore: 'rgba(255,252,245,0.40)',
-    photoSecondaryGlass: 'rgba(255,252,245,0.22)',
-    photoSecondaryGlassCore: 'rgba(255,252,245,0.68)',
-    dangerOnGlass: '#8E1E18',
-    chipInPanel: 'rgba(255,252,245,0.30)',
-    chipInPanelLine: 'rgba(32,34,31,0.16)',
-    chipOwnerText: '#7A2A1E',
-    onPrimaryGlass: '#FFFFFF',
-    onSecondaryGlass: '#20221F',
-    buttonSpecular: 'rgba(255,255,255,0.28)',
-    buttonRim: 'rgba(255,255,255,0.60)',
-    buttonShadow: 'rgba(110,80,40,0.20)',
-    buttonPressLift: 'rgba(255,255,255,0.10)',
-    glassTabSelected: 'rgba(255,252,245,0.55)',
-    glassTabOn: '#8F3526',
-    glassChipProgress: 'rgba(245,225,216,0.85)',
-    glassChipProgressText: '#8F3526',
-    glassChipDone: 'rgba(225,237,227,0.85)',
-    glassChipDoneText: '#1F5A3F',
-    glassChipWait: 'rgba(246,231,210,0.90)',
-    glassChipWaitText: '#7F4F1D',
-    haloLight: 'rgb(255,255,255)',
-    haloDark: 'rgb(40,24,16)',
-    glassBandFade: 'rgb(255,252,245)',
+    tabSelected: CLEAR,
+    tabIcon: '#94A6AC',
+    tabIconOn: '#EEBF7C',
+    navSelectedDot: '#EEBF7C',
+    veil: CLEAR,
+    glass: CLEAR,
+    glassBed: CLEAR,
+    glassBandWidth: 0,
+    glassStrong: '#1B2C35',
+    glassFlat: CLEAR,
+    glassStrongFlat: '#1B2C35',
+    rowGlass: CLEAR,
+    fieldGlass: CLEAR,
+    rimA: CLEAR,
+    rimB: CLEAR,
+    rimEnd: CLEAR,
+    sheen: CLEAR,
+    glassShadow: FLOAT_SHADOW,
+    glassBlurIntensity: 0,
+    glassMuted: '#A3B3B8',
+    amount: '#EEBF7C',
+    accent: '#EEBF7C',
+    primaryGlass: '#EEBF7C',
+    primaryGlassCore: '#EEBF7C',
+    successGlass: '#EEBF7C',
+    successGlassCore: '#EEBF7C',
+    secondaryGlass: CLEAR,
+    secondaryGlassCore: CLEAR,
+    photoSecondaryGlass: CLEAR,
+    photoSecondaryGlassCore: CLEAR,
+    dangerOnGlass: '#F2A594',
+    chipInPanel: CLEAR,
+    chipInPanelLine: '#2A3E48',
+    chipOwnerText: '#EEBF7C',
+    onPrimaryGlass: '#1A2023',
+    onSecondaryGlass: '#F0EBE0',
+    buttonSpecular: CLEAR,
+    buttonRim: CLEAR,
+    buttonShadow: CLEAR,
+    buttonPressLift: '#1F3039',
+    glassTabSelected: '#283C46',
+    glassTabOn: '#EEBF7C',
+    glassChipProgress: CLEAR,
+    glassChipProgressText: '#EEBF7C',
+    glassChipDone: '#23403A',
+    glassChipDoneText: '#A3CFB5',
+    glassChipWait: '#3D3A2C',
+    glassChipWaitText: '#ECCB8F',
+    haloLight: CLEAR,
+    haloDark: CLEAR,
+    glassBandFade: 'rgb(18,32,40)',
     ...COMMON,
   },
 };
 
-/** 설정 화면 카드 순서: 기본(C) 먼저 */
-export const THEME_ORDER: ThemeId[] = ['C', 'A', 'B'];
-export const DEFAULT_THEME_ID: ThemeId = 'C';
+/** 설정 화면 테마 칸 순서: 휴대폰 따라가기(기본) 먼저 */
+export const THEME_ORDER: ThemeId[] = ['day', 'dusk', 'night'];
+export const THEME_MODE_ORDER: ThemeMode[] = ['system', 'day', 'dusk', 'night'];
+export const DEFAULT_THEME_MODE: ThemeMode = 'system';
+/** 휴대폰 모드를 모를 때(첫 그림·테스트) 쓰는 테마 */
+export const DEFAULT_THEME_ID: ThemeId = 'day';
+/** 옛 키 그대로 쓴다. 값만 새 이름(system·day·dusk·night)으로 바뀌고, 옛 값은 읽을 때 옮긴다 */
 export const THEME_STORAGE_KEY = 'moyeogo.theme.v1';
+
+export const THEME_MODE_LABEL: Record<ThemeMode, string> = { system: '휴대폰 따라가기', day: '낮', dusk: '노을', night: '밤' };
+
+/**
+ * 옛 테마 값 → 새 테마 선택 (261222_52 매핑).
+ *  C 맑은 바다(옛 기본) → system(휴대폰 따라가기, 새 기본) / A 깊은 밤 → night / B 종이 위 유리(밝은 색) → day.
+ *  새 값은 그대로, 그 밖의 값·없음 → system.
+ */
+export const LEGACY_THEME_MAP: Readonly<Record<string, ThemeMode>> = { C: 'system', A: 'night', B: 'day' };
+
+export function parseThemeMode(value: unknown): ThemeMode {
+  if (value === 'system' || value === 'day' || value === 'dusk' || value === 'night') return value;
+  if (typeof value === 'string' && Object.prototype.hasOwnProperty.call(LEGACY_THEME_MAP, value)) return LEGACY_THEME_MAP[value];
+  return DEFAULT_THEME_MODE;
+}
+
+/** 저장값을 읽어 새 선택값과 "다시 저장해야 하는지"(옛 값·깨진 값)를 돌려준다 */
+export function migrateStoredThemeMode(value: unknown): { mode: ThemeMode; rewrite: boolean } {
+  const mode = parseThemeMode(value);
+  const rewrite = value !== null && value !== undefined && value !== mode;
+  return { mode, rewrite };
+}
+
+/** 선택값 + 휴대폰 모드 → 실제 테마. system: 어두움 → 밤, 그 밖(밝음·모름) → 낮 */
+export function resolveThemeId(mode: ThemeMode, colorScheme: string | null | undefined): ThemeId {
+  if (mode !== 'system') return mode;
+  return colorScheme === 'dark' ? 'night' : 'day';
+}
+
+/** 옛 이름 호환: 테마 id만 받는 곳 */
+export function parseThemeId(value: unknown): ThemeId {
+  return resolveThemeId(parseThemeMode(value), null);
+}
+
+/** B안 규격 1-3: 사진이 없는 자리의 하늘 (고정 색, 시각 계산 없음). Theme 키가 아니라 테마별 상수 */
+export const NO_PHOTO_SKY: Record<ThemeId, ThemeGradient> = {
+  day: {
+    colors: ['#5F9DBB', '#86B6CB', '#B3D2DC', '#E4EEEC', '#4F8C9F', '#7FB0BE', 'rgba(180,210,220,0.75)', 'rgba(217,230,234,0)'],
+    locations: [0, 0.26, 0.5, 0.659, 0.661, 0.8, 0.92, 1],
+  },
+  dusk: {
+    colors: ['#8F9BB6', '#A9B0BF', '#CDC5B3', '#E8C98A', '#F5DBA0', '#56637F', '#8491AB', 'rgba(172,180,197,0.75)', 'rgba(203,207,210,0)'],
+    locations: [0, 0.22, 0.42, 0.57, 0.659, 0.661, 0.78, 0.91, 1],
+  },
+  night: {
+    colors: ['#182B38', '#26414F', '#3A5160', '#6D6A72', '#B08D72', '#D6B078', '#0F1D25', '#152A34', '#122028'],
+    locations: [0, 0.22, 0.38, 0.52, 0.61, 0.66, 0.662, 0.8, 1],
+  },
+};
 
 /** 사진 위 글자 덮개 — 테마와 무관하게 고정 */
 export const photoOverlay = { bg: 'rgba(0,0,0,0.55)', text: '#FFFFFF' } as const;
 
 /**
- * 사진 유리 카드 위 테마 (로그인·가입·비밀번호 찾기, 구성안 §5).
- * 글자·상태색은 어두운 바탕용(A), 글자는 흰색(photoText), 입력칸은 흰 92% + 진한 글자(C 입력 색), 주 버튼은 고른 테마 색.
- * 테마마다 한 번만 만들어 같은 객체를 돌려준다(스타일 캐시 열쇠).
+ * 로그인·가입·비밀번호 찾기 테마. 옛 유리안은 사진 전체 배경 위 흰 글자 카드였지만,
+ * B안(규격 8-15)은 같은 바탕 그라데이션 위 보통 글자라 고른 테마를 그대로 쓴다. 키는 사용처 호환으로 남김.
  */
-function makePhotoCardTheme(base: Theme): Theme {
-  const dark = themes.A;
-  const light = themes.C;
-  return {
-    ...dark,
-    id: base.id,
-    name: base.name,
-    default: base.default,
-    statusBar: 'light',
-    ink: base.photoText,
-    muted: base.photoText,
-    faint: base.photoText,
-    link: base.photoText,
-    headingFamily: base.headingFamily,
-    headingWeight: base.headingWeight,
-    primary: base.primary,
-    primaryPressed: base.primaryPressed,
-    onPrimary: base.onPrimary,
-    fieldBg: base.photoPill,
-    // 로그인 입력칸은 흰 입력칸 그대로(진한 글자) — 유리 입력칸(field)도 같은 흰 바탕
-    fieldGlass: base.photoPill,
-    fieldEdge: light.fieldEdge,
-    fieldText: light.ink,
-    placeholder: light.placeholder,
-    focusEdge: light.focusEdge,
-    keyboardAppearance: 'light',
-  };
+export const photoCardThemes: Record<ThemeId, Theme> = themes;
+
+/**
+ * B안 규격 §5: 사진(또는 하늘) 위 머리줄이 읽히게 위쪽에 까는 그늘. 사진 위 고정 색.
+ * 261223_56 (재점검 1, 하늘처럼 위가 밝은 사진): 맨 위 .60 → 머리줄 아래 끝(상태바+48) .55 → 그 아래 72에 걸쳐 0.
+ * 가운데 자리(locations[1])는 상태바 높이에 따라 TopShade가 다시 계산한다. 새하얀 사진에서도 #FFFFFF 글자 4.8
+ */
+export const PHOTO_TOP_SHADE: ThemeGradient = { colors: ['rgba(0,0,0,0.6)', 'rgba(0,0,0,0.55)', 'rgba(0,0,0,0)'], locations: [0, 0.4, 1] };
+/** 261223_56: 사진 위 머리줄 글자·아이콘(로고·종·뒤로·⋯) — 세 테마 모두 흰색 */
+export const PHOTO_CHROME_TEXT = '#FFFFFF';
+/** B안 규격 8-3: 사진 모아보기 칸의 "대표"·"나만 보기" 글자 뒤 아래쪽 그늘 (검정 0 → .5, 위→아래) */
+/** 261223_55 (점검 1-4): 칸 아래 40%에 검정 0 → .72 — 밝은 사진 위 "나만 보기"도 4.5 이상 */
+export const PHOTO_BADGE_SHADE: ThemeGradient = { colors: ['rgba(0,0,0,0)', 'rgba(0,0,0,0.72)'], locations: [0, 1] };
+/** 261223_55 (점검 1-5): 밤 내기 그림 뒤 판. 그림 선(betLadderLine 등)이 세 테마 공용이라 밤에만 깐다 */
+export const BET_PLATE = '#C9D2D5';
+/** 사진 칸 배지 글자(그늘 위) */
+export const PHOTO_BADGE_TEXT = '#FFFFFF';
+
+const photoChromeCache = new WeakMap<Theme, Theme>();
+/**
+ * 사진 위 머리줄(로고·종·뒤로·⋯)용 테마: 글자·아이콘을 PHOTO_CHROME_TEXT(#FFFFFF, 261223_56)로.
+ * 테마마다 한 객체만 만들어 makeStyleHook 캐시가 그대로 듣게 한다.
+ */
+export function photoChromeTheme(t: Theme): Theme {
+  let derived = photoChromeCache.get(t);
+  if (!derived) {
+    derived = { ...t, ink: PHOTO_CHROME_TEXT, onSecondaryGlass: PHOTO_CHROME_TEXT, statusBar: 'light' };
+    photoChromeCache.set(t, derived);
+  }
+  return derived;
 }
 
-export const photoCardThemes: Record<ThemeId, Theme> = {
-  A: makePhotoCardTheme(themes.A),
-  B: makePhotoCardTheme(themes.B),
-  C: makePhotoCardTheme(themes.C),
-};
-
-export function parseThemeId(value: unknown): ThemeId {
-  return value === 'A' || value === 'B' || value === 'C' ? value : DEFAULT_THEME_ID;
-}
+/**
+ * 간편 로그인 버튼 색 (규격 8-15, 261222_54c): 두 회사가 정한 색·표식 규칙 그대로. 테마 색으로 바꾸지 않는다.
+ * 카카오 로그인 디자인 가이드(노랑 #FEE500, 표식·글자 #000000 85%), Google 로그인 브랜딩(흰 바탕, #747775 테두리, #1F1F1F 글자, 4색 G)
+ */
+export const SOCIAL_BRAND = {
+  kakao: { bg: '#FEE500', text: 'rgba(0,0,0,0.85)', mark: '#000000' },
+  google: { bg: '#FFFFFF', edge: '#747775', text: '#1F1F1F', mark: '#4285F4' },
+} as const;

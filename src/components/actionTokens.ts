@@ -3,7 +3,7 @@
 export const ACTION = {
   /** 폭 전체 주 버튼 (원칙 1) */
   primaryHeight: 54,
-  primaryFontSize: 16,
+  primaryFontSize: 17, // B안 규격 4-1: 긴 버튼 17/600
   primaryIconSize: 20,
   primaryGapBelow: 14,
   /** 빠른 메뉴 칸 (원칙 2·11) */
@@ -20,7 +20,7 @@ export const ACTION = {
   quickGapBelow: 14,
   /** 하나뿐인 보조 동작 = 작은 유리 버튼 (원칙 5) */
   smallHeight: 44,
-  smallFontSize: 14,
+  smallFontSize: 15, // B안 규격 4-1: 작은 글자 버튼 15
   smallIconSize: 18,
   /** 머리줄 ⋯ 원 (원칙 6) */
   moreSize: 44,

@@ -31,11 +31,11 @@ function seoulTodayUtc(now: Date): number {
   return Date.UTC(part('year'), part('month') - 1, part('day'));
 }
 
-const ORDINAL_DAY = ['첫날', '둘째 날', '셋째 날', '넷째 날', '다섯째 날', '여섯째 날', '일곱째 날', '여덟째 날', '아홉째 날', '열째 날'];
+const ORDINAL_DAY = ['첫째 날', '둘째 날', '셋째 날', '넷째 날', '다섯째 날', '여섯째 날', '일곱째 날', '여덟째 날', '아홉째 날', '열째 날'];
 const COUNT_WORD = ['', '한', '두', '세', '네', '다섯', '여섯', '일곱', '여덟', '아홉', '열'];
 const WEEKDAY = ['일요일', '월요일', '화요일', '수요일', '목요일', '금요일', '토요일'];
 
-/** 1 → 첫날, 2 → 둘째 날 … (11부터 "11일째") */
+/** 1 → 첫째 날, 2 → 둘째 날 … (11부터 "11일째") */
 export function ordinalDay(n: number): string {
   return ORDINAL_DAY[n - 1] ?? `${n}일째`;
 }

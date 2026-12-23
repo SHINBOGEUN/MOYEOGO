@@ -1,4 +1,5 @@
 import type { Group, Trip, TripPhoto } from '../domain/models';
+import { reconcilePhotoNote } from '../domain/photoNote.ts';
 
 export function isTripPhotoDraft(photo: TripPhoto) {
   return photo.version === undefined && !photo.storageKey && Boolean(photo.uri);
@@ -82,8 +83,10 @@ function preserveTripPhotoUris(remoteTrip: Trip, localTrip?: Trip): Trip {
   const photos = [
     ...remotePhotos.map((photo) => {
       const localPhoto = localPhotos.get(photo.id);
-      return localPhoto?.uri && (isSameSharedPhoto(localPhoto, photo) ||
+      const withUri = localPhoto?.uri && (isSameSharedPhoto(localPhoto, photo) ||
         (!photo.storageKey && isTripPhotoDraft(localPhoto))) ? { ...photo, uri: localPhoto.uri } : photo;
+      // 모임 전체 기록에는 한마디·날짜가 없다: 이 폰의 값과 저장 대기를 그대로 둔다(정규화 스냅샷이 나중에 맞춤).
+      return localPhoto ? reconcilePhotoNote(withUri, localPhoto, false) : withUri;
     }),
     ...localTrip.photos.filter((photo) => isTripPhotoDraft(photo) && !remotePhotoIds.has(photo.id)),
   ];

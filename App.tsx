@@ -136,6 +136,8 @@ import {
   isKnownSharedGroup, mergeRemoteTripSyncSnapshot, mergeTripExpenses, preserveTripSyncEntities,
   separateCachedSharedGroupExpenses, setTripExpenseDraft,
 } from './src/domain/tripSyncMapping';
+import { hasPendingPhotoNote, withSharedPhotoEntity } from './src/domain/photoNote';
+import { sendPendingPhotoNote } from './src/data/photoNoteSync';
 import { settlementStatusToastMessage, tripSyncFailureMessage } from './src/domain/tripSyncMessage';
 import {
   rollbackExpenseOperation, rollbackSettlementOperation,
@@ -4563,7 +4565,17 @@ function AppContent() {
         if (!scope.active()) return;
         if (groupRevision >= (tripSyncRevisions.current.get(scope.key) ?? -1)) {
           tripSyncRevisions.current.set(scope.key, groupRevision);
-          saveTripPhotos((current) => current.map((item) => item.id === entity.id ? { ...entity, uri: photo.uri } : item));
+          // 261223_59b: 공유 직후 덮어쓰기에서 찍은 날·한마디 대기를 남기고, 사진은 다시 올리지 않고 따로 보낸다.
+          const sharedPhoto = withSharedPhotoEntity(photo, entity, photo.uri);
+          saveTripPhotos((current) => current.map((item) => item.id === entity.id ? sharedPhoto : item));
+          if (hasPendingPhotoNote(sharedPhoto)) {
+            const { photo: sent } = await sendPendingPhotoNote(scope.client, scope.dbId, scope.tripId, sharedPhoto)
+              .catch(() => ({ photo: sharedPhoto }));
+            if (scope.active() && sent !== sharedPhoto) {
+              saveTripPhotos((current) => current.map((item) => item.id === sent.id && item.pendingNote === sharedPhoto.pendingNote
+                ? { ...sent, uri: item.uri } : item));
+            }
+          }
         }
       });
       if (!scope.active()) return;

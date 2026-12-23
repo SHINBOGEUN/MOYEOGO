@@ -332,6 +332,34 @@ export function migrationPendingNote(photo: TripPhoto): TripPhotoPendingNote | u
   return pending.caption || pending.date || pending.fileDate ? pending : undefined;
 }
 
+/** 기록 이전 뒤 못 보낸 한마디·날짜 한 장(새 모임 = 서버 ID). 이전 작업(LocalMigrationJob)에 보관한다(261223_60b-5) */
+export type MigratedPhotoNote = { groupDbId: string; tripId: string; photoId: string; pendingNote: TripPhotoPendingNote };
+
+/**
+ * 여행 스냅샷을 받은 순간, 보관한 것 중 이 여행 것을 새 사진의 저장 대기(pendingNote)로 옮긴다.
+ * 이미 대기가 있는 사진(그사이 고친 글)은 덮지 않는다. 사진이 아직 없으면 rest에 남긴다.
+ */
+export function attachMigratedPhotoNotes(
+  photos: readonly TripPhoto[], entries: readonly MigratedPhotoNote[], groupDbId: string, tripId: string,
+): { photos: TripPhoto[]; attached: number; rest: MigratedPhotoNote[] } {
+  const byId = new Map(photos.map((photo) => [photo.id, photo]));
+  const mine = new Map<string, TripPhotoPendingNote>();
+  const rest: MigratedPhotoNote[] = [];
+  for (const entry of entries) {
+    const photo = entry.groupDbId === groupDbId && entry.tripId === tripId ? byId.get(entry.photoId) : undefined;
+    if (photo?.storageKey) mine.set(entry.photoId, entry.pendingNote);
+    else rest.push(entry);
+  }
+  let attached = 0;
+  const next = photos.map((photo) => {
+    const pendingNote = mine.get(photo.id);
+    if (!pendingNote || photo.pendingNote) return photo;
+    attached += 1;
+    return { ...photo, pendingNote };
+  });
+  return { photos: next, attached, rest };
+}
+
 // --- 4단계: 이미 있는 사진의 찍은 날 다시 읽기 ---
 
 /** 앱 폴더 파일에서 찍은 날을 다시 읽어 볼 사진: 파일이 있고, 아직 안 읽었고, 날짜·사람이 정한 날짜·대기가 없는 것. */

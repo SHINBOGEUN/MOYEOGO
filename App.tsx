@@ -39,7 +39,7 @@ import {
   type Member,
 } from './src/domain/settlement';
 import type { Group, Trip, TripExpenseDraft, TripPhoto } from './src/domain/models';
-import { createAccountGroupStore, loadLegacyMigrationSnapshot, loadLocalMigrationJob } from './src/data/groupStore';
+import { createAccountGroupStore, loadLegacyMigrationSnapshot, loadLocalMigrationJob, saveLocalMigrationJob } from './src/data/groupStore';
 import { createLocalMigrationJob, runLocalMigration } from './src/data/localDataMigration';
 import { localMigrationPhotos, migrationPhotoMimeType, prepareMigrationPhotoBytes, previewLocalMigration, type LocalMigrationJob, type OwnerChoice } from './src/domain/localDataMigration';
 import { DateRangePicker, formatDateRange } from './src/components/DateRangePicker';
@@ -141,7 +141,7 @@ import {
   isKnownSharedGroup, mergeRemoteTripSyncSnapshot, mergeTripExpenses, preserveTripSyncEntities,
   separateCachedSharedGroupExpenses, setTripExpenseDraft,
 } from './src/domain/tripSyncMapping';
-import { canManagePhotoDateEditor, hasPendingPhotoNote, resolvePhotoNoteConflict, withPhotoTakenOn, withSharedPhotoEntity } from './src/domain/photoNote';
+import { canManagePhotoDateEditor, hasPendingPhotoNote, resolvePhotoNoteConflict, attachMigratedPhotoNotes, withPhotoTakenOn, withSharedPhotoEntity } from './src/domain/photoNote';
 import { sendPendingPhotoNote, sendPendingPhotoNotes, type PhotoNoteSendResult } from './src/data/photoNoteSync';
 import { backfillPhotoTakenDates } from './src/data/photoFileDate';
 import { groupTripPhotosByDate } from './src/domain/photoDate';
@@ -351,6 +351,10 @@ function AppContent() {
   const [storageLoadAttempt, setStorageLoadAttempt] = useState(0);
   const [storageUserId, setStorageUserId] = useState<string | null>(null);
   const [legacyMigration, setLegacyMigration] = useState<{ groups: Group[]; job: LocalMigrationJob | null } | 'error' | null>(null);
+  const legacyMigrationRef = useRef(legacyMigration);
+  legacyMigrationRef.current = legacyMigration;
+  // 60b-5: 이전 뒤 남은 한마디·날짜를 새 사진에 옮긴 뒤 다시 보내기 신호
+  const [migratedNotesTick, setMigratedNotesTick] = useState(0);
   const [migrationLoadAttempt, setMigrationLoadAttempt] = useState(0);
   const [migrationUser, setMigrationUser] = useState<string | null>(null);
   const [migrationChoices, setMigrationChoices] = useState<ReadonlyMap<string, OwnerChoice>>(new Map());
@@ -1683,17 +1687,31 @@ function AppContent() {
         try { file.delete(); } catch { /* The snapshot still removes the obsolete reference. */ }
       }
     }
+    // 261223_60b-5: 기록 이전 뒤 못 보낸 한마디·날짜 중 이 여행 것 → 새 사진의 저장 대기로 옮기고 이전 작업에서 뺀다
+    const migration = legacyMigrationRef.current;
+    const migrationJob = migration && migration !== 'error' && migration.job?.userId === userId ? migration.job : null;
+    const snapshotPhotoIds = new Set(snapshot.photos.map((photo) => photo.id));
+    const migratedNotes = (migrationJob?.unsentPhotoNotes ?? []).filter((entry) => entry.groupDbId === dbId && entry.tripId === tripId && snapshotPhotoIds.has(entry.photoId));
     setGroups((current) => current.map((item) => item.id !== groupId ? item : {
       ...item,
       trips: item.trips.map((existingTrip) => existingTrip.id !== tripId
         ? existingTrip
         : (() => {
           const merged = mergeRemoteTripSyncSnapshot(existingTrip, snapshot);
-          return { ...merged, photos: merged.photos?.map((photo) => photo.storageKey
+          const photos = merged.photos?.map((photo) => photo.storageKey
             ? { ...photo, uri: validUris.get(photo.id) ?? (photo.uri && new File(photo.uri).exists ? photo.uri : '') }
-            : photo) };
+            : photo);
+          return { ...merged, photos: photos && migratedNotes.length ? attachMigratedPhotoNotes(photos, migratedNotes, dbId, tripId).photos : photos };
         })()),
     }));
+    if (migrationJob && migratedNotes.length && migration && migration !== 'error') {
+      const rest = (migrationJob.unsentPhotoNotes ?? []).filter((entry) => !migratedNotes.includes(entry));
+      const nextJob: LocalMigrationJob = { ...migrationJob, unsentPhotoNotes: rest.length ? rest : undefined };
+      setLegacyMigration({ groups: migration.groups, job: nextJob });
+      legacyMigrationRef.current = { groups: migration.groups, job: nextJob };
+      void saveLocalMigrationJob(nextJob).catch(() => undefined);
+      setMigratedNotesTick((tick) => tick + 1);
+    }
     setTripSyncMessage('');
 
     const client = supabase;
@@ -3107,9 +3125,13 @@ function AppContent() {
       const job = legacyMigration.job ?? await createLocalMigrationJob(
         userId, legacyMigration.groups, migrationChoices, migrationPhotos, migrationLocation,
       );
-      await runLocalMigration(supabase, job, legacyMigration.groups, isActive, (updated) => {
+      const { unsentPhotoNotes } = await runLocalMigration(supabase, job, legacyMigration.groups, isActive, (updated) => {
         setLegacyMigration({ groups: legacyMigration.groups, job: updated });
       }, async () => isActive() && (await refreshRemoteGroupData(userId)).groupsLoaded && isActive());
+      // 261223_60b-5: 못 보낸 한마디·날짜는 이전 작업에 남아 있다 → 여행을 열면 새 사진의 저장 대기로 옮겨 다시 보낸다. 안내만
+      if (unsentPhotoNotes.length && isActive()) {
+        Alert.alert('사진 한마디·날짜를 아직 못 보냈어요', `${unsentPhotoNotes.length}장은 이 휴대폰에 남겨 두었어요. 여행을 열면 다시 보내요.`, [{ text: '확인' }]);
+      }
     } catch (error) {
       if (isActive()) setMigrationError(error instanceof Error ? error.message : '이전을 마치지 못했습니다. 다시 시도해 주세요.');
       // A job may have been written just as the account changed.
@@ -4795,6 +4817,7 @@ function AppContent() {
     void resendTripPhotoNotes(next);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [photoOpenKey]);
+  useEffect(() => { if (migratedNotesTick) photoNoteResend.current(); }, [migratedNotesTick]);
   useEffect(() => {
     const subscription = AppState.addEventListener('change', (state) => { if (state === 'active') photoNoteResend.current(); });
     return () => subscription.remove();

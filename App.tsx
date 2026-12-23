@@ -482,6 +482,7 @@ function AppContent() {
   const inputFont = useInputFont();
   const amountFont = useInputFont('amountXL');
   useEffect(() => {
+    if (screen !== 'group') groupsPaneBand.scrollY.value = 0;
     pastTopPhotoRef.current = false;
     setPastTopPhoto(false);
     setTripPhotosOpen(false);
@@ -701,6 +702,8 @@ function AppContent() {
   }, []);
   // v4d H3: 내용 스크롤 값 → 머리줄 흐림 띠 투명도 (리렌더 없음)
   const headerBand = useHeaderBandScroll();
+  // 60b-3: 펼친 모임의 왼쪽 목록은 따로 스크롤 → 왼쪽 띠는 이 값을 본다
+  const groupsPaneBand = useHeaderBandScroll();
   const authNameInput = useRef<TextInputInstance>(null);
   const authEmailInput = useRef<TextInputInstance>(null);
   const authEmailDomainInput = useRef<TextInputInstance>(null);
@@ -6319,7 +6322,7 @@ function AppContent() {
       {/* 261222_54a 규격 §7: 펼친 모임 = 왼쪽 모임 목록(따로 스크롤) */}
       {groupsTwoColumn && screen === 'group' ? (
         <View style={[styles.bLeftPane, { top: 0, bottom: 0, width: groupsPaneWidth }]}>
-          <ScrollView contentContainerStyle={{ paddingTop: HEADER_BAR_CONTENT_TOP, paddingBottom: BOTTOM_NAV_HEIGHT + SPACE.endWithTabs }} keyboardShouldPersistTaps="handled">
+          <ScrollView contentContainerStyle={{ paddingTop: HEADER_BAR_CONTENT_TOP, paddingBottom: BOTTOM_NAV_HEIGHT + SPACE.endWithTabs }} keyboardShouldPersistTaps="handled" onScroll={groupsPaneBand.onScroll} scrollEventThrottle={16}>
             {renderGroupsList(group?.id)}
           </ScrollView>
         </View>
@@ -7293,7 +7296,15 @@ function AppContent() {
       ) : null}
       {/* 사진·하늘 위에서는 상태바 글자도 밝게(머리줄과 같음). 사진이 지나가면 루트 상태바(테마)로 돌아간다 */}
       <StatusBarPhotoSync under={headerOnPhoto ? 'full' : twoColumn && (screen === 'home' || screen === 'trip') ? 'left' : 'none'} />
-      <GlassHeaderBand scrollY={headerBand.scrollY} topInset={HEADER_STATUS_TOP} fadeStart={photoFadeStart} left={twoColumn && (screen === 'home' || screen === 'trip') ? leftPaneWidth : 0} />
+      {groupsTwoColumn && screen === 'group' ? (
+        <>
+          {/* 60b-3: 펼친 모임은 띠를 좌우로 나눈다(왼쪽 목록·오른쪽 상세가 따로 스크롤) */}
+          <GlassHeaderBand scrollY={groupsPaneBand.scrollY} topInset={HEADER_STATUS_TOP} left={0} width={groupsPaneWidth} />
+          <GlassHeaderBand scrollY={headerBand.scrollY} topInset={HEADER_STATUS_TOP} fadeStart={photoFadeStart} left={groupsPaneWidth} />
+        </>
+      ) : (
+        <GlassHeaderBand scrollY={headerBand.scrollY} topInset={HEADER_STATUS_TOP} fadeStart={photoFadeStart} left={twoColumn && (screen === 'home' || screen === 'trip') ? leftPaneWidth : 0} />
+      )}
       <ThemeOverride theme={headerOnPhoto ? photoChromeTheme(theme) : theme}>
       <WithAppStyles render={(hs) => (
       <View style={[hs.headerBar, (isPrimaryTab || groupsTwoColumn) && hs.headerBarPrimary, wideInset > 0 && !bScreen && { left: wideInset, right: wideInset }]}>

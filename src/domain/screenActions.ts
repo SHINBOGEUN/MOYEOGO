@@ -19,6 +19,8 @@ export type TripActionInput = {
   canConfirmStart: boolean;
   /** 지금 "여행 삭제" 버튼이 보이는 조건(서버 모임·모임장·참여 중·최신 확인) */
   canDeleteTrip: boolean;
+  /** 261223_58: 저장 상태와 상관없이 휴대폰 오늘 날짜로 여행 중(isTripInProgressOn). planned일 때만 '여행 종료'에 쓴다 */
+  dateInProgress?: boolean;
 };
 
 export type TripActions = {
@@ -32,7 +34,7 @@ export type TripActions = {
 };
 
 export function tripDetailActions(input: TripActionInput): TripActions {
-  const { phase, settled, expenseCount, canConfirmStart, canDeleteTrip } = input;
+  const { phase, settled, expenseCount, canConfirmStart, canDeleteTrip, dateInProgress = false } = input;
   const noExpense = expenseCount === 0;
   const settlement: ActionItem<TripActionId> = { id: 'openSettlement', disabled: noExpense };
   const bet: ActionItem<TripActionId> = { id: 'bet' };
@@ -53,7 +55,8 @@ export function tripDetailActions(input: TripActionInput): TripActions {
     quick = [settlement, bet];
   }
   // "여행 종료"는 진행 중일 때 빠른 메뉴에만. 지금 코드는 정산 완료여도 진행 중이면 여행 종료를 보여 주므로 남긴다
-  if (phase === 'inProgress') quick.push({ id: 'endTrip' });
+  // 261223_58: 시작 전으로 저장돼 있어도 날짜로 여행 중이면 종료할 수 있게 (다른 버튼 조건은 그대로)
+  if (phase === 'inProgress' || (phase === 'planned' && dateInProgress)) quick.push({ id: 'endTrip' });
 
   const sheet: SheetItem<TripSheetId>[] = [{ id: 'editTrip' }];
   if (phase === 'ended' && !settled) sheet.push({ id: 'reopenTrip' });

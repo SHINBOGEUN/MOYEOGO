@@ -51,6 +51,25 @@ test('여행 상세: 정산 완료 뒤 지출 추가 자리 없음, 진행 중�
   assert.deepEqual(ids(trip({ phase: 'inProgress', settled: true }).quick), ['bet', 'endTrip']);
 });
 
+test('261223_58 여행 상세: 저장은 시작 전 + 날짜로 여행 중 → 여행 종료만 더함', () => {
+  const dated = trip({ dateInProgress: true });
+  const plain = trip({ dateInProgress: false });
+  assert.ok(dated.quick.some((item) => item.id === 'endTrip'));
+  assert.ok(!plain.quick.some((item) => item.id === 'endTrip'));
+  assert.ok(!trip({}).quick.some((item) => item.id === 'endTrip'));
+  // 종료 말고는 같음 (주 버튼·지출 추가·정산·시트)
+  assert.deepEqual(dated.primary, plain.primary);
+  assert.deepEqual(dated.quick.filter((item) => item.id !== 'endTrip'), plain.quick);
+  assert.deepEqual(dated.sheet, plain.sheet);
+  assert.equal(dated.showListAdd, plain.showListAdd);
+  // 시작 확인 알림이 있어도 startTrip은 그대로, 종료는 날짜로 추가
+  const confirm = trip({ canConfirmStart: true, dateInProgress: true });
+  assert.equal(confirm.primary.id, 'startTrip');
+  assert.ok(confirm.quick.some((item) => item.id === 'endTrip'));
+  // 이미 종료된 여행은 날짜와 상관없이 종료 없음
+  assert.ok(!trip({ phase: 'ended', dateInProgress: true }).quick.some((item) => item.id === 'endTrip'));
+});
+
 test('모임 상세: 모임장·총무 아님·일반·비회원', () => {
   const base = { canEditGroup: true, isGroupOwner: true, isServerGroup: true, isAccountMember: true, inviteOpen: false };
   const owner = groupDetailActions(base);

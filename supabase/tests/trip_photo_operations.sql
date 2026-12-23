@@ -20,9 +20,15 @@ begin
   values (group_id, 'Photo group', owner_id, 'g-photo',
     '{"version":1,"group":{"id":"g-photo","name":"Photo group","members":[],"trips":[{"id":"trip","photos":[{}],"coverPhotoId":"stale"}]}}');
   assert not (select (g.client_snapshot #> '{group,trips,0}') ? 'photos' from public.groups g where g.id = group_id);
+  -- Migration 1's groups_create_owner_member trigger already added the owner; add it only if that trigger is off.
   insert into public.group_members(group_id, user_id, display_name, role, status, client_member_id)
-  values (group_id, owner_id, 'Owner', 'owner', 'active', 'owner'),
-    (group_id, member_id, 'Member', 'member', 'active', 'member');
+  select group_id, owner_id, 'Owner', 'owner', 'active', 'owner'
+  where not exists (select 1 from public.group_members m
+    where m.group_id = '4da248e0-99aa-4200-856d-000000000303' and m.user_id = '4da248e0-99aa-4200-856d-000000000301');
+  update public.group_members m set display_name = 'Owner', client_member_id = 'owner'
+  where m.group_id = '4da248e0-99aa-4200-856d-000000000303' and m.user_id = '4da248e0-99aa-4200-856d-000000000301';
+  insert into public.group_members(group_id, user_id, display_name, role, status, client_member_id)
+  values (group_id, member_id, 'Member', 'member', 'active', 'member');
   insert into storage.objects(bucket_id, name, owner_id, metadata, updated_at)
   values ('moyeogo-trip-photos', old_key, owner_id::text, '{}', now() - interval '25 hours');
 

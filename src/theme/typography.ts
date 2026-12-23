@@ -78,6 +78,18 @@ export const PHOTO = {
   viewerMaxRatio: 0.66,
   /** "대표"·"나만 보기" 글자 뒤 아래쪽 그늘: 칸 높이의 40% (261223_55 점검 1-4) */
   badgeShade: '40%',
+  /** 261223_59d 모두 보기 날 제목 줄(구성안 5-1): 위 34, 아래 12, 제목과 날짜 사이 8 */
+  dayHeadTop: 34,
+  dayHeadBelow: 12,
+  dayHeadGap: 8,
+  /** 여러 장 고르기 표시(5-2): 오른쪽 위 안쪽 8에 24 원, 테두리 1.5, 고른 사진 안쪽 테두리 3 */
+  pickMark: 24,
+  pickInset: 8,
+  pickRing: 1.5,
+  pickEdge: 3,
+  /** 날짜 권한 스위치를 못 읽었을 때 자리(6절) 52×32 */
+  switchWaitWidth: 52,
+  switchWaitHeight: 32,
 } as const;
 
 /** 규격 §4-2·4-3·지출 입력 */

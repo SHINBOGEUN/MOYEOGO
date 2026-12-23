@@ -230,6 +230,8 @@ begin
   -- Clearing: writer, owner and uploader may; other members may not. After clearing anyone writes.
   assert pg_temp.note_err(w, 'p1', 'caption.clear', null, null, null, 2) = 'photo_note_forbidden';
   assert pg_temp.note_err(e, 'p1', 'caption.clear', null, null, null, 2) = 'photo_note_forbidden';
+  assert pg_temp.note_err(z, 'p1', 'caption.clear', null, null, null, 2) = 'photo_note_forbidden';
+  assert pg_temp.note_err(z, 'p2', 'date.file', null, '2026-12-23', null, null) = 'photo_note_forbidden';
   assert pg_temp.note_err(o, 'p1', 'caption.clear', null, null, null, 1) = 'photo_note_conflict';
   r := pg_temp.note(o, 'p1', 'caption.clear', null, null, null, 2);
   assert r -> 'caption' = 'null'::jsonb and r -> 'captionMemberId' = 'null'::jsonb

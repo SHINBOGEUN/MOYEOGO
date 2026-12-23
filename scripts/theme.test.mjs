@@ -11,7 +11,10 @@ import {
   parseThemeId,
   parseThemeMode,
   photoCardThemes,
+  photoChromeTheme,
   photoOverlay,
+  PHOTO_CHROME_TEXT,
+  PHOTO_TOP_SHADE,
   resolveThemeId,
   themes,
 } from '../src/theme/themes.ts';
@@ -151,6 +154,17 @@ test('B contrast: text 4.5+ on both ends of the background gradient and on sheet
       ['긴 버튼 면 / 바탕(3:1 대신 글자 대비로 구분) — 손잡이 / 켜짐', ratio(t.knob, t.toggleOn), 3],
     ];
     for (const [label, r, need] of rows) assert.ok(r >= need, `${id} ${label}: ${r.toFixed(2)} < ${need}`);
+  }
+});
+
+test('photo header (261223_56): shade .60 → .55 → 0, header text and icons #FFFFFF in all three themes', () => {
+  assert.deepEqual([...PHOTO_TOP_SHADE.colors], ['rgba(0,0,0,0.6)', 'rgba(0,0,0,0.55)', 'rgba(0,0,0,0)']);
+  assert.equal(PHOTO_CHROME_TEXT, '#FFFFFF');
+  for (const id of THEME_ORDER) {
+    const chrome = photoChromeTheme(themes[id]);
+    assert.equal(chrome.ink, '#FFFFFF', id);
+    assert.equal(chrome.onSecondaryGlass, '#FFFFFF', id);
+    assert.equal(chrome.statusBar, 'light', id);
   }
 });
 

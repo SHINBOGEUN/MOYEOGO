@@ -47,7 +47,7 @@ import { KeyboardActionAccessory } from './src/components/KeyboardActionAccessor
 import { PaymentPasteSheet } from './src/components/PaymentPasteSheet';
 import { RegionPicker } from './src/components/RegionPicker';
 import { TripPhotos, type TripPhotosControl } from './src/components/TripPhotos';
-import { BErrorState, BLoadingGate, BSkeleton, BottomFade, ExpenseDetailSheet, InlineBand, NumberPad, PhotoOrSky, Pill, SkyBand, TopShade, applyPadKey, useInputFont, useKeyboardShown } from './src/components/BParts';
+import { BErrorState, BLoadingGate, BSkeleton, BottomFade, ExpenseDetailSheet, InlineBand, NumberPad, PhotoOrSky, Pill, SkyBand, TopShade, applyPadKey, topShadeHeight, useInputFont, useKeyboardShown } from './src/components/BParts';
 import { BAvatar, BCheckRow, BEmpty, BIconButton, BListRow, BSectionHead, BSheet, BSwitchRow } from './src/components/BForm';
 import { expenseSplitLine, homeHeadline, memberPaidUsed, perPersonLine, remainderLine, settledOnLine, settlementNoteLine, transferProgressLine, tripBarSlots, tripPeopleLine, withSubject, tripCountLine, tripStatusWord, migrationProgress, statusBarStyleFor, type PhotoUnderStatusBar } from './src/domain/bScreens';
 import { AMOUNT_MIN_SIZE, B_RADIUS, FORM, LAYOUT, PHOTO, ROW, SPACE, STATE, typeStyle } from './src/theme/typography';
@@ -651,7 +651,10 @@ function AppContent() {
       setScreen((current) => current === 'local-migration' ? 'account' : current);
     }
   }, [authStatus, authUser?.id, migrationUser]);
-  const [settlementReturnScreen, setSettlementReturnScreen] = useState<'trip' | 'settlements'>('trip');
+  const [settlementReturnScreen, setSettlementReturnScreen] = useState<'trip' | 'settlements' | 'home'>('trip');
+  // 261223_56 (기능 재점검): 홈에서 연 지출 입력·내기는 뒤로/취소 때 홈으로 (startCreateTrip('home')과 같은 방식)
+  const expenseReturnScreen = useRef<'trip' | 'home'>('trip');
+  const tripBetReturnScreen = useRef<'trip' | 'home'>('trip');
   // 여행 내기(261222_33): 머리줄 제목은 내기 화면 단계별, 뒤로는 내기 화면이 먼저 처리(진행·결과 → 준비)
   const [tripBetTitle, setTripBetTitle] = useState('내기 하기');
   const tripBetBack = useRef<(() => boolean) | null>(null);
@@ -1933,10 +1936,11 @@ function AppContent() {
     else if (screen === 'settlement') setScreen(settlementReturnScreen);
     else if (screen === 'trip-bet') {
       if (tripBetBack.current?.()) return;
-      setScreen('trip');
+      setScreen(tripBetReturnScreen.current);
     }
     else if (screen === 'settlements') setScreen('trips');
-    else if (screen === 'add-expense' || screen === 'edit-expense') setScreen('trip');
+    else if (screen === 'add-expense') setScreen(expenseReturnScreen.current);
+    else if (screen === 'edit-expense') setScreen('trip');
     else if (screen === 'local-migration') setScreen('account');
     else if (screen === 'account') setScreen(accountReturnScreen);
     else if (screen === 'notifications') setScreen(notificationReturnScreen);
@@ -4671,8 +4675,10 @@ function AppContent() {
   };
 
   // 261222_46: 홈에서 모임을 골라 들어온 새 여행 만들기는 뒤로 가면 홈으로
-  const createTripReturnScreen = useRef<'group' | 'home'>('group');
-  const startCreateTrip = (returnTo: 'group' | 'home' = 'group') => {
+  const createTripReturnScreen = useRef<'group' | 'home' | 'trips'>('group');
+  // 261223_56: 모임 고르기를 거쳐 여는 여행 만들기가 어디서 시작했는지(홈 / 여행 탭)
+  const pendingCreateTripReturn = useRef<'home' | 'trips'>('home');
+  const startCreateTrip = (returnTo: 'group' | 'home' | 'trips' = 'group') => {
     if (!group) return;
     if (authStatus !== 'signed-in' || !authUser?.id || !supabase) {
       Alert.alert('계정 연결이 필요해요', '다른 계정의 모임에 여행을 공유하고 앱 알림을 보내려면 먼저 로그인해 주세요. 로그인하지 않은 상태에서는 이 모임과 계정 간 동기화를 할 수 없어요.');
@@ -4711,7 +4717,7 @@ function AppContent() {
   useEffect(() => {
     if (!pendingCreateTripGroupId || group?.id !== pendingCreateTripGroupId) return;
     setPendingCreateTripGroupId(null);
-    startCreateTrip('home');
+    startCreateTrip(pendingCreateTripReturn.current);
   });
   // 화면이 바뀌면 ⋯ 시트 상태를 닫아 둔다(다음 화면에서 저절로 열리지 않게)
   useEffect(() => { setMoreSheetOpen(false); setHomeGroupPickOpen(false); }, [screen, selectedTripId, selectedGroupId]);
@@ -4721,6 +4727,7 @@ function AppContent() {
     tripPhotosControl.current?.addPhotos();
   }, [screen, selectedTripId]);
   const startCreateTripFor = (groupId: string) => {
+    pendingCreateTripReturn.current = screen === 'trips' ? 'trips' : 'home';
     setSelectedGroupId(groupId);
     setSelectedTripId(null);
     setPendingCreateTripGroupId(groupId);
@@ -4873,7 +4880,7 @@ function AppContent() {
     startAddExpenseIn(group, trip, draft);
   };
   // 홈 "지출 추가"(261223 §10-1)도 같은 함수: 그 여행을 고른 뒤 같은 입력 화면
-  const startAddExpenseIn = (targetGroup: Group, targetTrip: Trip | null | undefined, draft?: TripExpenseDraft) => {
+  const startAddExpenseIn = (targetGroup: Group, targetTrip: Trip | null | undefined, draft?: TripExpenseDraft, returnTo: 'trip' | 'home' = 'trip') => {
     const group = targetGroup;
     const trip = targetTrip;
     if (trip && (selectedGroupId !== group.id || selectedTripId !== trip.id)) { setSelectedGroupId(group.id); setSelectedTripId(trip.id); }
@@ -4888,6 +4895,7 @@ function AppContent() {
     setParticipantIds(draft?.expense.participantIds ?? choices.participants.map(({ id }) => id));
     setEditingExpenseId(null);
     setEditingExpenseDraftId(draft?.expense.id ?? null);
+    expenseReturnScreen.current = returnTo;
     setScreen('add-expense');
   };
 
@@ -5469,17 +5477,19 @@ function AppContent() {
     return (
       <SafeAreaView style={styles.safeArea}>
         {loginPhoto ? <StatusBarPhotoSync under="full" /> : null}
+        {/* 261223_56 (재점검 2): 사진을 화면 맨 위(상태바 밑)까지. ScrollView가 안쪽 음수 여백을 잘라서 ScrollView째 올린다 */}
         <ScrollView
           ref={attachContentScroll}
+          style={loginPhoto ? { marginTop: -HEADER_STATUS_TOP } : undefined}
           contentContainerStyle={[styles.bAuthContent, !loginPhoto && styles.bAuthContentPlain]}
           keyboardShouldPersistTaps="handled"
           keyboardDismissMode="on-drag"
           automaticallyAdjustKeyboardInsets
         >
           {loginPhoto ? (
-            <View style={[styles.bLoginPhoto, { marginTop: -HEADER_STATUS_TOP, height: loginPhotoHeight + HEADER_STATUS_TOP }]} accessible={false}>
+            <View style={[styles.bLoginPhoto, { height: loginPhotoHeight + HEADER_STATUS_TOP }]} accessible={false}>
               <Image source={LOGIN_PHOTOS[themeId]} style={StyleSheet.absoluteFill} resizeMode="cover" accessible={false} />
-              <TopShade />
+              <TopShade statusTop={HEADER_STATUS_TOP} />
               <BottomFade style={styles.bLoginPhotoFade} />
             </View>
           ) : null}
@@ -5623,6 +5633,8 @@ function AppContent() {
     }
   };
   const groupsPaneWidth = groupsTwoColumn ? Math.round(windowSize.width * LAYOUT.leftRatio) : 0;
+  // 261223_56: 펼친 왼쪽 사진이 상태바 밑까지 가는가 (밤만. 낮·노을은 상태바 글자가 어두워 사진 위에서 안 보임)
+  const leftPaneStatusTop = theme.statusBar === 'light' ? HEADER_STATUS_TOP : 0;
   const bColumn = [styles.bCol, (twoColumn || (groupsTwoColumn && screen === 'group')) && styles.bColRight];
   const settlementTransfersForBar = screen === 'settlement' && group && trip
     ? settlementRequest?.transfers ?? calculateMinimumTransfers(group.members, calculateBalances(group.members, trip.expenses))
@@ -5691,13 +5703,13 @@ function AppContent() {
     setSettlementReturnScreen('trip');
     setScreen('settlement');
   };
-  const openTripBet = () => { setTripBetTitle('내기 하기'); setScreen('trip-bet'); };
+  const openTripBet = (returnTo: 'trip' | 'home' = 'trip') => { tripBetReturnScreen.current = returnTo; setTripBetTitle('내기 하기'); setScreen('trip-bet'); };
   const tripQuickItems: QuickAction[] = (tripButtons?.quick ?? []).map((item): QuickAction => {
     switch (item.id) {
       case 'addExpense': return { key: item.id, label: '지출 추가', icon: 'plus', onPress: () => startAddExpense(), disabled: expenseDraftBusy };
       case 'openSettlement': return { key: item.id, label: '정산 보기', icon: 'calc', onPress: openSettlementFromTrip, disabled: item.disabled, disabledHint: settlementLockedHint };
       case 'endTrip': return { key: item.id, label: '여행 종료', icon: 'flag', onPress: changeTripPhase };
-      default: return { key: item.id, label: '내기 하기', icon: 'dice', onPress: openTripBet };
+      default: return { key: item.id, label: '내기 하기', icon: 'dice', onPress: () => openTripBet() };
     }
   });
   const tripLongStyle = [styles.bBarLong, styles.bBarLongInRow, twoColumn && styles.bBarLongTwoColumn];
@@ -6077,15 +6089,16 @@ function AppContent() {
       <View style={styles.screenBody}>
       {/* Android 흐림 대상은 루트 배경 사진(GlassBackgroundProvider). 콘텐츠·떠 있는 유리 모두 그 배경을 흐린다 */}
       {/* 261222_53 B안: 펼침 두 칸의 왼쪽 고정 사진(홈 대표 / 여행 상세 고른 사진). 상태바부터 탭바(버튼 줄) 위까지 */}
+      {/* 261223_56 (재점검 1): 낮·노을은 시계가 어두운 색이라 왼쪽 사진을 상태바 아래에서 시작한다. 밤은 그대로 상태바부터 */}
       {twoColumn && (screen === 'home' || screen === 'trip') ? (
-        <View style={[styles.bLeftPane, { top: -HEADER_STATUS_TOP, width: leftPaneWidth, bottom: screen === 'home' ? BOTTOM_NAV_HEIGHT : 0 }]}>
+        <View style={[styles.bLeftPane, { top: leftPaneStatusTop > 0 ? -leftPaneStatusTop : 0, width: leftPaneWidth, bottom: screen === 'home' ? BOTTOM_NAV_HEIGHT : 0 }]}>
           <PhotoOrSky
             uri={screen === 'home' ? homeTripCoverPhoto?.uri : (tripPhotoList.find((photo) => photo.id === tripWidePhotoId) ?? tripCover)?.uri}
             style={StyleSheet.absoluteFill}
             onPress={screen === 'home' && homeTripRecord ? () => openTrip(homeTripRecord.group.id, homeTripRecord.trip.id) : undefined}
             accessibilityLabel={screen === 'home' && homeTripRecord ? `${homeTripRecord.trip.name} 여행 열기` : undefined}
           />
-          <TopShade />
+          <TopShade statusTop={leftPaneStatusTop} />
         </View>
       ) : null}
       {/* 261222_54a 규격 §7: 펼친 모임 = 왼쪽 모임 목록(따로 스크롤) */}
@@ -6148,7 +6161,7 @@ function AppContent() {
                 {/* 261222_45 조건 그대로: 모임 0개 → 첫 모임 만들기, 1개 → 그 모임으로 여행 만들기, 2개 이상 → 모임 고르기 시트 */}
                 {/* 261223 §10-1: 여행 중이면 그 여행의 "지출 추가"(입력 화면 바로) + 정산·사진 넣기·내기. 조건은 여행 상세와 같음(homeActions) */}
                 {homeButtons.primary === 'addExpense' && homeTripRecord
-                  ? <PrimaryAction label="지출 추가" disabled={homeButtons.addExpenseDisabled} style={styles.bLong} onPress={() => startAddExpenseIn(homeTripRecord.group, homeTripRecord.trip)} />
+                  ? <PrimaryAction label="지출 추가" disabled={homeButtons.addExpenseDisabled} style={styles.bLong} onPress={() => startAddExpenseIn(homeTripRecord.group, homeTripRecord.trip, undefined, 'home')} />
                   : homeButtons.primary === 'createFirstGroup'
                     ? <PrimaryAction label="첫 모임 만들기" onPress={startCreateGroup} style={styles.bLong} />
                     : <PrimaryAction label="새 여행 만들기" disabled={homeButtons.createTripDisabled} style={styles.bLong} onPress={() => {
@@ -6159,12 +6172,12 @@ function AppContent() {
                   <View style={styles.bSmallRow}>
                     {homeButtons.small.map((item) => item.id === 'openSettlement'
                       ? <SmallAction key={item.id} label="정산" accessibilityLabel="정산 보기" accessibilityHint={settlementLockedHint} disabled={item.disabled} floating={false}
-                        onPress={() => { if (homeTripRecord.trip.expenses.length === 0) return; openTrip(homeTripRecord.group.id, homeTripRecord.trip.id); setSettlementReturnScreen('trip'); setScreen('settlement'); }} />
+                        onPress={() => { if (homeTripRecord.trip.expenses.length === 0) return; openTrip(homeTripRecord.group.id, homeTripRecord.trip.id); setSettlementReturnScreen('home'); setScreen('settlement'); }} />
                       : item.id === 'addPhotos'
                         ? <SmallAction key={item.id} label="사진 넣기" accessibilityLabel="사진 추가" floating={false}
                           onPress={() => { homePhotoAddPending.current = true; openTrip(homeTripRecord.group.id, homeTripRecord.trip.id); }} />
                         : <SmallAction key={item.id} label="내기" accessibilityLabel="내기 하기" floating={false}
-                          onPress={() => { openTrip(homeTripRecord.group.id, homeTripRecord.trip.id); openTripBet(); }} />)}
+                          onPress={() => { openTrip(homeTripRecord.group.id, homeTripRecord.trip.id); openTripBet('home'); }} />)}
                   </View>
                 ) : null}
                 {homeButtons.showCoverAdd && homeTripRecord ? (
@@ -6186,9 +6199,10 @@ function AppContent() {
                         accessibilityLabel={`${recordTrip.name}, ${formatJournalDate(recordTrip.dateRange)}, ${status}`}
                       >
                         <PhotoOrSky uri={cover?.uri} style={styles.bRowPhoto} />
-                        <View style={bColumn}>
-                          <Text style={styles.bRowName} numberOfLines={2}>{recordTrip.name}</Text>
-                          <Text style={styles.bRowSmall}>{formatJournalDate(recordTrip.dateRange)} · {status}</Text>
+                        {/* 261223_56: 여행 탭과 같이 가운데 */}
+                        <View style={[bColumn, styles.bRowText, styles.bRowTextCenter]}>
+                          <Text style={[styles.bRowName, styles.bTextCenter]} numberOfLines={2}>{recordTrip.name}</Text>
+                          <Text style={[styles.bRowSmall, styles.bTextCenter]}>{formatJournalDate(recordTrip.dateRange)} · {status}</Text>
                         </View>
                       </Pressable>
                     );
@@ -6609,7 +6623,7 @@ function AppContent() {
             registerBack={registerTripBetBack}
             onTitleChange={setTripBetTitle}
             onStartBarChange={setTripBetStartBar}
-            onExit={() => setScreen('trip')}
+            onExit={() => setScreen(tripBetReturnScreen.current)}
           />
         )}
 
@@ -7002,7 +7016,8 @@ function AppContent() {
                     ? <Text style={styles.bMetaCenter}>{settlementNoteLine(transfers.length, trip.name, tripTotal)}</Text>
                     // 261223_55 (기능 점검 낮음 2): 0건 안내 되살림(예전 문구 그대로)
                     : <Text style={styles.bMetaCenter}>서로 주고받을 금액이 없습니다.</Text>}
-                {trip.settledAt ? null : <Text style={styles.bSmallCenter}>송금을 모두 마친 뒤 정산 완료로 표시해 주세요.</Text>}
+                {/* 261223_56: 주고받을 돈이 없으면 송금 안내를 뺀다 */}
+                {trip.settledAt || transfers.length === 0 ? null : <Text style={styles.bSmallCenter}>송금을 모두 마친 뒤 정산 완료로 표시해 주세요.</Text>}
               </View>
               <View style={bColumn}>
                 <Pressable onPress={() => setMemberTableOpen((open) => !open)} style={({ pressed }) => [styles.bExpandRow, pressed && styles.bPressed]}
@@ -7045,7 +7060,7 @@ function AppContent() {
       ) : null}
       {/* 머리줄 H3 (v4d §11-2): 폭 전체 판 없음. 사진 위에서 시작하는 화면은 사진이 지나간 뒤 띠가 나타난다(규격 4-5) */}
       {headerOnPhoto ? (
-        <View pointerEvents="none" style={[styles.bHeaderShade, { top: -HEADER_STATUS_TOP }]}><TopShade /></View>
+        <View pointerEvents="none" style={[styles.bHeaderShade, { top: -HEADER_STATUS_TOP, height: topShadeHeight(HEADER_STATUS_TOP) }]}><TopShade statusTop={HEADER_STATUS_TOP} /></View>
       ) : null}
       {/* 사진·하늘 위에서는 상태바 글자도 밝게(머리줄과 같음). 사진이 지나가면 루트 상태바(테마)로 돌아간다 */}
       <StatusBarPhotoSync under={headerOnPhoto ? 'full' : twoColumn && (screen === 'home' || screen === 'trip') ? 'left' : 'none'} />
@@ -8408,7 +8423,7 @@ const createAppStyles = (t: Theme) => StyleSheet.create({
   bColLeftPane: { maxWidth: undefined },
   bLeftPane: { position: 'absolute', left: 0, overflow: 'hidden' },
   bRightPane: { position: 'absolute', right: 0, justifyContent: 'flex-end', paddingHorizontal: LAYOUT.rightPadX - SPACE.side },
-  bHeaderShade: { position: 'absolute', left: 0, right: 0, height: PHOTO.shadeHeight },
+  bHeaderShade: { position: 'absolute', left: 0, right: 0 },
   homeLead: { paddingTop: SPACE.titleTop, alignItems: 'center', justifyContent: 'center' },
   bLeadUnderHeader: { paddingTop: SPACE.titleTop - 14, alignItems: 'center' },
   bLeadAfterSky: { paddingTop: SPACE.titleTop, alignItems: 'center' },
@@ -8468,7 +8483,8 @@ const createAppStyles = (t: Theme) => StyleSheet.create({
   bHintFit: { marginTop: FORM.fitHintTop },
   bKeypadFit: { marginTop: FORM.fitGap },
   bQuickAmountFit: { height: FORM.fitQuickHeight },
-  bQuickAmounts: { flexDirection: 'row', justifyContent: 'space-between', marginBottom: SPACE.smallGap },
+  // 261223_56: 글자 1.3배에서 "+20만원"이 잘리지 않게 넘치면 다음 줄로
+  bQuickAmounts: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', rowGap: SPACE.smallGap, marginBottom: SPACE.smallGap },
   bQuickAmount: { height: FORM.chipHeight, paddingHorizontal: 4, borderRadius: FORM.chipHeight / 2, justifyContent: 'center' },
   bQuickAmountText: { ...typeStyle('meta', t.isDark), color: t.ink },
   // 정산 (규격 8-10)

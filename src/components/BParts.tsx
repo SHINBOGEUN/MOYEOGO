@@ -53,9 +53,19 @@ export function PhotoOrSky({ uri, style, onPress, accessibilityLabel, children }
   );
 }
 
-/** 사진 위 머리줄 그늘 (규격 §5, 위쪽 120 검정 .42 → 0) */
-export function TopShade({ height = PHOTO.shadeHeight }: { height?: number }) {
-  return <LinearGradient pointerEvents="none" {...gradientProps(PHOTO_TOP_SHADE)} style={[styles0.shade, { height }]} />;
+/** 사진 위 머리줄 그늘 높이: 그늘을 까는 칸 맨 위에서 상태바(statusTop) + 머리줄 48 + 사라지는 72 */
+export function topShadeHeight(statusTop = 0): number {
+  return statusTop + PHOTO.shadeHold + PHOTO.shadeFade;
+}
+
+/**
+ * 사진 위 머리줄 그늘 (규격 §5, 261223_56): 맨 위 .60 → 머리줄 아래 끝 .55 → 72 아래 0.
+ * statusTop = 이 칸 맨 위가 상태바 밑에서 시작하면 상태바 높이, 상태바 아래에서 시작하면 0
+ */
+export function TopShade({ statusTop = 0 }: { statusTop?: number }) {
+  const height = topShadeHeight(statusTop);
+  const hold = (statusTop + PHOTO.shadeHold) / height;
+  return <LinearGradient pointerEvents="none" colors={gradientProps(PHOTO_TOP_SHADE).colors} locations={[0, hold, 1]} style={[styles0.shade, { height }]} />;
 }
 
 /** 사진 칸 아래쪽 그늘 (규격 8-3, "대표"·"나만 보기" 글자 뒤 검정 0 → .5) */

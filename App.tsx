@@ -7775,7 +7775,9 @@ function AppContent() {
           {/* B안 규격 §6: 바탕은 폭 전체, 다섯 칸은 가운데 최대 520 */}
           <View style={styles.bottomNavigationRow} accessibilityRole="tablist">
           {primaryTabs.map((tab) => {
-            const selected = activeTab === tab.id;
+            // 261224_64 규격 8-7-1: 칸 강조는 지금 보이는 화면 기준(탭 첫 화면이면 그 탭, 모임 상세면 모임). 그 밖은 마지막으로 누른 탭
+            const shownTab: PrimaryTab = primaryTabs.some(({ id }) => id === screen) ? screen as PrimaryTab : screen === 'group' ? 'groups' : activeTab;
+            const selected = shownTab === tab.id;
             // 지도 탭은 개발 전까지 보이되 이동하지 않는다 (ENABLE_MAP_TAB). 누르면 토스트, 접근성 상태는 disabled
             const tabDisabled = tab.id === 'map' && !ENABLE_MAP_TAB;
             const showCapsule = selected && !tabDisabled;

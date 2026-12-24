@@ -68,7 +68,7 @@ export function tripDetailActions(input: TripActionInput): TripActions {
 
 // ── 모임 상세 ──
 export type GroupActionId = 'createTrip' | 'issueInvite' | 'inviteLink' | 'editGroup';
-export type GroupSheetId = 'deleteGroup' | 'leaveGroup';
+export type GroupSheetId = 'editGroup' | 'deleteGroup' | 'leaveGroup';
 
 export type GroupActionInput = {
   canEditGroup: boolean;
@@ -84,19 +84,21 @@ export type GroupActions = {
   primary: GroupActionId;
   /** 주 버튼이 초대 발급이면 "새 여행 만들기"는 작은 버튼 */
   createTripSmall: boolean;
+  /** 261224_62 규격 8-7: "초대 링크"는 얼굴 줄 오른쪽 끝 글자 버튼(모임장 + 서버 모임) */
+  faceRowInvite: boolean;
+  /** 261224_62: 작은 버튼 줄은 없어짐(초대 링크 → 얼굴 줄, 모임 수정 → ⋯) */
   quick: ActionItem<GroupActionId>[];
+  /** ⋯: 맨 위 "모임 수정"(canEditGroup), 선 아래 삭제(모임장)·탈퇴(계정 멤버) */
   sheet: SheetItem<GroupSheetId>[];
 };
 
 export function groupDetailActions(input: GroupActionInput): GroupActions {
   const canInvite = input.isGroupOwner && input.isServerGroup;
   const inviteOpen = canInvite && input.inviteOpen;
-  const quick: ActionItem<GroupActionId>[] = [];
-  if (canInvite) quick.push({ id: 'inviteLink' });
-  if (input.canEditGroup) quick.push({ id: 'editGroup' });
-  const sheet: SheetItem<GroupSheetId>[] = input.isGroupOwner ? [{ id: 'deleteGroup', danger: true }]
-    : input.isAccountMember ? [{ id: 'leaveGroup', danger: true }] : [];
-  return { primary: inviteOpen ? 'issueInvite' : 'createTrip', createTripSmall: inviteOpen, quick, sheet };
+  const sheet: SheetItem<GroupSheetId>[] = input.canEditGroup ? [{ id: 'editGroup' }] : [];
+  if (input.isGroupOwner) sheet.push({ id: 'deleteGroup', danger: true });
+  else if (input.isAccountMember) sheet.push({ id: 'leaveGroup', danger: true });
+  return { primary: inviteOpen ? 'issueInvite' : 'createTrip', createTripSmall: inviteOpen, faceRowInvite: canInvite, quick: [], sheet };
 }
 
 // ── 홈 ──
@@ -109,8 +111,8 @@ export type HomeActions = {
   primary: 'createFirstGroup' | 'createTrip' | 'addExpense';
   /** 홈 큰 여행 = trips[tripIndex] (없으면 -1). 여행 중이 있으면 그 여행(여러 개면 순서상 첫째), 없으면 지금처럼 첫째 */
   tripIndex: number;
-  /** 새 여행 만들기 대상: 모임 1개면 바로, 2개 이상이면 모임 고르기 시트 */
-  createTripTarget: 'none' | 'single' | 'pick';
+  /** 새 여행 만들기 대상: 261224_62 사용자 결정 — 모임이 1개여도 늘 모임 고르기 시트(맨 아래 "새 모임 만들기") */
+  createTripTarget: 'none' | 'pick';
   showCoverAdd: boolean;
   /** 새 여행 만들기 비활성(261222_46: 모임 상세 "새 여행 만들기"와 같은 조건) */
   createTripDisabled: boolean;
@@ -147,7 +149,7 @@ export function homeActions(input: {
   return {
     primary: groupCount === 0 ? 'createFirstGroup' : active >= 0 ? 'addExpense' : 'createTrip',
     tripIndex: active >= 0 ? active : trips.length > 0 || input.hasHomeTrip ? 0 : -1,
-    createTripTarget: groupCount === 0 ? 'none' : groupCount === 1 ? 'single' : 'pick',
+    createTripTarget: groupCount === 0 ? 'none' : 'pick',
     showCoverAdd: input.hasHomeTrip && !input.hasCover,
     createTripDisabled: groupCount > 0 && Boolean(input.createTripBlocked),
     addExpenseDisabled: active >= 0 && Boolean(input.addExpenseBlocked),

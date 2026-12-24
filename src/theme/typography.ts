@@ -187,6 +187,55 @@ export const ROW = {
 } as const;
 
 /** 규격 8-11 내기 주변(로비·결과) (작업지시 261222_54b). 게임 그림·무대 안은 승인된 그대로라 여기 없음 */
+// 261224_62 모임 상세 '가'·겹친 얼굴·모임 고르기 시트 (규격 4-4·5·8-7·8-7-1)
+export const GROUP = {
+  faceLarge: { circle: 36, text: 15, overlap: 5, ring: 2 },
+  faceSmall: { circle: 26, text: 12, overlap: 4, ring: 1.5 },
+  faceMaxFolded: 5,
+  faceMaxWide: 4,
+  faceMaxList: 4,
+  faceMaxSheet: 3,
+  faceRowMin: 44,
+  faceRowRadius: 22,
+  faceGap: 12,
+  nameTop: 14,
+  faceRowTop: 8,
+  heroTop: 18,
+  captionTop: 16,
+  authorTop: 2,
+  heroTitleTop: 16,
+  metaTop: 4,
+  thumbsTop: 20,
+  thumbsTopWide: 20,
+  thumbGap: 2,
+  thumbHeight: 170,
+  thumbHeightWide: 148,
+  createTop: 36,
+  createTopWide: 32,
+  createTopSky: 32,
+  restTop: 56,
+  restTopWide: 48,
+  rowsTop: 12,
+  rowsTopWide: 16,
+  rowPadY: 10,
+  rowPhotoW: 132,
+  rowPhotoH: 99,
+  rowPhotoWLarge: 104,
+  rowPhotoHLarge: 78,
+  rowPhotoGap: 16,
+  rowPhotoRadius: 4,
+  wideRowPhotoH: 104,
+  wideRowGap: 16,
+  wideRowLineGap: 24,
+  wideRowTextTop: 8,
+  pickRowMin: 68,
+  createRowMin: 56,
+  listFaceGap: 6,
+  listFaceGapWide: 4,
+  /** 시트가 다 내려간 뒤 다음 시트·화면 (시트 .3초 + 여유) */
+  sheetCloseMs: 320,
+} as const;
+
 export const BET = {
   /** 게임 카드 사이 10, 모서리 14, 고른 카드 테두리 2 */
   cardGap: 10,

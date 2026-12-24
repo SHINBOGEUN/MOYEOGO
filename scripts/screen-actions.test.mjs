@@ -224,3 +224,25 @@ test('머리줄: 접음·펼침의 화면 동작 버튼(⋯·문자에서 읽기
   assert.deepEqual(headerButtons({ primaryTab: false, groupsWide: true, bScreen: true, hasMore: true, readPayment: false, accountTrailing: true }).trailing, ['more', 'bell', 'account']);
   assert.deepEqual(headerButtons({ primaryTab: false, groupsWide: false, bScreen: true, hasMore: true, readPayment: false, accountTrailing: true }), { root: false, trailing: ['more'] });
 });
+
+// 261224_64 규격 8-2 상태별 버튼 표: 6번 줄 순서·조건 (쓴 돈 옆 채운 버튼은 primary 그대로)
+test('여행 상세 6번 줄: 상태별 작은 글자 버튼', async () => {
+  const { tripDetailRow } = await import('../src/domain/screenActions.ts');
+  const rows = [
+    ['예정', { phase: 'planned' }, 'addExpense', ['openSettlement', 'addPhotos', 'bet']],
+    ['예정 시작 뜸', { phase: 'planned', canConfirmStart: true }, 'startTrip', ['addExpense', 'openSettlement', 'addPhotos', 'bet']],
+    ['예정 시작 뜸 + 날짜로 여행 중', { phase: 'planned', canConfirmStart: true, dateInProgress: true }, 'startTrip', ['addExpense', 'openSettlement', 'addPhotos', 'bet', 'endTrip']],
+    ['여행 중', { phase: 'inProgress' }, 'addExpense', ['openSettlement', 'addPhotos', 'bet', 'endTrip']],
+    ['날짜로 여행 중(시작 안 누름)', { phase: 'planned', dateInProgress: true }, 'addExpense', ['openSettlement', 'addPhotos', 'bet', 'endTrip']],
+    ['종료 지출 있음', { phase: 'ended' }, 'openSettlement', ['addExpense', 'addPhotos', 'bet']],
+    ['종료 0건', { phase: 'ended', expenseCount: 0 }, 'addExpense', ['openSettlement(off)', 'addPhotos', 'bet']],
+    ['정산 완료', { phase: 'ended', settled: true }, 'openSettlement', ['addPhotos', 'bet']],
+    ['정산 완료 0건', { phase: 'ended', settled: true, expenseCount: 0 }, 'openSettlement', ['addPhotos', 'bet']],
+  ];
+  for (const [name, input, primary, row] of rows) {
+    const actions = trip(input);
+    assert.equal(actions.primary.id, primary, `${name} 채운 버튼`);
+    assert.deepEqual(ids(tripDetailRow(actions)), row, `${name} 6번 줄`);
+    assert.ok(!tripDetailRow(actions).some((item) => item.id === actions.primary.id), `${name} 채운 버튼과 겹침 없음`);
+  }
+});

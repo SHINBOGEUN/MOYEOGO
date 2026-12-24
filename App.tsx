@@ -5,6 +5,7 @@ import MapView, { PROVIDER_GOOGLE } from 'react-native-maps';
 import {
   ActivityIndicator,
   Alert,
+  Animated,
   AppState,
   BackHandler,
   Image,
@@ -54,8 +55,8 @@ import { PhotoDateEditorSheet, usePhotoDateEditors } from './src/components/Phot
 import { photoDateEditorToast } from './src/domain/photoDateSheet';
 import { BErrorState, BLoadingGate, BSkeleton, BottomFade, ExpenseDetailSheet, InlineBand, NumberPad, PhotoOrSky, Pill, SkyBand, TopShade, applyPadKey, topShadeHeight, useInputFont, useKeyboardShown } from './src/components/BParts';
 import { BAvatar, BCheckRow, BEmpty, BIconButton, BListRow, BSectionHead, BSheet, BSwitchRow } from './src/components/BForm';
-import { expenseSplitLine, homeHeadline, memberPaidUsed, perPersonLine, remainderLine, settledOnLine, settlementNoteLine, transferProgressLine, tripBarSlots, tripPeopleLine, withSubject, tripCountLine, tripStatusWord, migrationProgress, statusBarStyleFor, type PhotoUnderStatusBar } from './src/domain/bScreens';
-import { AMOUNT_MIN_SIZE, B_RADIUS, FORM, GROUP, LAYOUT, NOTE, PHOTO, ROW, SPACE, STATE, typeStyle } from './src/theme/typography';
+import { expenseSplitLine, homeHeadline, memberPaidUsed, perPersonLine, remainderLine, settledOnLine, settlementNoteLine, transferProgressLine, tripPeopleLine, withSubject, tripCountLine, tripStatusWord, migrationProgress, statusBarStyleFor, type PhotoUnderStatusBar } from './src/domain/bScreens';
+import { AMOUNT_MIN_SIZE, B_RADIUS, FORM, GROUP, LAYOUT, NOTE, PHOTO, ROW, SPACE, STATE, TAB, typeStyle } from './src/theme/typography';
 import { FaceStack, FadePhoto, GroupPickSheet, MemberSheet, type FacePerson } from './src/components/GroupParts';
 import { captionView } from './src/domain/photoNoteView';
 import { EMPTY_GROUP_HERO, faceRowLabel, groupTripRow, heroAccessibilityLabel, heroPhotoHeight, heroView, isPhotoReadable, orderGroupTrips } from './src/domain/groupDetailView';
@@ -71,7 +72,7 @@ import { GlassButton, GlassPill, GlassToggle, useGlassButtonTextColor, useReduce
 import { GlassHeaderBand, useHeaderBandScroll } from './src/components/GlassHeaderBand';
 import { MoreButton, MoreSheet, PrimaryAction, QuickActionRow, SmallAction, useWideColumnInset, type MoreSheetItem, type QuickAction } from './src/components/ScreenActions';
 import { ACTION } from './src/components/actionTokens';
-import { groupDetailActions, groupsListActions, headerButtons, homeActions, homeActiveTripIndex, settlementBarActions, tripDetailActions, type HeaderButtonId, type HomeTripState } from './src/domain/screenActions';
+import { groupDetailActions, groupsListActions, headerButtons, homeActions, settlementBarActions, tripDetailActions, tripDetailRow, type HeaderButtonId, type HomeTripState } from './src/domain/screenActions';
 import { GlassPrefsProvider, useGlassPrefs } from './src/theme/GlassPrefs';
 import { getTripCoverPhoto } from './src/domain/tripCoverPhoto';
 import { parseTripDateRange, type EditableTripDetails } from './src/domain/tripEditing';
@@ -84,6 +85,12 @@ import { photoCardThemes, photoChromeTheme, SOCIAL_BRAND, THEME_MODE_LABEL, THEM
 import { AppFontsProvider } from './src/theme/AppFonts';
 import { getTripPhase } from './src/domain/tripLifecycle';
 import { isTripInProgressOn, msUntilNextLocalDay, tripDisplayPhase } from './src/domain/tripInProgress';
+import { tripNameA11y, tripTimeLabel } from './src/domain/tripTimeLabel';
+import { tripAlbumDateLine, tripAlbumPlaceLine, tripDateLine, tripPlaceLine } from './src/domain/tripDateLines';
+import { friendTogetherLine } from './src/domain/friendTogether';
+import { ALBUM_LARGE_FONT_SCALE, groupAlbumCover } from './src/domain/tabAlbum';
+import { AlbumGrid, AlbumPhoto, ChevronDown, FriendAlbum, SmallFilledButton, TabEmpty, TabSecondRow, TabTitleRow, TimedName } from './src/components/TabParts';
+import { pickHomeTripIndex } from './src/domain/homeTripPick';
 import { DEFAULT_EXPENSE_REMINDER_SETTINGS, EXPENSE_REMINDER_KIND, expenseReminderDay, planExpenseReminders, shouldOfferReminderPrompt, type ExpenseReminderSettings } from './src/domain/expenseReminder';
 import { ensureExpenseReminderPermission, getExpenseReminderPermissionState, loadExpenseReminderSettings, resetExpenseReminderSync, saveExpenseReminderSettings, syncExpenseReminders } from './src/data/expenseReminder';
 import { ExpenseReminderSettings as ExpenseReminderSettingsRows } from './src/components/ExpenseReminderSettings';
@@ -482,6 +489,35 @@ function AppContent() {
   const photoNoteInFlight = useRef(new Set<string>());
   const photoNoteResend = useRef<() => void>(() => undefined);
   const reduceMotion = useReduceMotion();
+  // 261224_64 규격 6·8-2: 여행 상세 따라오는 버튼. 쓴 돈 옆 채운 버튼의 아래 끝이 머리줄 아래 끝보다 위로 가면 머리줄에 나타나고,
+  // 8 이상 다시 내려오면 사라진다(경계 깜빡임 방지). 자리는 배치가 끝난 뒤 잰 값(onLayout)으로, 스크롤할 만큼 길지 않으면 안 나타남
+  const tripSpendRowY = useRef(0);
+  const tripFilledBox = useRef<{ y: number; height: number } | null>(null);
+  const tripFollowBottom = useRef<number | null>(null);
+  const tripScrollY = useRef(0);
+  const tripFollowShownRef = useRef(false);
+  const [tripFollowShown, setTripFollowShown] = useState(false);
+  const tripFollowOpacity = useRef(new Animated.Value(0)).current;
+  const setTripFollow = (show: boolean, instant = false) => {
+    if (show === tripFollowShownRef.current && !instant) return;
+    tripFollowShownRef.current = show;
+    setTripFollowShown(show);
+    tripFollowOpacity.stopAnimation();
+    if (instant || reduceMotion) tripFollowOpacity.setValue(show ? 1 : 0);
+    else Animated.timing(tripFollowOpacity, { toValue: show ? 1 : 0, duration: TAB.followFadeMs, useNativeDriver: true }).start();
+  };
+  const updateTripFollow = (offsetY: number) => {
+    tripScrollY.current = offsetY;
+    const bottom = tripFollowBottom.current;
+    if (bottom === null) { setTripFollow(false); return; }
+    const visibleBottom = bottom - offsetY;
+    setTripFollow(tripFollowShownRef.current ? visibleBottom < HEADER_BAR_HEIGHT + TAB.followHysteresis : visibleBottom < HEADER_BAR_HEIGHT);
+  };
+  const measureTripFollow = () => {
+    const box = tripFilledBox.current;
+    tripFollowBottom.current = box ? tripSpendRowY.current + box.y + box.height : null;
+    updateTripFollow(tripScrollY.current);
+  };
   const [memberTableOpen, setMemberTableOpen] = useState(false);
   const [expenseDetailId, setExpenseDetailId] = useState<string | null>(null);
   const [activityExpanded, setActivityExpanded] = useState(false);
@@ -502,11 +538,13 @@ function AppContent() {
     setActivityExpanded(false);
     setExpenseDetailId(null);
     setTripWidePhotoId(null);
-    // 사진(하늘)에서 시작하는 B안 화면은 맨 위에서 연다
-    if (screen === 'home' || screen === 'trip' || screen === 'settlement' || screen === 'add-expense' || screen === 'edit-expense') {
-      contentScroll.current?.scrollTo({ y: 0, animated: false });
-      headerBand.scrollY.value = 0;
-    }
+    // 261224_64 규격 8-2: 화면이 바뀌면 늘 맨 위에서 연다(여행 상세의 스크롤 위치가 다음 화면에 남지 않게). 따라오는 버튼도 처음 상태로
+    contentScroll.current?.scrollTo({ y: 0, animated: false });
+    headerBand.scrollY.value = 0;
+    tripScrollY.current = 0;
+    tripFilledBox.current = null;
+    tripFollowBottom.current = null;
+    setTripFollow(false, true);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [screen]);
   const [pendingCreateTripGroupId, setPendingCreateTripGroupId] = useState<string | null>(null);
@@ -1933,8 +1971,12 @@ function AppContent() {
   // 261223 사용자 결정(B안 규격 §10-1): 여행 중인 여행이 있으면 홈 큰 여행 = 그 여행(순서상 첫째). 없으면 지금처럼 첫째
   // 261223_57: 홈의 '여행 중'은 날짜 판정(표시용). 지출 추가 자체의 조건은 여행 상세와 같음(저장 상태와 무관하게 정산 전이면 가능)
   const homeTripStates: HomeTripState[] = tripRecords.map(({ trip: item }) => ({ phase: tripDisplayPhase(item, tripDateNow), settled: Boolean(item.settledAt), expenseCount: item.expenses.length }));
-  const homeActiveIndex = homeActiveTripIndex(homeTripStates);
-  const homeTripRecord = tripRecords[homeActiveIndex >= 0 ? homeActiveIndex : 0];
+  // 261224 사용자 결정(규격 8-1): 홈 큰 여행 = pickHomeTripIndex(여행 중 → 가장 가까운 예정 → 가장 늦게 끝난 지난 여행 → 날짜 모름).
+  // 큰 버튼 규칙은 그대로: homeActions에는 고른 여행 하나만 넘겨, 그 여행이 여행 중일 때만 "지출 추가"가 된다
+  const homeTripIndex = pickHomeTripIndex(tripRecords.map(({ trip: item }) => item), tripDateNow);
+  const homeTripRecord = homeTripIndex >= 0 ? tripRecords[homeTripIndex] : undefined;
+  // 내 여행 목록 = 큰 자리의 여행을 뺀 나머지(목록 순서 그대로) → 같은 여행이 두 번 나오거나 빠지지 않음
+  const homeListRecords = tripRecords.filter((_, index) => index !== homeTripIndex);
   const homeTripCoverPhoto = homeTripRecord ? getTripCoverPhoto(homeTripRecord.trip.photos, homeTripRecord.trip.coverPhotoId) : undefined;
   // 화면 전체 배경 사진 (261217_22): 로그인 전 = 없음, 여행 안(여행 상세·정산) = 그 여행 표지, 그 밖 = 홈과 같은 첫 여행 표지.
   // 사진이 없으면 테마 바탕색만 (기본 그림 배경 안 씀)
@@ -1971,7 +2013,8 @@ function AppContent() {
     setScreen('group');
   }, [groupsTwoColumn, screen, groups, selectedGroupId]);
   // 261222_53 B안: 여행 상세는 탭바 대신 아래 버튼 줄(시안 trip .foot) → 탭바 숨김
-  const shouldShowBottomNavigation = !['create-group', 'edit-group', 'create-trip', 'edit-trip', 'add-expense', 'edit-expense', 'settlement', 'trip-bet', 'trip'].includes(screen);
+  // 261224_64 규격 4-6·8-2: 여행 상세에서도 탭바를 보인다(아래 버튼 줄 없음). 숨기는 곳은 만들기·수정·지출 입력·정산 결과·내기뿐
+  const shouldShowBottomNavigation = !['create-group', 'edit-group', 'create-trip', 'edit-trip', 'add-expense', 'edit-expense', 'settlement', 'trip-bet'].includes(screen);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   // 정산 완료 결과 토스트. 저장이 확정된 뒤(로컬 전용: 기기 저장, 공유: 서버 성공)에만, 실패로 되돌아가면 실패 문구
   const showSettlementStatusToast = (completed: boolean, outcome: 'saved' | 'failed') => {
@@ -3438,34 +3481,63 @@ function AppContent() {
     const friends = visibleFriends;
     const incoming = requests.filter((request) => request.direction === 'incoming');
     const outgoing = requests.filter((request) => request.direction === 'outgoing');
+    const tabs = [
+      ['friends', `친구 ${friends.length}`, `친구 ${friends.length}명`],
+      ['received', `받은 요청 ${incoming.length}`, incoming.length > 0 ? `받은 요청 ${incoming.length}개, 확인 필요` : '받은 요청 0개'],
+      ['sent', `보낸 요청 ${outgoing.length}`, `보낸 요청 ${outgoing.length}개`],
+    ] as const;
+    // 261224_64 규격 8-12: 제목 줄("친구 8명", 오른쪽 "친구 추가") → 둘째 줄(내 ID + 공유) → 글자 탭 → 얼굴 앨범 / 요청 줄
     return <>
-      <View style={[styles.bCol, styles.bPageLead]}>
-        <Text style={styles.bTitle} accessibilityRole="header">친구</Text>
-        <Text style={styles.bMetaCenter}>내 ID {socialProfile?.friend_code ?? '불러오는 중…'}</Text>
-        <SmallAction label="공유" accessibilityLabel={`내 ID ${socialProfile?.friend_code ?? ''} 공유`} floating={false} onPress={shareMyFriendId} />
-        <PrimaryAction label="친구 추가" onPress={() => setFriendSearchVisible(true)} style={styles.bLong} />
+      <View style={[styles.bCol, styles.bTabLead]}>
+        <TabTitleRow title="친구" count={friends.length > 0 ? `${friends.length}명` : undefined} stacked={windowSize.fontScale >= ALBUM_LARGE_FONT_SCALE}
+          right={friends.length > 0 ? <SmallFilledButton label="친구 추가" onPress={() => setFriendSearchVisible(true)} /> : null} />
+        <TabSecondRow text={`내 ID ${socialProfile?.friend_code ?? '불러오는 중…'}`} actionLabel="공유" actionA11y={`내 ID ${socialProfile?.friend_code ?? ''} 공유`} onAction={shareMyFriendId} />
+        <View style={styles.bFriendTabs} accessibilityRole="tablist">
+          {tabs.map(([section, label, a11y]) => {
+            const selected = friendSection === section;
+            const alert = section === 'received' && incoming.length > 0;
+            return (
+              <Pressable key={section} onPress={() => setFriendSection(section)} style={({ pressed }) => [styles.bFriendTab, pressed && styles.bPressed]}
+                accessibilityRole="tab" accessibilityState={{ selected }} accessibilityLabel={a11y}>
+                <Text style={[styles.bFriendTabText, selected && styles.bFriendTabSelected, alert && styles.bAccentText]}>{label}</Text>
+                {alert ? <View style={styles.bFriendTabDot} /> : null}
+              </Pressable>
+            );
+          })}
+        </View>
       </View>
       {friendMessage ? <Text style={[styles.bSmallCenter, styles.bCol]} accessibilityLiveRegion="polite">{friendMessage}</Text> : null}
-      <View style={[styles.bPillWrap, styles.bCol, styles.bBandTop]} accessibilityRole="tablist">
-        {([
-          ['friends', `친구 ${friends.length}`],
-          ['received', `받은 요청 ${incoming.length}`],
-          ['sent', `보낸 요청 ${outgoing.length}`],
-        ] as const).map(([section, label]) => <Pill key={section} label={label} selected={friendSection === section} onPress={() => setFriendSection(section)} />)}
-      </View>
+      {friendSection === 'friends' ? (friends.length === 0 ? (
+        <TabEmpty title="아직 연결된 친구가 없어요" body="친구 ID로 찾거나 내 ID를 보내 보세요." columnStyle={styles.bCol}>
+          <PrimaryAction label="친구 추가" onPress={() => setFriendSearchVisible(true)} style={styles.bLong} />
+        </TabEmpty>
+      ) : (
+        <View style={styles.bFriendAlbum}>
+          <FriendAlbum
+            width={windowSize.width}
+            fontScale={windowSize.fontScale}
+            friends={friends.map((friend) => {
+              const dummy = isDevDummyFriendId(friend.user_id);
+              // "함께 N번": 기기에 있는 모임 정보로만(참여 중 계정·떠난 여행). 멤버 확인 중·실패면 비움
+              const together = dummy ? null : friendTogetherLine({
+                friendUserId: friend.user_id, groups, memberAccounts: remoteMemberAccounts, memberStatuses: remoteMemberStatuses,
+                membersReady: remoteGroupSnapshotState === 'ready', now: tripDateNow,
+              });
+              return {
+                id: friend.user_id,
+                name: friend.nickname,
+                line: together?.text,
+                tag: dummy ? '더미' : undefined,
+                a11y: dummy ? `${friend.nickname}, 더미` : together ? `${friend.nickname}, ${together.a11y}` : friend.nickname,
+                onPress: dummy ? undefined : () => setFriendSheet(friend),
+              };
+            })}
+          />
+        </View>
+      )) : null}
       <View style={styles.bListTop}>
-        {friendSection === 'friends' ? <>
-          {friends.length === 0 ? <View style={styles.bCol}>
-            <Text style={styles.bMetaCenter}>아직 연결된 친구가 없어요</Text>
-            <Text style={styles.bSmallCenterTight}>친구 ID로 찾아 요청을 보내거나 내 ID를 공유해 보세요.</Text>
-            <SmallAction label="내 ID 공유" floating={false} onPress={shareMyFriendId} />
-          </View> : null}
-          {friends.map((friend) => isDevDummyFriendId(friend.user_id)
-            ? <BListRow key={friend.user_id} style={styles.bRowCol} leading={<BAvatar name={friend.nickname} />} title={friend.nickname} sub={friend.friend_code} right={<Text style={styles.bRowSmall}>더미</Text>} />
-            : <BListRow key={friend.user_id} style={styles.bRowCol} leading={<BAvatar name={friend.nickname} />} title={friend.nickname} sub={friend.friend_code} onPress={() => setFriendSheet(friend)} accessibilityLabel={`${friend.nickname}, ${friend.friend_code}, 친구 관리`} />)}
-        </> : null}
         {friendSection === 'received' ? <>
-          {incoming.length === 0 ? <Text style={[styles.bMetaCenter, styles.bCol]}>새로 받은 친구 요청이 없어요.</Text> : null}
+          {incoming.length === 0 ? <Text style={[styles.bInkLine, styles.bCol]}>새로 받은 친구 요청이 없어요.</Text> : null}
           {incoming.map((request) => (
             <BListRow key={request.id} style={styles.bRowCol} leading={<BAvatar name={request.nickname} />} title={request.nickname} sub={request.friend_code}
               right={<SmallAction label="수락" accessibilityLabel={`${request.nickname} 친구 요청 수락`} accent floating={false} disabled={friendBusy} onPress={() => { void handleFriendRequest(request.id, true); }} />}
@@ -3473,7 +3545,7 @@ function AppContent() {
           ))}
         </> : null}
         {friendSection === 'sent' ? <>
-          {outgoing.length === 0 ? <Text style={[styles.bMetaCenter, styles.bCol]}>기다리는 친구 요청이 없어요.</Text> : null}
+          {outgoing.length === 0 ? <Text style={[styles.bInkLine, styles.bCol]}>기다리는 친구 요청이 없어요.</Text> : null}
           {outgoing.map((request) => (
             <BListRow key={request.id} style={styles.bRowCol} leading={<BAvatar name={request.nickname} />} title={request.nickname} sub={`${request.friend_code} · 수락 대기 중`}
               right={<SmallAction label="요청 취소" accessibilityLabel={`${request.nickname} 친구 요청 취소`} floating={false} disabled={friendBusy} onPress={() => { void handleCancelFriendRequest(request.id); }} />} />
@@ -4016,6 +4088,11 @@ function AppContent() {
   const openTab = (tab: PrimaryTab) => {
     Keyboard.dismiss();
     if (tab === 'friends') setFriendSection('friends');
+    // 261224_64 규격 8-2: 지금 켜진 탭을 다시 눌러도 그 탭 첫 화면이 맨 위에서
+    if (screen === tab) {
+      contentScroll.current?.scrollTo({ y: 0, animated: !reduceMotion });
+      headerBand.scrollY.value = 0;
+    }
     setActiveTab(tab);
     setScreen(tab);
   };
@@ -5879,12 +5956,12 @@ function AppContent() {
   const photoTopHeight = twoColumn ? 0
     : screen === 'home' ? clampRound(windowSize.height * PHOTO.heroRatio, PHOTO.heroMin, PHOTO.heroMax)
       : screen === 'settlement' && trip ? Math.round(Math.min(windowSize.width / PHOTO.rowAspect, windowSize.width >= ACTION.wideMinWidth ? windowSize.height * PHOTO.settleMaxRatio : Number.POSITIVE_INFINITY))
-        : screen === 'trip' && trip && tripPhotoList.length === 0 ? clampRound(windowSize.height * PHOTO.heroRatio, PHOTO.skyMin, PHOTO.skyMax)
-          : 0;
+        : 0;
   const photoFadeStart = Math.max(0, photoTopHeight - HEADER_STATUS_TOP - HEADER_BAR_HEIGHT);
   const headerOnPhoto = photoTopHeight > 0 && !pastTopPhoto;
   const onContentScroll = (event: NativeSyntheticEvent<NativeScrollEvent>) => {
     headerBand.onScroll(event);
+    if (screen === 'trip') updateTripFollow(event.nativeEvent.contentOffset.y);
     if (photoTopHeight <= 0) return;
     const past = event.nativeEvent.contentOffset.y > photoFadeStart;
     if (past !== pastTopPhotoRef.current) {
@@ -5938,7 +6015,7 @@ function AppContent() {
   </View> : null;
   // 261222_45: 홈·모임 상세·여행 상세의 주 버튼·빠른 메뉴·⋯ 시트. 보일지 규칙은 src/domain/screenActions.ts, 동작·확인창은 기존 함수 그대로
   const homeButtons = homeActions({ groupCount: groups.length, hasHomeTrip: Boolean(homeTripRecord), hasCover: Boolean(homeTripCoverPhoto), createTripBlocked: tripSaving || (Boolean(authUser) && remoteGroupSnapshotState !== 'ready'),
-    trips: homeTripStates, addExpenseBlocked: expenseDraftBusy });
+    trips: homeTripIndex >= 0 ? [homeTripStates[homeTripIndex]] : [], addExpenseBlocked: expenseDraftBusy });
   const groupButtons = screen === 'group' && group ? groupDetailActions({
     canEditGroup,
     isGroupOwner,
@@ -5964,25 +6041,29 @@ function AppContent() {
     setScreen('settlement');
   };
   const openTripBet = (returnTo: 'trip' | 'home' = 'trip') => { tripBetReturnScreen.current = returnTo; setTripBetTitle('내기 하기'); setScreen('trip-bet'); };
-  const tripQuickItems: QuickAction[] = (tripButtons?.quick ?? []).map((item): QuickAction => {
+  // 261224_64 규격 8-2: 6번 줄(작은 글자 버튼) = tripDetailRow(조건은 tripDetailActions 그대로, 자리만 바꿈)
+  const tripRowItems: QuickAction[] = (tripButtons ? tripDetailRow(tripButtons) : []).map((item): QuickAction => {
     switch (item.id) {
       case 'addExpense': return { key: item.id, label: '지출 추가', icon: 'plus', onPress: () => startAddExpense(), disabled: expenseDraftBusy };
       case 'openSettlement': return { key: item.id, label: '정산 보기', icon: 'calc', onPress: openSettlementFromTrip, disabled: item.disabled, disabledHint: settlementLockedHint };
+      case 'addPhotos': return { key: item.id, label: '사진 넣기', icon: 'photo', onPress: () => tripPhotosControl.current?.addPhotos() };
       case 'endTrip': return { key: item.id, label: '여행 종료', icon: 'flag', onPress: changeTripPhase };
-      default: return { key: item.id, label: '내기 하기', icon: 'dice', onPress: () => openTripBet() };
+      default: return { key: item.id, label: '내기', icon: 'dice', onPress: () => openTripBet() };
     }
   });
-  const tripLongStyle = [styles.bBarLong, styles.bBarLongInRow, twoColumn && styles.bBarLongTwoColumn];
-  const renderTripPrimary = (primary: NonNullable<typeof tripButtons>['primary']) => {
+  const tripRowA11y: Record<string, string> = { addPhotos: '사진 추가', bet: '내기 하기' };
+  // 쓴 돈 옆 채운 버튼과 따라오는 버튼(머리줄)은 이 함수 하나 → 같은 글자·상태·동작
+  const renderTripPrimary = (primary: NonNullable<typeof tripButtons>['primary'], inHeader = false) => {
     if (!group || !trip) return null;
     if (primary.id === 'startTrip' && tripStartPrompt) {
-      return <PrimaryAction label={tripStartBusy ? '여행 시작 중…' : '여행 시작'} busy={tripStartBusy} disabled={remoteGroupSnapshotState !== 'ready'}
-        onPress={() => confirmStartTrip(tripStartPrompt.groupDbId, group.id, trip.id)} style={tripLongStyle} />;
+      return <SmallFilledButton inHeader={inHeader} label={tripStartBusy ? '여행 시작 중…' : '여행 시작'} busy={tripStartBusy} disabled={remoteGroupSnapshotState !== 'ready'}
+        onPress={() => confirmStartTrip(tripStartPrompt.groupDbId, group.id, trip.id)} />;
     }
     if (primary.id === 'openSettlement') {
-      return <PrimaryAction label={trip.settledAt ? '정산 결과 보기' : '정산 보기'} tone={primary.tone} disabled={primary.disabled} accessibilityHint={settlementLockedHint} onPress={openSettlementFromTrip} style={tripLongStyle} />;
+      return <SmallFilledButton inHeader={inHeader} label={trip.settledAt ? '정산 결과' : '정산 보기'} accessibilityLabel={trip.settledAt ? '정산 결과 보기' : '정산 보기'}
+        disabled={primary.disabled} accessibilityHint={settlementLockedHint} onPress={openSettlementFromTrip} />;
     }
-    return <PrimaryAction label="지출 추가" disabled={expenseDraftBusy} onPress={() => startAddExpense()} style={tripLongStyle} />;
+    return <SmallFilledButton inHeader={inHeader} label="지출 추가" disabled={expenseDraftBusy} onPress={() => startAddExpense()} />;
   };
   // 머리줄 ⋯ 시트 항목: 위험 항목은 구분선 아래, 누르면 시트를 먼저 닫고 기존 확인창. 처리 중이면 항목 대신 화면 판에 "삭제 중…"
   const moreSheetItems: MoreSheetItem[] = screen === 'trip' && tripButtons ? tripButtons.sheet
@@ -6040,25 +6121,6 @@ function AppContent() {
     ) : null}
     <PrimaryAction label={screen === 'edit-expense' ? '수정 완료' : editingExpenseDraftId ? '초안 저장 및 제출' : isSharedExpenseGroup ? '초안 저장' : '지출 저장'}
       onPress={() => { void saveExpense(); }} disabled={expenseDraftBusy || expenseSaving} style={[styles.bBarLong, twoColumn && styles.bBarLongTwoColumn]} />
-  </View> : null;
-  // 261222_53 규격 8-2: 여행 상세 아래 버튼 줄 = 왼쪽 작은 글자 버튼(정산 또는 내기) · 긴 버튼 · 오른쪽 "사진"(사진 추가). 조건은 tripDetailActions 그대로
-  const tripBar = tripButtons ? tripBarSlots(tripButtons) : null;
-  const tripQuickById = new Map(tripQuickItems.map((item) => [item.key, item]));
-  const tripBarLeft = tripBar?.left ? tripQuickById.get(tripBar.left.id) : undefined;
-  const tripBarAction = screen === 'trip' && group && trip && tripButtons ? <View style={[styles.bBarRow, windowSize.width < LAYOUT.barNarrowWidth && styles.bBarRowNarrow]}>
-    {tripBarLeft ? (
-      <SmallAction
-        label={tripBarLeft.key === 'openSettlement' ? '정산' : '내기'}
-        accessibilityLabel={tripBarLeft.label}
-        accessibilityHint={tripBarLeft.disabledHint}
-        disabled={tripBarLeft.disabled}
-        floating={false}
-        onPress={tripBarLeft.onPress}
-        style={styles.bBarSide}
-      />
-    ) : <View style={styles.bBarSideEmpty} />}
-    {renderTripPrimary(tripButtons.primary)}
-    <SmallAction label="사진" accessibilityLabel="사진 추가" floating={false} onPress={() => tripPhotosControl.current?.addPhotos()} style={styles.bBarSide} />
   </View> : null;
   // 261222_53 규격 8-8: 금액(숫자판으로 입력, 물리 키보드 숫자도 받음) · 한 사람 몫 · 금액 더하기 · 숫자판. 펼침이면 오른쪽 고정 칸
   const expenseShortPhone = windowSize.height <= FORM.shortPhoneHeight;
@@ -6140,32 +6202,39 @@ function AppContent() {
     ? <PrimaryAction label="첫 모임 만들기" onPress={() => startCreateGroupFlow(screen === 'trips' ? 'trips' : 'home')} style={styles.bLong} />
     : <PrimaryAction label="새 여행 만들기" disabled={homeButtons.createTripDisabled} style={styles.bLong} onPress={() => setHomeGroupPickOpen(true)} />;
   const groupsColumn = groupsTwoColumn ? [styles.bCol, styles.bColPane] : [styles.bCol];
+  const albumLarge = windowSize.fontScale >= ALBUM_LARGE_FONT_SCALE;
+  // 261224_64 규격 4-12: 이름 줄 오른쪽 끝 표시 + 읽어 주기("여행 6일 남음")
+  const groupHeroLabel = (item: Group) => {
+    const hero = orderGroupTrips(item.trips, tripDateNow).hero;
+    return hero ? tripTimeLabel(hero, tripDateNow, { album: true }) : null;
+  };
+  const tripWord = (label: { a11y: string } | null) => label ? (label.a11y.startsWith('여행') ? label.a11y : `여행 ${label.a11y}`) : null;
   const renderGroupsList = (selectedId?: string) => {
-    // 261224_62 규격 8-6-4: 펼침에서는 오른쪽 칸에 긴 버튼이 있으므로 작은 글자 버튼(채운 버튼은 화면에 하나)
-    const createSmall = groupsTwoColumn || groupsListActions({ invitePasteOpen: invitationPasteDraft !== null }).createGroupSmall;
-    const createButtons = (
-      <View style={styles.bCreateBlock}>
-        {createSmall
-          ? <SmallAction label={groups.length === 0 ? '첫 모임 만들기' : '새 모임 만들기'} floating={false} onPress={startCreateGroup} />
-          : <PrimaryAction label={groups.length === 0 ? '첫 모임 만들기' : '새 모임 만들기'} onPress={startCreateGroup} style={styles.bLong} />}
-        <SmallAction label="초대 링크 입력" floating={false} onPress={() => setInvitationPasteDraft('')} />
-      </View>
-    );
+    // 261224_64 규격 8-6: 제목 줄("모임 3개" + ↻, 오른쪽 "새 모임") → 받은 초대 → 앨범 → "초대 링크 입력". 펼침 왼쪽은 한 줄 목록 그대로
+    // 펼침에서는 오른쪽 칸에 채운 버튼이 있으므로 "새 모임"은 바탕 없는 accent 글자 버튼(채운 버튼은 화면에 하나)
+    const createButton = groups.length === 0 ? null : groupsTwoColumn
+      ? <SmallAction label="새 모임" accessibilityLabel="새 모임 만들기" accent floating={false} onPress={startCreateGroup} />
+      : <SmallFilledButton label="새 모임" accessibilityLabel="새 모임 만들기" onPress={startCreateGroup} />;
+    const pasteButton = <SmallAction label="초대 링크 입력" floating={false} onPress={() => setInvitationPasteDraft('')} />;
     return (
       <>
-        <View style={[groupsColumn, styles.bPageLead]}>
-          <Text style={styles.bTitle} accessibilityRole="header">모임</Text>
-          <Text style={styles.bMetaCenter}>친구 모임을 나누어 여행과 지출을 관리해요.</Text>
+        <View style={[groupsColumn, styles.bTabLead]}>
+          <TabTitleRow
+            title="모임"
+            count={groups.length > 0 ? `${groups.length}개` : undefined}
+            stacked={albumLarge}
+            beside={authUser && groups.length > 0 ? <BIconButton icon="replay" label="모임 새로고침" onPress={refreshGroupsData} /> : null}
+            right={createButton}
+          />
         </View>
         {groupInvitationState === 'error' ? (
           <View style={[groupsColumn, styles.bBandTop]}>
             <InlineBand tone="danger" text="초대함을 불러오지 못했어요." action={<SmallAction label="다시 시도" accent floating={false} onPress={refreshGroupsData} />} />
           </View>
         ) : null}
-        {groupInvitationState === 'loading' ? <View style={[groupsColumn, styles.bBandTop]}><BSkeleton accessibilityLabel="받은 초대 확인 중" /></View> : null}
         {groupInvitationState === 'ready' && groupInvitations.length > 0 ? (
-          <View style={styles.bSection}>
-            <View style={groupsColumn}><BSectionHead title="받은 모임 초대" count={`${groupInvitations.length}개`} onRefresh={refreshGroupsData} /></View>
+          <View style={styles.bTabInvites}>
+            <View style={groupsColumn}><Text style={styles.bSectionTitleLeft} accessibilityRole="header">받은 모임 초대 <Text style={styles.bSectionCount}>{groupInvitations.length}개</Text></Text></View>
             {groupInvitations.map((invitation) => (
               <BListRow
                 key={invitation.invitationId}
@@ -6181,62 +6250,73 @@ function AppContent() {
           </View>
         ) : null}
         {groups.length === 0 ? (
-          <View style={styles.bSection}>
-            <BEmpty title="아직 만든 모임이 없어요" meta="친구 이름을 추가해 첫 모임을 만들어 보세요.">{createButtons}</BEmpty>
-          </View>
+          <TabEmpty title="첫 모임을 만들어 볼까요?" body="친구 이름만 넣어도 시작할 수 있어요." columnStyle={groupsColumn}>
+            <PrimaryAction label="첫 모임 만들기" onPress={startCreateGroup} style={styles.bLong} />
+            {pasteButton}
+          </TabEmpty>
         ) : (
-          <View style={styles.bSection}>
-            <View style={groupsColumn}><BSectionHead title="내 모임" count={`${groups.length}개`} onRefresh={authUser ? refreshGroupsData : undefined} /></View>
-            {authUser && remoteGroupSnapshotState === 'loading' ? <Text style={[styles.bSmallCenter, groupsColumn]} accessibilityLiveRegion="polite">모임 멤버 정보를 확인하고 있어요.</Text> : null}
+          <View style={styles.bTabAlbumGroups}>
             {authUser && remoteGroupSnapshotState === 'error' ? (
               <View style={[groupsColumn, styles.bBandGap]}>
                 <InlineBand tone="danger" text="모임 멤버 정보를 불러오지 못했어요. 인원수를 확인할 수 없습니다." action={<SmallAction label="다시 시도" accent floating={false} onPress={refreshGroupsData} />} />
               </View>
             ) : null}
-            {groups.map((item) => {
+            {groupsTwoColumn ? groups.map((item) => {
               const selected = item.id === selectedId;
-              const line = groupStatsLine(item, ' · ');
-              // 261224_62 규격 8-6-3: 이름 → 겹친 얼굴(작은 것, 최대 4) → "멤버 N명 · 여행 N개". 확인 중·불가면 얼굴 없이 글만
+              const line = groupStatsLine(item, ', ');
+              const label = groupHeroLabel(item);
               const faces = memberCountKnown ? <FaceStack people={facePeopleOf(item)} size="small" max={GROUP.faceMaxList} on={selected ? 'selected' : 'screen'} /> : null;
-              if (groupsTwoColumn) {
-                // 펼침(두 칸의 왼쪽): 사진 84×84 → 14 → 글 묶음, 왼쪽 정렬
-                return (
-                  <Pressable
-                    key={item.id}
-                    onPress={() => openGroup(item.id)}
-                    style={({ pressed }) => [styles.bGroupWideRow, selected && styles.bGroupWideSelected, pressed && styles.bPressed]}
-                    accessibilityRole="button"
-                    accessibilityState={selectedId ? { selected } : undefined}
-                    accessibilityLabel={`${item.name}, ${line}${selected ? ', 선택됨' : ''}`}
-                  >
-                    <PhotoOrSky uri={latestGroupCoverUri(item)} style={styles.bGroupWidePhoto} />
-                    <View style={styles.bGroupWideText}>
-                      <Text style={styles.bRowName} numberOfLines={2}>{item.name}</Text>
-                      {faces ? <View style={styles.bGroupWideFaces}>{faces}</View> : null}
-                      <Text style={[styles.bRowSmall, styles.bGroupWideLine]}>{line}</Text>
-                    </View>
-                  </Pressable>
-                );
-              }
+              // 펼침(두 칸의 왼쪽): 사진 84×84 → 14 → 이름 + 4-12 → 얼굴 → small, 왼쪽 정렬
               return (
                 <Pressable
                   key={item.id}
                   onPress={() => openGroup(item.id)}
-                  style={({ pressed }) => [styles.bTripRow, selected && styles.bGroupSelected, pressed && styles.bPressed]}
+                  style={({ pressed }) => [styles.bGroupWideRow, selected && styles.bGroupWideSelected, pressed && styles.bPressed]}
                   accessibilityRole="button"
                   accessibilityState={selectedId ? { selected } : undefined}
-                  accessibilityLabel={`${item.name}, ${line}`}
+                  accessibilityLabel={[item.name, tripWord(label), line, selected ? '선택됨' : null].filter(Boolean).join(', ')}
                 >
-                  <PhotoOrSky uri={latestGroupCoverUri(item)} style={styles.bRowPhoto} />
-                  <View style={[groupsColumn, styles.bRowText, styles.bRowTextCenter]}>
-                    <Text style={[styles.bRowName, styles.bTextCenter]} numberOfLines={2}>{item.name}</Text>
-                    {faces ? <View style={styles.bGroupListFaces}>{faces}</View> : null}
-                    <Text style={[styles.bRowSmall, styles.bTextCenter, faces ? styles.bGroupListLine : null]}>{line}</Text>
+                  <PhotoOrSky uri={groupAlbumCover(item.trips, failedPhotoUris)?.uri} style={styles.bGroupWidePhoto} />
+                  <View style={styles.bGroupWideText}>
+                    <TimedName name={item.name} label={label} size="body" />
+                    {faces ? <View style={styles.bGroupWideFaces}>{faces}</View> : null}
+                    <Text style={[styles.bRowSmall, styles.bGroupWideLine]}>{line}</Text>
                   </View>
                 </Pressable>
               );
-            })}
-            {createButtons}
+            }) : (
+              <AlbumGrid
+                items={groups}
+                width={windowSize.width}
+                fontScale={windowSize.fontScale}
+                keyOf={(item) => item.id}
+                hasPhoto={(item) => Boolean(groupAlbumCover(item.trips, failedPhotoUris))}
+                renderCell={(item, cell) => {
+                  const label = groupHeroLabel(item);
+                  const line = groupStatsLine(item, ', ');
+                  const cover = groupAlbumCover(item.trips, failedPhotoUris);
+                  const text = (
+                    <View style={cell.layout.list ? styles.bAlbumListText : { paddingTop: cell.layout.photoTextGap }}>
+                      <TimedName name={item.name} label={label} size="body" />
+                      {memberCountKnown ? <FaceStack people={facePeopleOf(item)} size="small" max={GROUP.faceMaxList} style={styles.bAlbumFaces} /> : null}
+                      <Text style={styles.bRowSmall}>{line}</Text>
+                    </View>
+                  );
+                  return (
+                    <Pressable onPress={() => openGroup(item.id)} style={cell.layout.list ? styles.bAlbumListCell : null}
+                      accessibilityRole="button" accessibilityLabel={[item.name, tripWord(label), line].filter(Boolean).join(', ')}>
+                      {({ pressed }) => (
+                        <>
+                          <AlbumPhoto uri={cover?.uri} height={cell.photoHeight} width={cell.layout.photoWidth} skyIndex={cell.skyIndex} pressed={pressed} onError={markPhotoFailed} />
+                          {text}
+                        </>
+                      )}
+                    </Pressable>
+                  );
+                }}
+              />
+            )}
+            <View style={[groupsColumn, styles.bTabPaste]}>{pasteButton}</View>
           </View>
         )}
       </>
@@ -6392,7 +6472,8 @@ function AppContent() {
                       {caption.author ? <Text style={styles.gAuthor}>{caption.author}</Text> : null}
                     </>
                   ) : null}
-                  <Text style={[styles.gHeroTitle, !(view.cover && caption?.text) && styles.gHeroTitleFirst]} numberOfLines={2}>{view.title}</Text>
+                  {/* 261224_64 규격 4-12: 이름 + 오른쪽 끝 "D-6"·"여행 중" (이름 옆에 붙이지 않음) */}
+                  <TimedName name={hero.name} label={tripTimeLabel(hero, tripDateNow)} size="title" style={{ marginTop: view.cover && caption?.text ? GROUP.heroTitleTop : GROUP.heroTop }} />
                   <Text style={styles.gMeta}>{view.lead}{view.amount ? <Text style={styles.gMetaAmount}>{view.amount}</Text> : null}</Text>
                   {view.dateLine ? <Text style={styles.gDateLine}>{view.dateLine}</Text> : null}
                 </View>
@@ -6499,10 +6580,9 @@ function AppContent() {
         <PrimaryAction label={tripSaving ? '저장 중…' : screen === 'edit-trip' ? '수정 완료' : '여행 만들기'} busy={tripSaving} onPress={() => { void saveTrip(); }} style={styles.bBarLong} />
       </View>
         : null;
-  const tripRestQuick = (tripBar?.rest ?? []).map((item) => tripQuickById.get(item.id)).filter((item): item is QuickAction => Boolean(item));
   // 261222_54b 규격 8-11: 내기 준비의 시작 줄(요약 small + 긴 버튼 "시작")도 같은 아래 버튼 줄
   const tripBetBarAction = screen === 'trip-bet' && tripBetStartBar ? <View style={styles.bottomBarStack}><TripBetStartBar {...tripBetStartBar} /></View> : null;
-  const bottomBarAction = settlementBarAction ?? expenseBarAction ?? tripBarAction ?? formBarAction ?? tripBetBarAction;
+  const bottomBarAction = settlementBarAction ?? expenseBarAction ?? formBarAction ?? tripBetBarAction;
   // B안 규격 4-11 (261222_54c): 토스트는 탭바·아래 버튼 줄 위 16
   const toastBottom = bottomBarAction
     ? bottomBarHeight + STATE.toastGap
@@ -6517,7 +6597,7 @@ function AppContent() {
       {/* 261222_53 B안: 펼침 두 칸의 왼쪽 고정 사진(홈 대표 / 여행 상세 고른 사진). 상태바부터 탭바(버튼 줄) 위까지 */}
       {/* 261223_56 (재점검 1): 낮·노을은 시계가 어두운 색이라 왼쪽 사진을 상태바 아래에서 시작한다. 밤은 그대로 상태바부터 */}
       {twoColumn && (screen === 'home' || screen === 'trip') ? (
-        <View style={[styles.bLeftPane, { top: leftPaneStatusTop > 0 ? -leftPaneStatusTop : 0, width: leftPaneWidth, bottom: screen === 'home' ? BOTTOM_NAV_HEIGHT : 0 }]}>
+        <View style={[styles.bLeftPane, { top: leftPaneStatusTop > 0 ? -leftPaneStatusTop : 0, width: leftPaneWidth, bottom: BOTTOM_NAV_HEIGHT }]}>
           {screen === 'trip' ? (
             // 261223_59c 구성안 2-3: 고른 사진 + 한마디가 있으면 아래 글 자리. 누르면 크게 보기
             <TripWidePhoto
@@ -6525,7 +6605,7 @@ function AppContent() {
               groupShared={photoNotesGroupShared}
               myName={myPhotoName}
               statusTop={leftPaneStatusTop}
-              bottomInset={safeInsets.bottom}
+              bottomInset={0}
               onOpen={openTripPhoto}
             />
           ) : (
@@ -6595,11 +6675,16 @@ function AppContent() {
                   accessibilityLabel={homeTrip ? `${homeTrip.name} 여행 열기` : undefined}
                 />
               )}
-              <View style={[bColumn, styles.homeLead, twoColumn && { minHeight: windowSize.height - HEADER_STATUS_TOP - HEADER_BAR_CONTENT_TOP - BOTTOM_NAV_CONTENT_PADDING }]}>
-                <Text style={styles.bTitle} numberOfLines={2} accessibilityRole="header">{headline.title}</Text>
-                <Text style={styles.bMetaCenter}>{headline.meta}</Text>
+              <View style={[bColumn, styles.homeLead, styles.bLeadLeft, twoColumn && { minHeight: windowSize.height - HEADER_STATUS_TOP - HEADER_BAR_CONTENT_TOP - BOTTOM_NAV_CONTENT_PADDING }]}>
+                {/* 261224_64 규격 8-1·4-12: 이름 + 오른쪽 끝 표시, 아래 글은 왼쪽 정렬. 예정이면 4-13 날짜, 여행 중·끝이면 "사진 N장, 금액" */}
+                {homeTrip
+                  ? <TimedName name={homeTrip.name} label={tripTimeLabel(homeTrip, tripDateNow)} size="title" header style={styles.bHomeName} />
+                  : <Text style={[styles.bTitle, styles.bTextLeft]} numberOfLines={2} accessibilityRole="header">{headline.title}</Text>}
+                {homeTrip && tripDisplayPhase(homeTrip, tripDateNow) === 'planned'
+                  ? <Text style={styles.bHomeDate}>{tripDateLine(homeTrip.dateRange, tripDateNow)}</Text>
+                  : <Text style={homeTrip ? styles.bHomeDate : [styles.bMetaCenter, styles.bTextLeft]}>{headline.meta}</Text>}
                 {/* 261224_62 규격 8-1-3: "{모임 이름} · 멤버 N명"(확인 중·불가면 모임 이름만). 내 여행 줄에는 넣지 않음 */}
-                {homeTripRecord ? <Text style={styles.bHomeGroupLine} numberOfLines={2}>{groupWithMembers(homeTripRecord.group)}</Text> : null}
+                {homeTripRecord ? <Text style={[styles.bHomeGroupLine, styles.bTextLeft]} numberOfLines={2}>{groupWithMembers(homeTripRecord.group)}</Text> : null}
                 {/* 261222_45 조건 그대로: 모임 0개 → 첫 모임 만들기, 1개 → 그 모임으로 여행 만들기, 2개 이상 → 모임 고르기 시트 */}
                 {/* 261223 §10-1: 여행 중이면 그 여행의 "지출 추가"(입력 화면 바로) + 정산·사진 넣기·내기. 조건은 여행 상세와 같음(homeActions) */}
                 {homeButtons.primary === 'addExpense' && homeTripRecord
@@ -6624,30 +6709,33 @@ function AppContent() {
                   <SmallAction label="표지 사진 추가" floating={false} onPress={() => openTrip(homeTripRecord.group.id, homeTripRecord.trip.id)} />
                 ) : null}
               </View>
-              {tripRecords.length > 0 ? (
+              {/* 261224 사용자 결정: 큰 자리의 여행은 목록에서 뺀다(두 번 나오지 않음, 나머지는 순서 그대로 최대 5개) */}
+              {homeListRecords.length > 0 ? (
                 <View style={styles.bSection}>
-                  <Text style={[styles.bSectionTitle, bColumn]} accessibilityRole="header">내 여행</Text>
-                  {tripRecords.slice(0, 5).map(({ group: recordGroup, trip: recordTrip }) => {
+                  <Text style={[styles.bSectionTitleLeft, bColumn]} accessibilityRole="header">내 여행</Text>
+                  {homeListRecords.slice(0, 5).map(({ group: recordGroup, trip: recordTrip }) => {
                     const cover = getTripCoverPhoto(recordTrip.photos, recordTrip.coverPhotoId);
-                    const status = getJournalTripStatus(recordTrip, tripDateNow).replace('정산완료', '정산 완료').replace('진행중', '여행 중').replace('정산대기', '정산 대기');
+                    const label = tripTimeLabel(recordTrip, tripDateNow);
+                    // 끝난 여행만 날짜 뒤에 " · 정산 완료"처럼 상태
+                    const status = tripDisplayPhase(recordTrip, tripDateNow) === 'ended' ? tripStatusWord(getJournalTripStatus(recordTrip, tripDateNow)) : null;
+                    const dateText = [formatJournalDate(recordTrip.dateRange), status].filter(Boolean).join(' · ');
                     return (
                       <Pressable
                         key={`${recordGroup.id}-${recordTrip.id}`}
                         onPress={() => openTrip(recordGroup.id, recordTrip.id)}
                         style={({ pressed }) => [styles.bTripRow, pressed && styles.bPressed]}
                         accessibilityRole="button"
-                        accessibilityLabel={`${recordTrip.name}, ${formatJournalDate(recordTrip.dateRange)}, ${status}`}
+                        accessibilityLabel={`${tripNameA11y(recordTrip.name, label)}, ${dateText}`}
                       >
                         <PhotoOrSky uri={cover?.uri} style={styles.bRowPhoto} />
-                        {/* 261223_56: 여행 탭과 같이 가운데 */}
-                        <View style={[bColumn, styles.bRowText, styles.bRowTextCenter]}>
-                          <Text style={[styles.bRowName, styles.bTextCenter]} numberOfLines={2}>{recordTrip.name}</Text>
-                          <Text style={[styles.bRowSmall, styles.bTextCenter]}>{formatJournalDate(recordTrip.dateRange)} · {status}</Text>
+                        <View style={[bColumn, styles.bRowText]}>
+                          <TimedName name={recordTrip.name} label={label} size="body" />
+                          <Text style={styles.bRowSmall}>{dateText}</Text>
                         </View>
                       </Pressable>
                     );
                   })}
-                  <SmallAction label="모든 여행 보기" floating={false} onPress={() => openTab('trips')} />
+                  <View style={[bColumn, styles.bLeadLeft]}><SmallAction label="모든 여행 보기" floating={false} onPress={() => openTab('trips')} /></View>
                 </View>
               ) : null}
               <Text style={[styles.bSmallNote, bColumn]}>여행 기록은 이 기기에 저장돼요. 다른 기기와 공유는 아직 지원하지 않아요.</Text>
@@ -6658,49 +6746,69 @@ function AppContent() {
         {screen === 'groups' && !groupsTwoColumn && renderGroupsList()}
 
         {screen === 'trips' && (
-          // 261222_54a B안 규격 8-4: 제목 → 여행 수·누적 지출 한 줄 → 정산 기록 → 여행 줄(첫 줄 1.85:1, 나머지 2.2:1)
+          // 261224_64 규격 8-4: 제목 줄("여행 4번", 오른쪽 "새 여행") → 둘째 줄("모두 …원" + "정산 기록 N개") → 앨범(순서 그대로)
           <>
-            <View style={[bColumn, styles.bPageLead]}>
-              <Text style={styles.bTitle} accessibilityRole="header">여행</Text>
-              <Text style={styles.bMetaCenter}>{tripRecords.length > 0 ? tripCountLine(tripRecords.length, allExpenseTotal) : '모든 모임의 여행을 날짜순으로 모아봤어요.'}</Text>
-              {/* 261223 §10-1: 홈 긴 버튼이 "지출 추가"가 될 수 있어 여행 탭에도 "새 여행 만들기"(홈과 같은 조건·동작) */}
-              {tripRecords.length > 0 ? renderCreateTripLong() : null}
-              {tripRecords.length > 0 ? <SmallAction label={`정산 기록 ${settlementRecords.length}개 보기`} floating={false} onPress={() => setScreen('settlements')} /> : null}
+            <View style={[bColumn, styles.bTabLead]}>
+              <TabTitleRow
+                title="여행"
+                count={tripRecords.length > 0 ? `${tripRecords.length}번` : undefined}
+                stacked={albumLarge}
+                right={tripRecords.length === 0 ? null : homeButtons.primary === 'createFirstGroup'
+                  ? <SmallFilledButton label="새 여행" accessibilityLabel="첫 모임 만들기" onPress={() => startCreateGroupFlow('trips')} />
+                  : <SmallFilledButton label="새 여행" accessibilityLabel="새 여행 만들기" disabled={homeButtons.createTripDisabled} onPress={() => setHomeGroupPickOpen(true)} />}
+              />
+              {tripRecords.length > 0 ? (
+                <TabSecondRow text={`모두 ${money(allExpenseTotal)}`} actionLabel={`정산 기록 ${settlementRecords.length}개`} actionA11y={`정산 기록 ${settlementRecords.length}개 보기`} onAction={() => setScreen('settlements')} />
+              ) : null}
             </View>
             {tripRecords.length === 0 ? (
-              <BEmpty title="아직 여행 기록이 없어요" meta={groups.length === 0 ? '모임을 먼저 만들고 첫 여행을 준비해 보세요.' : '모임을 열어 여행을 만들면 여기에 모두 모여요.'}>
+              <TabEmpty title="아직 다녀온 여행이 없어요" body={groups.length === 0 ? '모임을 먼저 만들고 첫 여행을 준비해 보세요.' : '날짜와 총무를 정하면 첫 여행이 여기에 걸려요.'} columnStyle={bColumn}>
                 {renderCreateTripLong()}
-              </BEmpty>
+              </TabEmpty>
             ) : (
-              <View style={styles.bListTop}>
-                {tripRecords.map(({ group: recordGroup, trip: recordTrip }, index) => {
-                  const cover = getTripCoverPhoto(recordTrip.photos, recordTrip.coverPhotoId);
-                  const status = tripStatusWord(getJournalTripStatus(recordTrip, tripDateNow));
-                  const total = recordTrip.expenses.reduce((sum, expense) => sum + expense.amount, 0);
-                  const where = [formatJournalDate(recordTrip.dateRange), recordTrip.destination].filter(Boolean).join(' · ');
-                  // 261224_62 규격 8-4-3: "모임 이름 · 멤버 N명"(홈과 같은 규칙)
-                  const groupLine = groupWithMembers(recordGroup);
-                  return (
-                    <Pressable
-                      key={`${recordGroup.id}-${recordTrip.id}`}
-                      onPress={() => openTrip(recordGroup.id, recordTrip.id)}
-                      style={({ pressed }) => [styles.bTripRow, pressed && styles.bPressed]}
-                      accessibilityRole="button"
-                      accessibilityLabel={`${recordTrip.name}, ${where}, ${groupLine}, ${status}, ${money(total)}`}
-                    >
-                      <PhotoOrSky uri={cover?.uri} style={index === 0 ? styles.bScenePhoto : styles.bRowPhoto} />
-                      <View style={[bColumn, styles.bRowText, styles.bRowTextCenter]}>
-                        <Text style={[styles.bRowName, styles.bTextCenter]} numberOfLines={2}>{recordTrip.name}</Text>
-                        <Text style={[styles.bRowSmall, styles.bTextCenter]}>{where}</Text>
-                        <Text style={[styles.bRowSmall, styles.bTextCenter]}>{groupLine}</Text>
-                        <View style={[styles.bRowLine, styles.bRowLineCenter]}>
-                          <Text style={[styles.bRowSmall, recordTrip.settledAt ? styles.bSuccessText : null]}>{status}</Text>
-                          <Text style={styles.bRowAmount}>{money(total)}</Text>
-                        </View>
-                      </View>
-                    </Pressable>
-                  );
-                })}
+              <View style={styles.bTabAlbumTrips}>
+                <AlbumGrid
+                  items={tripRecords}
+                  width={windowSize.width}
+                  fontScale={windowSize.fontScale}
+                  keyOf={({ group: recordGroup, trip: recordTrip }) => `${recordGroup.id}-${recordTrip.id}`}
+                  hasPhoto={({ trip: recordTrip }) => Boolean(getTripCoverPhoto(recordTrip.photos, recordTrip.coverPhotoId))}
+                  renderCell={({ group: recordGroup, trip: recordTrip }, cell) => {
+                    const cover = getTripCoverPhoto(recordTrip.photos, recordTrip.coverPhotoId);
+                    const label = tripTimeLabel(recordTrip, tripDateNow);
+                    const total = recordTrip.expenses.reduce((sum, expense) => sum + expense.amount, 0);
+                    const ended = tripDisplayPhase(recordTrip, tripDateNow) === 'ended';
+                    const status = ended ? tripStatusWord(getJournalTripStatus(recordTrip, tripDateNow)) : null;
+                    const date = tripAlbumDateLine(recordTrip.dateRange, tripDateNow);
+                    const place = tripAlbumPlaceLine(recordTrip.destination);
+                    // 261224_62 규격 8-4-3: "모임 이름 · 5명"(멤버 수를 모르면 모임 이름만)
+                    const groupLine = memberCountKnown ? `${recordGroup.name} · ${activeMembersOf(recordGroup).length}명` : recordGroup.name;
+                    const a11y = [tripNameA11y(recordTrip.name, label), tripDateLine(recordTrip.dateRange, tripDateNow), place,
+                      memberCountKnown ? `${recordGroup.name}, 멤버 ${activeMembersOf(recordGroup).length}명` : recordGroup.name,
+                      total > 0 ? money(total) : null, status].filter(Boolean).join(', ');
+                    return (
+                      <Pressable onPress={() => openTrip(recordGroup.id, recordTrip.id)} style={cell.layout.list ? styles.bAlbumListCell : null} accessibilityRole="button" accessibilityLabel={a11y}>
+                        {({ pressed }) => (
+                          <>
+                            <AlbumPhoto uri={cover?.uri} height={cell.photoHeight} width={cell.layout.photoWidth} skyIndex={cell.skyIndex} pressed={pressed} />
+                            <View style={cell.layout.list ? styles.bAlbumListText : { paddingTop: cell.layout.photoTextGap }}>
+                              <TimedName name={recordTrip.name} label={label} size="body" />
+                              <Text style={styles.bAlbumSmallInk}>{date}</Text>
+                              {place ? <Text style={styles.bRowSmall} numberOfLines={1}>{place}</Text> : null}
+                              <Text style={styles.bRowSmall} numberOfLines={1}>{groupLine}</Text>
+                              {total > 0 || status ? (
+                                <View style={styles.bAlbumMoneyRow}>
+                                  {total > 0 ? <Text style={styles.bAlbumMoney}>{money(total)}</Text> : null}
+                                  {status ? <Text style={[styles.bRowSmall, recordTrip.settledAt ? styles.bSuccessText : null]}>{status}</Text> : null}
+                                </View>
+                              ) : null}
+                            </View>
+                          </>
+                        )}
+                      </Pressable>
+                    );
+                  }}
+                />
               </View>
             )}
           </>
@@ -7076,17 +7184,23 @@ function AppContent() {
           // 261222_53 B안 규격 8-2: 판 없이 글자만. 사진 없는 여행은 하늘을 맨 위로, 사진이 있으면 장면(대표 + 최근 2장)
           // 261223_57: '여행 중' 표시는 날짜 판정(표시만). 버튼(tripButtons)은 저장 상태 getTripPhase 그대로
           const phase = tripDisplayPhase(trip, tripDateNow);
-          const dday = phase === 'planned' ? getTripDday(trip.dateRange, tripDateNow) : null;
           const memberNames = group.members.map((member) => member.name);
           const average = group.members.length ? Math.round(tripTotal / group.members.length) : 0;
           const scenePhotos = tripCover
             ? [tripCover, ...tripPhotoList.filter((photo) => photo.id !== tripCover.id).slice(-2).reverse()]
             : [];
-          const statusLine = trip.settledAt
-            ? { text: `정산 완료 ${new Date(trip.settledAt).toLocaleDateString('ko-KR')}`, style: styles.bStatusSuccess }
-            : phase === 'inProgress' ? { text: '여행 중', style: styles.bStatusAccent }
-              : phase === 'ended' ? { text: trip.endedAt ? '여행 종료' : '여행 일정 끝', style: styles.bStatusMuted }
-                : { text: dday !== null ? `여행 예정 (${formatTripDday(dday)})` : '여행 예정', style: styles.bStatusMuted };
+          // 261224_64 규격 8-2 쓴 돈 묶음 아래 small: 전·중 "한 사람 평균" / 종료 "여행 종료, …"(날짜만 지남 "여행 일정 끝, …") / 정산 완료 "M월 D일 정산 완료" + 다음 줄 평균
+          const averageLine = `한 사람 평균 ${money(average)}`;
+          const spendSub = trip.settledAt ? averageLine : phase === 'ended' ? `${trip.endedAt ? '여행 종료' : '여행 일정 끝'}, ${averageLine}` : averageLine;
+          const settledLine = trip.settledAt ? settledOnLine(trip.settledAt).replace('정산을 마쳤어요', '정산 완료') : null;
+          const timeLabel = tripTimeLabel(trip, tripDateNow);
+          const placeLine = tripPlaceLine(trip.destination, trip.detailAddress);
+          const activeCount = memberCountKnown ? activeMembersOf(group).length : null;
+          const peopleText = `${group.name}${activeCount !== null ? ` ${activeCount}명` : ''}${treasurer ? `, 총무 ${treasurer.name}` : ''}`;
+          const peopleA11y = [group.name, activeCount !== null ? `멤버 ${activeCount}명 ${activeMembersOf(group).map((member) => member.name).join(' ')}` : null, treasurer ? `총무 ${treasurer.name}` : null, '모임 열기'].filter(Boolean).join(', ');
+          const spendA11y = [`쓴 돈 ${money(tripTotal)}`, settledLine, trip.expenses.length > 0 ? spendSub : '아직 지출이 없어요', trip.expenses.length > 0 ? `지출 ${trip.expenses.length}건 보기` : null].filter(Boolean).join(', ');
+          const tripLarge = windowSize.fontScale >= ALBUM_LARGE_FONT_SCALE;
+          const jumpToExpenses = () => contentScroll.current?.scrollTo({ y: Math.max(0, tripExpensesY.current - HEADER_BAR_HEIGHT - TAB.expensesBelowHeader), animated: !reduceMotion });
           const draftCount = trip.expenseDrafts?.length ?? 0;
           const tripThumbSize = Math.floor((windowSize.width - leftPaneWidth - LAYOUT.rightPadX * 2 - LAYOUT.thumbGap * 2) / 3);
           const showSync = Boolean(authUser && isAccountMember && remoteGroupDbIds[group.id]);
@@ -7096,7 +7210,6 @@ function AppContent() {
           const detailExpense = expenseDetailId ? trip.expenses.find((expense) => expense.id === expenseDetailId) : undefined;
           // 261223_59c: 사진 날짜별 묶음·한마디 권한(계산은 photoDate·photoNote, 서버가 옛것이면 쓰기·날짜 버튼 숨김)
           const photoGroups = groupTripPhotosByDate(trip.dateRange, tripPhotoList);
-          const showExpenseJump = !twoColumn && trip.expenses.length > 0 && !photoGroups.hideTitles && photoGroups.sections.length >= 2;
           const photoDayTitles = new Map(photoGroups.hideTitles ? [] : photoGroups.sections.flatMap((section) => section.photos.map((photo) => [photo.id, section.title] as const)));
           const dateHint: DateHint = !photoNotesGroupShared ? 'button' : trip.photoNotesSupported ? trip.canEditPhotoDates ? 'button' : 'text' : 'none';
           const photoDayProps = {
@@ -7113,42 +7226,66 @@ function AppContent() {
           };
           return (
             <>
-              {photoTopHeight > 0 ? (
-                <>
-                  <SkyBand style={{ height: photoTopHeight }} />
-                  <Text style={[styles.bMetaCenter, bColumn, styles.bSkyNote]}>첫 사진이 들어오면 이 하늘 자리에 걸려요</Text>
-                </>
-              ) : null}
-              <View style={[bColumn, photoTopHeight > 0 ? styles.bLeadAfterSky : styles.bLeadUnderHeader]}>
-                <Text style={styles.bTitle} numberOfLines={2} accessibilityRole="header">{trip.name}</Text>
-                <Text style={styles.bMetaCenter}>{trip.destination}{trip.detailAddress ? ` · ${trip.detailAddress}` : ''}</Text>
-                <Text style={styles.bMetaCenter}>{formatJournalDate(trip.dateRange)} · {group.name}</Text>
-                <Text style={styles.bMetaCenter}>{tripPeopleLine(memberNames, treasurer?.name)}</Text>
-                <Text style={[styles.bMetaCenter, styles.bAmountLine]}>
-                  <Text style={styles.bMetaStrong}>{money(tripTotal)}</Text>
-                  {/* 표시용 평균(총 지출 ÷ 멤버 수). 실제 정산 금액은 정산 결과 화면 */}
-                  {`  1인 평균 ${money(average)}`}
-                </Text>
-                <Text style={[styles.bSmallCenter, statusLine.style]}>{statusLine.text}</Text>
-                {trip.settledAt ? <Text style={styles.bSmallCenter}>정산이 끝나 지출은 잠겼어요. 고치려면 정산 결과에서 '정산 다시 열기'</Text> : null}
+              {/* 261224_64 규격 8-2: 왼쪽 정렬. 이름 + 오른쪽 끝 4-12 → 날짜 → 장소 → 얼굴 줄 → 쓴 돈 + 채운 버튼 → 작은 글자 버튼 줄 */}
+              <View style={[bColumn, styles.bTripLead]}>
+                <TimedName name={trip.name} label={timeLabel} size="title" header />
+                <Text style={[styles.bTripDate]}>{tripDateLine(trip.dateRange, tripDateNow)}</Text>
+                {placeLine ? <Text style={styles.bTripPlace} numberOfLines={2}>{placeLine}</Text> : null}
+                <Pressable onPress={() => setScreen('group')} style={({ pressed }) => [styles.bTripPeople, pressed && styles.bTripPeoplePressed]} accessibilityRole="button" accessibilityLabel={peopleA11y}>
+                  {activeCount !== null ? <FaceStack people={facePeopleOf(group)} size="small" max={GROUP.faceMaxFolded} /> : null}
+                  <Text style={styles.bTripPeopleText} numberOfLines={2}>{peopleText}</Text>
+                </Pressable>
               </View>
-              {draftCount > 0 ? (
-                <InlineBand tone="warn" text={`저장 안 된 초안 ${draftCount}건, 정산에 빠져 있어요`}
-                  action={<SmallAction label="보기" accessibilityLabel="초안 보기" floating={false} onPress={() => contentScroll.current?.scrollTo({ y: Math.max(0, tripDraftsY.current - HEADER_BAR_CONTENT_TOP), animated: true })} />} />
-              ) : null}
-              {/* 261222_45 조건 그대로(tripDetailActions). 아래 버튼 줄에 못 들어간 빠른 메뉴만 여기 작은 글자 버튼 줄 */}
-              {tripRestQuick.length > 0 ? (
-                <View style={[styles.bSmallRow, bColumn]}>
-                  {tripRestQuick.map((item) => (
-                    <SmallAction key={item.key} label={item.label} floating={false} disabled={item.disabled} accessibilityHint={item.disabledHint} onPress={item.onPress} />
-                  ))}
+              <View
+                style={[bColumn, styles.bTripSpendRow, tripLarge && styles.bTripSpendRowStacked]}
+                onLayout={(event) => { tripSpendRowY.current = event.nativeEvent.layout.y; measureTripFollow(); }}
+              >
+                <Pressable
+                  onPress={trip.expenses.length > 0 ? jumpToExpenses : undefined}
+                  disabled={trip.expenses.length === 0}
+                  style={({ pressed }) => [styles.bTripSpend, pressed && styles.bTripSpendPressed]}
+                  accessibilityRole={trip.expenses.length > 0 ? 'button' : 'text'}
+                  accessibilityLabel={spendA11y}
+                >
+                  <Text style={styles.bTripAmount} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={TAB.spendMin / TAB.spendAmount.size}>{money(tripTotal)}</Text>
+                  {settledLine ? <Text style={[styles.bRowSmall, styles.bSuccessText]}>{settledLine}</Text> : null}
+                  <Text style={styles.bRowSmall}>{trip.expenses.length > 0 ? spendSub : '아직 지출이 없어요'}</Text>
+                  {trip.expenses.length > 0 ? (
+                    <View style={styles.bTripJump}>
+                      <Text style={[styles.bRowSmall, styles.bAccentText]}>지출 {trip.expenses.length}건 보기</Text>
+                      <ChevronDown color={theme.accent} />
+                    </View>
+                  ) : null}
+                </Pressable>
+                {tripButtons ? (
+                  <View style={tripLarge ? styles.bTripFilledStacked : null} onLayout={(event) => { tripFilledBox.current = event.nativeEvent.layout; measureTripFollow(); }}>
+                    {renderTripPrimary(tripButtons.primary)}
+                  </View>
+                ) : null}
+              </View>
+              {tripRowItems.length > 0 ? (
+                <View style={[bColumn, styles.bTripRowWrap]}>
+                  <View style={styles.bTripRow6}>
+                    {tripRowItems.map((item) => (
+                      <SmallAction key={item.key} label={item.label} accessibilityLabel={tripRowA11y[item.key]} floating={false} disabled={item.disabled} accessibilityHint={item.disabledHint} onPress={item.onPress} style={styles.bTripRowButton} />
+                    ))}
+                  </View>
                 </View>
               ) : null}
-              {tripDeleteBusy ? <View style={[styles.bBusyRow, bColumn]} accessibilityLiveRegion="polite"><ActivityIndicator color={theme.accent} /><Text style={styles.bMetaCenter}>여행 삭제 중…</Text></View> : null}
-              {/* 261223_59c 구성안 2-1·2-3: 날 제목 → 하루 3장 → 한마디·쓴 사람 → 그날 모두 보기 … 날짜 모름 → 맨 끝 모두 보기 */}
-              {showExpenseJump ? (
-                <SmallAction label="지출 내역으로" floating={false} style={{ marginTop: NOTE.dayTitleFirstTop }}
-                  onPress={() => contentScroll.current?.scrollTo({ y: Math.max(0, tripExpensesY.current - HEADER_BAR_HEIGHT - NOTE.jumpBelowHeader), animated: !reduceMotion })} />
+              {trip.settledAt ? <Text style={[styles.bRowSmall, styles.bTripLock, bColumn]}>정산이 끝나 지출은 잠겼어요. 고치려면 정산 결과에서 '정산 다시 열기'</Text> : null}
+              {tripDeleteBusy ? <View style={[styles.bBusyRow, bColumn, styles.bLeadLeft]} accessibilityLiveRegion="polite"><ActivityIndicator color={theme.accent} /><Text style={styles.bRowSmall}>여행 삭제 중…</Text></View> : null}
+              {draftCount > 0 ? (
+                <View style={[bColumn, styles.bTripDraftBand]}>
+                  <InlineBand tone="warn" text={`저장 안 된 초안 ${draftCount}건, 정산에 빠져 있어요`}
+                    action={<SmallAction label="보기" accessibilityLabel="초안 보기" floating={false} onPress={() => contentScroll.current?.scrollTo({ y: Math.max(0, tripDraftsY.current - HEADER_BAR_CONTENT_TOP), animated: true })} />} />
+                </View>
+              ) : null}
+              {/* 261223_59c 구성안 2-1·2-3: 날 제목 → 하루 3장 → 한마디·쓴 사람 → 그날 모두 보기 … 날짜 모름 → 맨 끝 모두 보기. 사진이 없으면 하늘 2.2:1 + 안내 */}
+              {tripPhotoList.length === 0 ? (
+                <View style={styles.bTripPhotosTop}>
+                  {twoColumn ? null : <SkyBand style={styles.bRowPhoto} />}
+                  <Text style={[styles.bInkLine, bColumn, !twoColumn && styles.bTripSkyNote]}>첫 사진이 들어오면 이 하늘 자리에 걸려요</Text>
+                </View>
               ) : null}
               {tripPhotoList.length > 0 ? (
                 twoColumn ? (
@@ -7189,7 +7326,7 @@ function AppContent() {
               </View>
               {draftCount > 0 ? (
                 <View style={[styles.bSection, bColumn]} onLayout={(event) => { tripDraftsY.current = event.nativeEvent.layout.y; }}>
-                  <Text style={styles.bSectionTitle} accessibilityRole="header">공유 지출 초안 <Text style={styles.bSectionCount}>{draftCount}건</Text></Text>
+                  <Text style={styles.bSectionTitleLeft} accessibilityRole="header">공유 지출 초안 <Text style={styles.bSectionCount}>{draftCount}건</Text></Text>
                   {trip.expenseDrafts!.map((draft) => {
                     // 261222_51: 모임에 없는 사람이 든 초안은 이유를 쉬운 말로(저장 전 초안만 — 서버가 거절하는 경우)
                     const inactive = draft.submission ? [] : draftInactiveMembers(draft.expense, group.members, remoteMemberStatuses[group.id]);
@@ -7221,11 +7358,9 @@ function AppContent() {
                 </View>
               ) : null}
               <View style={[styles.bSection, bColumn]} onLayout={(event) => { tripExpensesY.current = event.nativeEvent.layout.y; }}>
-                <Text style={styles.bSectionTitle} accessibilityRole="header">지출 내역 <Text style={styles.bSectionCount}>{trip.expenses.length}건</Text></Text>
-                {tripButtons?.showListAdd ? (
-                  <SmallAction label="지출 추가" floating={false} onPress={() => startAddExpense()} disabled={expenseDraftBusy} />
-                ) : null}
-                {trip.expenses.length === 0 ? <Text style={styles.bMetaCenter}>아직 지출이 없어요</Text> : trip.expenses.map((expense) => {
+                {/* 261224_64: 목록 제목 아래 지출 추가는 없앰(6번 줄과 겹침). 구역 제목은 이 화면에서 모두 왼쪽 */}
+                <Text style={styles.bSectionTitleLeft} accessibilityRole="header">지출 내역 <Text style={styles.bSectionCount}>{trip.expenses.length}건</Text></Text>
+                {trip.expenses.length === 0 ? <Text style={[styles.bMetaCenter, styles.bTextLeft]}>아직 지출이 없어요</Text> : trip.expenses.map((expense) => {
                   const payerName = group.members.find((member) => member.id === expense.payerId)?.name ?? '알 수 없음';
                   const participantNames = group.members.filter((member) => expense.participantIds.includes(member.id)).map((member) => member.name);
                   return (
@@ -7243,7 +7378,7 @@ function AppContent() {
               </View>
               {authUser && isAccountMember && remoteGroupSnapshotState === 'ready' && selectedGroupDbId && supabase ? (
                 <View style={[styles.bSection, bColumn]}>
-                  <Text style={styles.bSectionTitle} accessibilityRole="header">활동 내역</Text>
+                  <Text style={styles.bSectionTitleLeft} accessibilityRole="header">활동 내역</Text>
                   {groupActivityUi?.key !== groupActivityKey || groupActivityUi.status === 'loading' ? (
                     <BSkeleton accessibilityLabel="활동 내역을 불러오고 있어요." />
                   ) : groupActivityUi.status === 'error' ? (
@@ -7566,7 +7701,21 @@ function AppContent() {
                     <Text style={hs.headerBarTitle} numberOfLines={1} ellipsizeMode="tail" accessibilityRole="header" maxFontSizeMultiplier={1.3}>{headerContext}</Text>
                   </GlassPill>
                 ) : null}
-                <View style={hs.headerFlexSpacer} />
+                {/* 261224_64 규격 4-5·6: 여행 상세 따라오는 버튼 = 뒤로 / 여행 이름 / 작은 채운 버튼 / ⋯. 보이지 않는 동안은 누를 수도 읽을 수도 없음.
+                    펼친 화면은 왼쪽이 사진이라 이름 없이 버튼만 */}
+                {screen === 'trip' && group && trip && tripButtons ? (
+                  <Animated.View
+                    pointerEvents={tripFollowShown ? 'box-none' : 'none'}
+                    accessibilityElementsHidden={!tripFollowShown}
+                    importantForAccessibility={tripFollowShown ? 'auto' : 'no-hide-descendants'}
+                    style={[hs.headerFollow, { opacity: tripFollowOpacity }]}
+                  >
+                    {!twoColumn && windowSize.width > TAB.followNameMinWidth && windowSize.fontScale < TAB.followNameMaxScale
+                      ? <Text style={hs.headerFollowName} numberOfLines={1} accessible={false} importantForAccessibility="no">{trip.name}</Text>
+                      : <View style={hs.headerFlexSpacer} />}
+                    {renderTripPrimary(tripButtons.primary, true)}
+                  </Animated.View>
+                ) : <View style={hs.headerFlexSpacer} />}
                 {/* 오른쪽 = [문자에서 읽기][⋯][내 정보] (headerButtons). B안 규격 4-5: 2단계 화면 머리줄 = 뒤로 / ⋯ 만 */}
                 {headerPlan.trailing.map((id) => renderHeaderButton(id, hs))}
                 {/* 60b-4: 빈 칸은 옛 유리 머리줄의 가운데 제목 균형용 → B안 화면(가운데 글자 없음)에서는 그리지 않아 ⋯가 오른쪽 끝에 온다 */}
@@ -7626,7 +7775,9 @@ function AppContent() {
           {/* B안 규격 §6: 바탕은 폭 전체, 다섯 칸은 가운데 최대 520 */}
           <View style={styles.bottomNavigationRow} accessibilityRole="tablist">
           {primaryTabs.map((tab) => {
-            const selected = activeTab === tab.id;
+            // 261224_64 규격 8-7-1: 칸 강조는 지금 보이는 화면 기준(탭 첫 화면이면 그 탭, 모임 상세면 모임). 그 밖은 마지막으로 누른 탭
+            const shownTab: PrimaryTab = primaryTabs.some(({ id }) => id === screen) ? screen as PrimaryTab : screen === 'group' ? 'groups' : activeTab;
+            const selected = shownTab === tab.id;
             // 지도 탭은 개발 전까지 보이되 이동하지 않는다 (ENABLE_MAP_TAB). 누르면 토스트, 접근성 상태는 disabled
             const tabDisabled = tab.id === 'map' && !ENABLE_MAP_TAB;
             const showCapsule = selected && !tabDisabled;
@@ -8401,6 +8552,8 @@ const createAppStyles = (t: Theme) => StyleSheet.create({
   headerTitlePillPrimary: { maxWidth: '60%' },
   headerBarTitle: { minWidth: 0, flexShrink: 1, color: t.ink, fontSize: 16, fontWeight: '800' },
   headerFlexSpacer: { flex: 1 },
+  headerFollow: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', columnGap: TAB.labelGap, paddingRight: TAB.labelGap },
+  headerFollowName: { ...typeStyle('body', t.isDark), color: t.ink, flex: 1, minWidth: 0 },
   headerGlassCircle: { width: FLOATING_HEADER_SIZE, height: FLOATING_HEADER_SIZE, borderRadius: FLOATING_HEADER_SIZE / 2 },
   // B안 규격 4-7: bg 바탕, 위 12 좌우 8 (아래 22 + 안전 영역은 기존 계산 유지)
   bottomActionBar: { position: 'absolute', left: 0, right: 0, bottom: 0, borderRadius: 0, backgroundColor: t.bg, paddingHorizontal: LAYOUT.barSide, paddingTop: 12 },
@@ -9076,6 +9229,50 @@ const createAppStyles = (t: Theme) => StyleSheet.create({
   bGroupWideText: { flex: 1, minWidth: 0, marginLeft: 14 },
   bGroupWideFaces: { marginTop: GROUP.listFaceGapWide, alignItems: 'flex-start' },
   bGroupWideLine: { marginTop: GROUP.listFaceGapWide },
+  // 261224_64 탭 첫 화면(앨범)·여행 상세 (규격 4-12~4-14, 8-1, 8-2, 8-4, 8-6, 8-12)
+  bTabLead: { paddingTop: SPACE.titleTop - 14 },
+  bTabInvites: { marginTop: TAB.inviteTop, marginBottom: TAB.inviteBelow - TAB.albumTopGroups },
+  bTabAlbumGroups: { marginTop: TAB.albumTopGroups },
+  bTabAlbumTrips: { marginTop: TAB.albumTopTrips },
+  bTabPaste: { marginTop: TAB.pasteTop, alignItems: 'flex-start' },
+  bSectionTitleLeft: { ...typeStyle('section', t.isDark), color: t.ink, marginBottom: SPACE.sectionTitleBelow },
+  bAlbumListCell: { flexDirection: 'row', alignItems: 'flex-start', columnGap: GROUP.rowPhotoGap },
+  bAlbumListText: { flex: 1, minWidth: 0 },
+  bAlbumFaces: { marginTop: TAB.faceTop, marginBottom: TAB.faceBelow },
+  bFriendTabs: { flexDirection: 'row', flexWrap: 'wrap', columnGap: TAB.friendTabGap, marginTop: TAB.friendTabsTop, marginLeft: -TAB.friendTabPadX },
+  bFriendTab: { minHeight: TAB.friendTabHeight, paddingHorizontal: TAB.friendTabPadX, justifyContent: 'center', borderRadius: TAB.friendTabHeight / 2 },
+  bFriendTabText: { ...typeStyle('buttonSm', t.isDark), color: t.muted },
+  bFriendTabSelected: { color: t.ink, fontWeight: t.isDark ? '500' : '600' },
+  bFriendTabDot: { position: 'absolute', top: 8, right: 4, width: TAB.dot, height: TAB.dot, borderRadius: TAB.dot / 2, backgroundColor: t.accent },
+  bFriendAlbum: { marginTop: TAB.friendAlbumTop },
+  bInkLine: { ...typeStyle('meta', t.isDark), color: t.ink },
+  bTextLeft: { textAlign: 'left' },
+  bLeadLeft: { alignItems: 'flex-start' },
+  bHomeName: { alignSelf: 'stretch', marginBottom: SPACE.titleToDesc },
+  bHomeDate: { ...typeStyle('meta', t.isDark), color: t.ink },
+  bTripLead: { paddingTop: SPACE.titleTop - 14 },
+  bTripDate: { ...typeStyle('body', t.isDark), color: t.ink, marginTop: TAB.detailDateTop },
+  bTripPlace: { ...typeStyle('meta', t.isDark), color: t.ink },
+  bTripPeople: { flexDirection: 'row', alignItems: 'center', columnGap: TAB.detailFaceGap, minHeight: ACTION.smallHeight, marginTop: TAB.detailPeopleTop, alignSelf: 'flex-start', maxWidth: '100%' },
+  bTripPeoplePressed: { opacity: TAB.pressedOpacity },
+  bTripPeopleText: { ...typeStyle('meta', t.isDark), color: t.ink, flexShrink: 1 },
+  bTripSpendRow: { flexDirection: 'row', alignItems: 'center', columnGap: SPACE.smallGap * 2, marginTop: TAB.detailSpendTop },
+  bTripSpendRowStacked: { flexDirection: 'column', alignItems: 'flex-start' },
+  bTripSpend: { flex: 1, minWidth: 0, minHeight: TAB.filled.height, justifyContent: 'center', borderRadius: TAB.spendRadius },
+  bTripSpendPressed: { backgroundColor: t.surfaceAlt },
+  bTripAmount: { fontSize: TAB.spendAmount.size, lineHeight: TAB.spendAmount.line, fontWeight: t.isDark ? '400' : '500', color: t.ink, fontVariant: ['tabular-nums'] },
+  bTripJump: { flexDirection: 'row', alignItems: 'center', columnGap: 2 },
+  bTripFilledStacked: { marginTop: TAB.spendWrapTop },
+  bTripRowWrap: { marginTop: TAB.detailRowTop },
+  bTripRow6: { flexDirection: 'row', flexWrap: 'wrap', marginLeft: -TAB.detailRowPadX },
+  bTripRowButton: { paddingHorizontal: TAB.detailRowPadX },
+  bTripLock: { marginTop: TAB.detailLockTop },
+  bTripDraftBand: { marginTop: TAB.detailDraftTop },
+  bTripPhotosTop: { marginTop: TAB.detailPhotosTop },
+  bTripSkyNote: { marginTop: TAB.detailSkyNoteTop },
+  bAlbumSmallInk: { ...typeStyle('small', t.isDark), color: t.ink },
+  bAlbumMoneyRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'baseline', columnGap: TAB.statusGap },
+  bAlbumMoney: { ...typeStyle('metaStrong', t.isDark), color: t.ink, fontVariant: ['tabular-nums'] },
   bHomeGroupLine: { ...typeStyle('small', t.isDark), color: t.muted, textAlign: 'center', marginTop: 4 },
   bGroupSelected: { backgroundColor: t.selected, borderRadius: ROW.selectedRadius, marginHorizontal: ROW.selectedInset, overflow: 'hidden', paddingBottom: 16 },
   bCreateBlock: { marginTop: SPACE.descToContent - SPACE.listRowGap, alignItems: 'center', paddingHorizontal: SPACE.side },

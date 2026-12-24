@@ -2,9 +2,9 @@
 // 표시만 한다: 저장된 여행 상태·순서를 바꾸지 않는다. 홈·여행 탭 순서에는 쓰지 않는다(모임 상세 전용).
 // React Native import 금지 — scripts/group-detail-view.test.mjs가 직접 읽는다.
 import type { Trip, TripPhoto } from './models';
-import { homeHeadline, parseTripDays, tripPlanLine } from './bScreens.ts';
+import { parseTripDays, tripPlanLine } from './bScreens.ts';
 import { tripDisplayPhase, type TripDisplayPhase } from './tripInProgress.ts';
-import { getTripDday, formatTripDday } from './tripDday.ts';
+import { tripNameA11y, tripTimeLabel } from './tripTimeLabel.ts';
 import { getTripCoverPhoto } from './tripCoverPhoto.ts';
 
 const won = (amount: number) => `${new Intl.NumberFormat('ko-KR').format(amount)}원`;
@@ -97,7 +97,8 @@ export function heroView(trip: Pick<Trip, 'name' | 'dateRange' | 'destination' |
   const photosUnreadable = photos.length > 0 && readable.length === 0;
   const total = trip.expenses.reduce((sum, expense) => sum + expense.amount, 0);
   const phase = tripDisplayPhase(trip, now);
-  const { title } = homeHeadline(trip, photos.length, total, now);
+  // 261224_64 규격 4-12: 이름 + 오른쪽 끝 표시와 같은 말(읽어 주기용). 화면 제목은 TimedName이 그린다
+  const title = tripNameA11y(trip.name, tripTimeLabel(trip, now));
   const cover = getTripCoverPhoto(readable, trip.coverPhotoId);
   const others = cover ? readable.filter((photo) => photo.id !== cover.id) : [];
   const thumbs = readable.length >= 3 ? others.slice(-3).reverse() : [];
@@ -129,7 +130,7 @@ export function heroAccessibilityLabel(view: Pick<HeroView, 'title' | 'lead' | '
 
 export type GroupTripRowView = { date: string; amount?: string; status: string; tone: 'success' | 'accent' | 'muted' };
 
-/** 지난 여행 줄: 날짜 / 금액(예정 0원이면 없음) / 상태(정산 완료 success, 여행 중 accent, 예정 "D-7") */
+/** 지난 여행 줄: 날짜 / 금액(예정 0원이면 없음) / 상태(정산 완료 success, 여행 중 accent, 예정 "D-7" = tripTimeLabel) */
 export function groupTripRow(trip: Pick<Trip, 'dateRange' | 'startedAt' | 'endedAt' | 'settledAt' | 'expenses'>, now: Date, startOnly = false): GroupTripRowView {
   const phase = tripDisplayPhase(trip, now);
   const total = trip.expenses.reduce((sum, expense) => sum + expense.amount, 0);
@@ -138,8 +139,8 @@ export function groupTripRow(trip: Pick<Trip, 'dateRange' | 'startedAt' | 'ended
   if (trip.settledAt) return { date, amount: won(total), status: '정산 완료', tone: 'success' };
   if (phase === 'inProgress') return { date, amount: won(total), status: '여행 중', tone: 'accent' };
   if (phase === 'planned') {
-    const dday = getTripDday(trip.dateRange, now);
-    return { date, amount: total > 0 ? won(total) : undefined, status: dday !== null ? formatTripDday(dday) : '여행 예정', tone: 'muted' };
+    // 261224_64 규격 4-12: 표시는 모든 화면이 tripTimeLabel 하나로(휴대폰 날짜 기준 "D-7", 날짜 못 읽으면 "예정")
+    return { date, amount: total > 0 ? won(total) : undefined, status: tripTimeLabel(trip, now)?.text ?? '여행 예정', tone: 'muted' };
   }
   return { date, amount: won(total), status: trip.endedAt ? '여행 종료' : '정산 대기', tone: 'muted' };
 }

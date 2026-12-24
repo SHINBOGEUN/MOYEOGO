@@ -66,6 +66,26 @@ export function tripDetailActions(input: TripActionInput): TripActions {
   return { primary, quick, sheet, showListAdd, showExpenseRowActions: !settled };
 }
 
+/**
+ * 261224_64 규격 8-2: 여행 상세 6번 줄(작은 글자 버튼) 순서 — 지출 추가, 정산 보기, 사진 넣기, 내기, 여행 종료.
+ * 조건은 tripDetailActions 그대로: quick 항목 + 옛 "목록 제목 아래 지출 추가"(showListAdd)가 이 줄로 옮겨 옴. 사진 넣기는 늘.
+ * 쓴 돈 옆 채운 버튼(primary)과 같은 동작은 이 줄에 다시 넣지 않는다.
+ */
+export type TripRowId = 'addExpense' | 'openSettlement' | 'addPhotos' | 'bet' | 'endTrip';
+export function tripDetailRow(actions: Pick<TripActions, 'primary' | 'quick' | 'showListAdd'>): ActionItem<TripRowId>[] {
+  const quick = (id: TripActionId) => actions.quick.find((item) => item.id === id);
+  const row: ActionItem<TripRowId>[] = [];
+  const add = quick('addExpense');
+  if (add) row.push(add as ActionItem<TripRowId>);
+  else if (actions.showListAdd && actions.primary.id !== 'addExpense') row.push({ id: 'addExpense' });
+  const settlement = quick('openSettlement');
+  if (settlement && actions.primary.id !== 'openSettlement') row.push(settlement as ActionItem<TripRowId>);
+  row.push({ id: 'addPhotos' });
+  if (quick('bet')) row.push({ id: 'bet' });
+  if (quick('endTrip')) row.push({ id: 'endTrip' });
+  return row;
+}
+
 // ── 모임 상세 ──
 export type GroupActionId = 'createTrip' | 'issueInvite' | 'inviteLink' | 'editGroup';
 export type GroupSheetId = 'editGroup' | 'deleteGroup' | 'leaveGroup';

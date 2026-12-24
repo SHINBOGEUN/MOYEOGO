@@ -54,7 +54,7 @@ test('큰 여행 글: 상태·사진 수별', () => {
   const amount = [{ id: 'e', amount: 318000 }];
   const going = heroView(trip('강릉 바다', range('2026. 10. 19', '2026. 10. 21'), { expenses: amount, photos: ['p1', 'p2', 'p3', 'p4', 'p5'].map(photo), coverPhotoId: 'p2' }), NOW);
   assert.equal(going.phase, 'inProgress');
-  assert.equal(going.title, '강릉 바다, 둘째 날');
+  assert.equal(going.title, '강릉 바다, 여행 둘째 날');
   assert.equal(`${going.lead}${going.amount}`, '사진 5장, 318,000원');
   assert.equal(going.cover.id, 'p2');
   assert.deepEqual(going.thumbs.map((p) => p.id), ['p5', 'p4', 'p3']);
@@ -67,7 +67,7 @@ test('큰 여행 글: 상태·사진 수별', () => {
   assert.equal(two.lead, '사진 2장, ');
 
   const plannedNoPhoto = heroView(trip('북한산 산행', range('2026. 10. 27', '2026. 10. 28'), { destination: '서울', detailAddress: '강북구' }), NOW);
-  assert.equal(plannedNoPhoto.title, '북한산 산행까지 7일');
+  assert.equal(plannedNoPhoto.title, '북한산 산행, 7일 남음');
   assert.equal(plannedNoPhoto.lead, '10월 27일 화요일, 1박 2일 · 서울 강북구');
   assert.equal(plannedNoPhoto.amount, undefined);
   assert.equal(plannedNoPhoto.cover, undefined);
@@ -78,8 +78,8 @@ test('큰 여행 글: 상태·사진 수별', () => {
   assert.equal(amountOnly.lead, '');
   assert.equal(amountOnly.amount, '318,000원');
 
-  assert.equal(heroAccessibilityLabel(going), '강릉 바다, 둘째 날, 사진 5장, 318,000원, 여행 열기');
-  assert.equal(heroAccessibilityLabel(going, { speaker: '서아', text: '파도' }), '강릉 바다, 둘째 날, 사진 5장, 318,000원, 여행 열기. 서아의 한마디, 파도');
+  assert.equal(heroAccessibilityLabel(going), '강릉 바다, 여행 둘째 날, 사진 5장, 318,000원, 여행 열기');
+  assert.equal(heroAccessibilityLabel(going, { speaker: '서아', text: '파도' }), '강릉 바다, 여행 둘째 날, 사진 5장, 318,000원, 여행 열기. 서아의 한마디, 파도');
 });
 
 test('지난 여행 줄·날짜·큰 사진 높이', () => {

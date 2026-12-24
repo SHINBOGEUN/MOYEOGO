@@ -6,6 +6,7 @@ import { parseTripDays, tripPlanLine } from './bScreens.ts';
 import { tripDisplayPhase, type TripDisplayPhase } from './tripInProgress.ts';
 import { tripNameA11y, tripTimeLabel } from './tripTimeLabel.ts';
 import { getTripCoverPhoto } from './tripCoverPhoto.ts';
+import { isLargeFontScale } from './fontScale.ts';
 
 const won = (amount: number) => `${new Intl.NumberFormat('ko-KR').format(amount)}원`;
 
@@ -148,7 +149,7 @@ export function groupTripRow(trip: Pick<Trip, 'dateRange' | 'startedAt' | 'ended
 // ── 큰 사진 높이 (8-7) ──
 /** 접음 47%(240~430), 펼침 39%(240~330). 글자 1.3배 이상이면 접음 40%·펼침 34% */
 export function heroPhotoHeight(windowHeight: number, wide: boolean, fontScale: number): number {
-  const large = fontScale >= 1.3;
+  const large = isLargeFontScale(fontScale);
   const ratio = wide ? (large ? 0.34 : 0.39) : (large ? 0.4 : 0.47);
   const max = wide ? 330 : 430;
   return Math.round(Math.min(max, Math.max(240, windowHeight * ratio)));

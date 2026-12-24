@@ -22,6 +22,8 @@ export const ACTION = {
   smallHeight: 44,
   smallFontSize: 15, // B안 규격 4-1: 작은 글자 버튼 15
   smallIconSize: 18,
+  /** 작은 글자 버튼 좌우 안쪽 여백(첫 글자를 왼쪽 여백에 맞출 때 이만큼 당긴다, 261224_65 L2) */
+  smallPadX: 16,
   /** 머리줄 ⋯ 원 (원칙 6) */
   moreSize: 44,
   moreIconSize: 22,

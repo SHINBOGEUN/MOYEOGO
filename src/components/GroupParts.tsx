@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Animated, Image, Modal, Pressable, ScrollView, StyleSheet, View, useWindowDimensions, type StyleProp, type ViewStyle } from 'react-native';
 import Svg, { Path } from 'react-native-svg';
 import { faceStack } from '../domain/groupDetailView';
+import { isLargeFontScale } from '../domain/fontScale';
 import { makeStyleHook, useTheme } from '../theme/ThemeContext';
 import type { Theme } from '../theme/themes';
 import { GROUP, LAYOUT, ROW, SPACE, typeStyle } from '../theme/typography';
@@ -136,7 +137,7 @@ export function GroupPickSheet({ visible, rows, onPick, onCreateGroup, onClose }
   const styles = useStyles();
   const { theme } = useTheme();
   const { fontScale } = useWindowDimensions();
-  const showFaces = fontScale < 1.3;
+  const showFaces = !isLargeFontScale(fontScale);
   return (
     <GroupSheetFrame
       visible={visible}

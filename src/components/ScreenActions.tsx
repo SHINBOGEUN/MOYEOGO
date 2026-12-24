@@ -4,6 +4,7 @@ import Svg, { Circle, Path, Rect } from 'react-native-svg';
 import { makeStyleHook, useTheme } from '../theme/ThemeContext';
 import type { Theme } from '../theme/themes';
 import { wideColumnInset } from '../domain/screenActions';
+import { isLargeFontScale } from '../domain/fontScale';
 import { ACTION } from './actionTokens';
 import { LAYOUT, ROW, SPACE, typeStyle } from '../theme/typography';
 import { GlassButton, GlassPill, useGlassButtonTextColor } from './GlassButton';
@@ -148,7 +149,7 @@ export function QuickActionRow({ items, blurOff = false }: { items: QuickAction[
     const [only] = items;
     return <SmallAction label={only.label} icon={only.icon} onPress={only.onPress} disabled={only.disabled} accessibilityHint={only.disabledHint} style={styles.singleQuick} />;
   }
-  const large = fontScale >= 1.3;
+  const large = isLargeFontScale(fontScale);
   return (
     <View style={[styles.quickRow, items.length < 4 ? styles.quickRowCentered : styles.quickRowSpread]}>
       {items.map((item) => <QuickTile key={item.key} item={item} large={large} blurOff={blurOff} />)}
@@ -299,7 +300,7 @@ const useStyles = makeStyleHook((t: Theme) => StyleSheet.create({
   // B안 규격 4-1: 긴 버튼 폭은 좌우 24 남기고 전체, 최대 420 (261222_53)
   primary: { alignSelf: 'center', width: '100%', maxWidth: LAYOUT.longMax, minHeight: ACTION.primaryHeight, paddingHorizontal: 18, marginTop: 4, marginBottom: ACTION.primaryGapBelow },
   primaryText: { fontSize: ACTION.primaryFontSize, fontWeight: '800' },
-  small: { alignSelf: 'center', minHeight: ACTION.smallHeight, paddingHorizontal: 16 },
+  small: { alignSelf: 'center', minHeight: ACTION.smallHeight, paddingHorizontal: ACTION.smallPadX },
   smallText: { fontSize: ACTION.smallFontSize, fontWeight: '800' },
   singleQuick: { marginBottom: ACTION.quickGapBelow },
   quickRow: { flexDirection: 'row', flexWrap: 'wrap', marginBottom: ACTION.quickGapBelow },

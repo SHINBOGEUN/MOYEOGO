@@ -16,6 +16,9 @@ export const usePhotoNoteStyles = makeStyleHook((t: Theme) => StyleSheet.create(
   dayHead: { alignItems: 'center', paddingHorizontal: SPACE.side, marginBottom: NOTE.dayTitleBelow },
   dayDate: { ...typeStyle('small', t.isDark), color: t.muted, textAlign: 'center', marginTop: NOTE.dayDateTop },
   dayHint: { marginTop: SPACE.smallGap },
+  // 261224_65 M2: 여행 상세 본문(날 제목·날짜·한마디·쓴 사람)만 왼쪽. 크게 보기·모두 보기는 가운데 그대로
+  bodyLeft: { alignItems: 'flex-start' },
+  textLeft: { textAlign: 'left' },
   scene: { marginBottom: NOTE.photoGap },
   sceneImage: { backgroundColor: t.skeleton },
   sceneText: { paddingHorizontal: NOTE.captionSide, marginTop: NOTE.captionTop },

@@ -2,6 +2,8 @@
 -- 적용 전 운영: function_exists true, ambiguous_tail_present true 이면 활동 내역이 42702로 실패하는 상태입니다.
 -- 적용 후: function_exists, qualified_tail, security_definer, empty_search_path, authenticated_can_run 이 true,
 -- ambiguous_tail_present, anon_can_run 이 false여야 합니다.
+-- body_md5(본문 전체 지문, \r 제거 후 md5): 적용 전 5d2abbf78d24a4700c5adb100d60f100, 적용 후 c76d5d0dde092e12b9cb1a33e40aed57.
+-- 적용 전에 이 값이 아니면 운영 본문이 저장소와 다르므로 적용하지 말고 멈춘 뒤 pm에게 알립니다.
 select
   pg_catalog.to_regprocedure('public.list_group_trip_activity(uuid, text, integer, text)') is not null as function_exists,
   coalesce((
@@ -15,6 +17,9 @@ select
     from pg_catalog.pg_proc p
     where p.oid = pg_catalog.to_regprocedure('public.list_group_trip_activity(uuid, text, integer, text)')
   ), false) as qualified_tail,
+  (select pg_catalog.md5(pg_catalog.replace(p.prosrc, pg_catalog.chr(13), ''))
+    from pg_catalog.pg_proc p
+    where p.oid = pg_catalog.to_regprocedure('public.list_group_trip_activity(uuid, text, integer, text)')) as body_md5,
   coalesce((
     select p.prosecdef from pg_catalog.pg_proc p
     where p.oid = pg_catalog.to_regprocedure('public.list_group_trip_activity(uuid, text, integer, text)')

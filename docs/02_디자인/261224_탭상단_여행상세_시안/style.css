@@ -1,0 +1,35 @@
+/* 공통 틀은 ../261224_모임화면_시안/style.css. 여기는 이번 시안에서 더한 것만 */
+.board>p{max-width:1500px}
+.nm{display:flex;align-items:baseline;gap:12px;justify-content:space-between}
+.nm>:first-child{min-width:0}
+.dd{flex:none;font-size:21px;line-height:30px;font-weight:var(--w5);color:var(--accent);font-variant-numeric:tabular-nums;letter-spacing:-.3px}
+.dd.s1{font-size:15px;line-height:27px}
+.cb{flex:none;display:inline-flex;align-items:center;justify-content:center;height:44px;padding:0 20px;border-radius:22px;background:var(--primary);color:var(--onp);font-size:15px;font-weight:600;white-space:nowrap}
+.top2{display:flex;align-items:center;justify-content:space-between;padding:0 24px;min-height:44px}
+.top2 .m{margin-left:6px}
+.line2{display:flex;align-items:center;justify-content:space-between;padding:0 24px;min-height:44px;margin-top:2px}
+.line2 .gb{margin-right:-16px}
+.when{font-size:17px;line-height:27px;font-weight:var(--w4);color:var(--ink)}
+.where{font-size:15px;line-height:25px;color:var(--ink)}
+.sm.i{color:var(--ink)}
+.g2{display:grid;grid-template-columns:1fr 1fr;gap:26px 28px;padding:0 24px;margin-top:16px}
+.g2.w3{grid-template-columns:1fr 1fr 1fr;gap:28px 30px;padding:0 32px}
+.g2 .im{border-radius:4px;margin-bottom:9px}
+.fg{display:grid;grid-template-columns:repeat(3,1fr);gap:26px 8px;padding:0 24px;margin-top:20px;text-align:center}
+.fg .av{width:84px;height:84px;font-size:29px;margin:0 auto 8px}
+.amt{display:flex;align-items:center;justify-content:space-between;padding:0 24px;margin-top:20px}
+.amt .n{font-size:27px;line-height:36px;letter-spacing:-.7px;font-weight:var(--w4);font-variant-numeric:tabular-nums}
+.acts{display:flex;padding:0 10px;margin-top:8px}
+.acts .gb{padding:0 14px}
+.tabs{display:flex;gap:4px;padding:0 12px;margin-top:4px}
+.tabs span{height:44px;padding:0 12px;display:grid;place-items:center;font-size:15px;color:var(--muted)}
+.tabs .on{color:var(--ink);font-weight:var(--w5)}
+.oldbar{position:absolute;z-index:5;left:0;right:0;bottom:0;background:var(--bg);padding:12px 8px 46px;display:flex;align-items:center}
+.oldbar .long{flex:1}
+.fab{position:absolute;z-index:7;right:20px;bottom:106px;height:52px;padding:0 24px 0 18px;border-radius:26px;gap:8px;box-shadow:0 8px 24px rgba(10,25,35,.24)}
+.panel{width:411px;border-radius:26px;background:var(--grad);color:var(--ink);padding:26px 0 22px;box-shadow:0 0 0 1px rgba(20,30,36,.14)}
+.panel>div{padding:11px 24px}
+.panel .k{font-size:14px;line-height:21px;color:var(--muted)}
+.cut{height:640px!important}.cut2{height:560px!important}
+.hd .ttl{font-size:17px;font-weight:var(--w4);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0;flex:1}
+.cut3{height:700px!important}

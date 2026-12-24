@@ -58,7 +58,7 @@ import { expenseSplitLine, homeHeadline, memberPaidUsed, perPersonLine, remainde
 import { AMOUNT_MIN_SIZE, B_RADIUS, FORM, GROUP, LAYOUT, NOTE, PHOTO, ROW, SPACE, STATE, typeStyle } from './src/theme/typography';
 import { FaceStack, FadePhoto, GroupPickSheet, MemberSheet, type FacePerson } from './src/components/GroupParts';
 import { captionView } from './src/domain/photoNoteView';
-import { EMPTY_GROUP_HERO, faceRowLabel, groupTripRow, heroAccessibilityLabel, heroPhotoHeight, heroView, orderGroupTrips } from './src/domain/groupDetailView';
+import { EMPTY_GROUP_HERO, faceRowLabel, groupTripRow, heroAccessibilityLabel, heroPhotoHeight, heroView, isPhotoReadable, orderGroupTrips } from './src/domain/groupDetailView';
 import { PhotoMapMarker } from './src/components/PhotoMapMarker';
 import { MapMemoryPoc } from './src/components/MapMemoryPoc';
 import { getMapPhotoRegion, getTripMapRepresentatives, hasMapCoordinates } from './src/domain/photoLocation';
@@ -643,6 +643,10 @@ function AppContent() {
   const photoGroupAccess = useRef(new Set<string>());
   const observedTripPhotos = useRef(new Map<string, Map<string, number>>());
   const photoDownloads = useRef(new Set<string>());
+  // 261224_63: 이 기기에서 읽지 못한 사진 주소(화면 표시용, 저장 안 함). 다시 시도하면 그 여행 것만 지움
+  const [failedPhotoUris, setFailedPhotoUris] = useState<ReadonlySet<string>>(() => new Set());
+  const [photoRetryTick, setPhotoRetryTick] = useState(0);
+  const markPhotoFailed = (uri: string) => setFailedPhotoUris((current) => current.has(uri) ? current : new Set(current).add(uri));
   const photoActions = useRef(new Set<string>());
   const tripSyncVersions = useRef(new Map<string, { coverVersion: number; settlementVersion: number; inputVersion?: number }>());
   const tripSyncOperations = useRef(new Map<string, number>());
@@ -6128,7 +6132,8 @@ function AppContent() {
   // 모임 줄·상세 위 사진 = 그 모임의 가장 최근 여행 대표 사진(없으면 하늘)
   const latestGroupCoverUri = (item: Group) => {
     const latest = getTripRecords([item])[0]?.trip;
-    return latest ? getTripCoverPhoto(latest.photos, latest.coverPhotoId)?.uri : undefined;
+    // 261224_63: 대표 사진을 읽을 수 없으면 그 여행의 읽을 수 있는 다른 사진(없으면 하늘)
+    return latest ? getTripCoverPhoto(latest.photos?.filter((photo) => isPhotoReadable(photo, failedPhotoUris)), latest.coverPhotoId)?.uri : undefined;
   };
   // 홈과 같은 조건·동작: 모임 0개 → 첫 모임 만들기(저장 뒤 새 여행으로 이어짐), 1개 이상 → 모임 고르기 시트 (261224_62)
   const renderCreateTripLong = () => homeButtons.primary === 'createFirstGroup'
@@ -6286,8 +6291,23 @@ function AppContent() {
     const membersLoading = Boolean(authUser) && remoteGroupSnapshotState === 'loading';
     const paneWidth = wide ? windowSize.width - groupsPaneWidth : windowSize.width;
     const { hero, rest, restTitle } = orderGroupTrips(current.trips, tripDateNow);
-    const view = hero ? heroView(hero, tripDateNow) : null;
+    const view = hero ? heroView(hero, tripDateNow, failedPhotoUris) : null;
     const groupShared = Boolean(remoteGroupDbIds[current.id]);
+    // 261224_63: 사진은 있지만 읽을 수 있는 게 없음 → 낮은 하늘 + 띠 "다시 시도"(실패 표시를 지우고, 공유 여행이면 서버에서 다시 읽어 내려받기)
+    const retryHeroPhotos = () => {
+      if (!hero) return;
+      const uris = new Set((hero.photos ?? []).map((photo) => photo.uri));
+      setFailedPhotoUris((existing) => new Set([...existing].filter((uri) => !uris.has(uri))));
+      setPhotoRetryTick((tick) => tick + 1);
+      const dbId = remoteGroupDbIds[current.id];
+      const owner = authUser?.id;
+      if (!supabase || !dbId || !owner) return;
+      const epoch = photoAccountEpochAtRender;
+      const stillCurrent = () => activeNotificationUser.current === owner && photoAccountEpoch.current === epoch;
+      void loadRemoteTripSync(supabase, dbId, hero.id)
+        .then((snapshot) => stillCurrent() ? applyTripSyncSnapshot(snapshot, current.id, hero.id, dbId) : undefined)
+        .catch(() => { /* 띠가 그대로 남아 다시 누를 수 있음 */ });
+    };
     const myName = current.members.find((member) => member.id === myMemberId)?.name ?? ownerNickname;
     const caption = view?.cover ? captionView(view.cover, groupShared, myName) : undefined;
     const openGroupTrip = (tripId: string) => { setSelectedTripId(tripId); setScreen('trip'); };
@@ -6300,13 +6320,13 @@ function AppContent() {
     const facePeople = activeMembers.map((member) => ({ id: member.id, name: member.name, uri: member.id === myMemberId ? profilePhotoUri ?? undefined : undefined }));
     const toneStyle = (tone: 'success' | 'accent' | 'muted') => tone === 'success' ? styles.bSuccessText : tone === 'accent' ? styles.bAccentText : null;
     const renderRestRow = (item: Trip) => {
-      const cover = getTripCoverPhoto(item.photos, item.coverPhotoId);
+      const cover = getTripCoverPhoto(item.photos?.filter((photo) => isPhotoReadable(photo, failedPhotoUris)), item.coverPhotoId);
       const row = groupTripRow(item, tripDateNow, wide);
       const label = [item.name, row.date, row.status, row.amount].filter(Boolean).join(', ');
       if (wide) {
         return (
           <Pressable key={item.id} onPress={() => openGroupTrip(item.id)} style={({ pressed }) => [styles.gWideCell, { width: wideCell }, pressed && styles.gPressedOpacity]} accessibilityRole="button" accessibilityLabel={label}>
-            <FadePhoto uri={cover?.uri} style={styles.gWideCellPhoto} />
+            <FadePhoto key={`${cover?.uri}:${photoRetryTick}`} uri={cover?.uri} style={styles.gWideCellPhoto} onError={markPhotoFailed} />
             <Text style={[styles.bRowName, styles.gWideCellName]} numberOfLines={2}>{item.name}</Text>
             <Text style={styles.bRowSmall}>{row.date}</Text>
             {row.amount ? <Text style={styles.gRowAmount}>{row.amount}</Text> : null}
@@ -6316,7 +6336,7 @@ function AppContent() {
       }
       return (
         <Pressable key={item.id} onPress={() => openGroupTrip(item.id)} style={({ pressed }) => [styles.gRow, pressed && styles.bPressed]} accessibilityRole="button" accessibilityLabel={label}>
-          <FadePhoto uri={cover?.uri} style={[styles.gRowPhoto, rowPhoto]} />
+          <FadePhoto key={`${cover?.uri}:${photoRetryTick}`} uri={cover?.uri} style={[styles.gRowPhoto, rowPhoto]} onError={markPhotoFailed} />
           <View style={styles.gRowText}>
             <Text style={styles.bRowName} numberOfLines={2}>{item.name}</Text>
             <Text style={styles.bRowSmall}>{row.date}</Text>
@@ -6363,7 +6383,7 @@ function AppContent() {
             {({ pressed }) => (
               <>
                 {view.cover
-                  ? <FadePhoto uri={view.cover.uri} style={[{ height: photoHeight }, pressed && styles.gPressedOpacity]} />
+                  ? <FadePhoto key={`${view.cover.uri}:${photoRetryTick}`} uri={view.cover.uri} style={[{ height: photoHeight }, pressed && styles.gPressedOpacity]} onError={markPhotoFailed} />
                   : <FadePhoto style={[{ height: skyHeight }, pressed && styles.gPressedOpacity]} />}
                 <View style={column}>
                   {view.cover && caption?.text ? (
@@ -6393,9 +6413,16 @@ function AppContent() {
           <View style={styles.gThumbs} accessible={false} importantForAccessibility="no-hide-descendants">
             {view.thumbs.map((photo) => (
               <Pressable key={photo.id} onPress={() => openGroupTrip(hero.id)} style={({ pressed }) => [styles.gThumb, pressed && styles.gPressedOpacity]}>
-                <FadePhoto uri={photo.uri} style={{ height: thumbHeight }} />
+                <FadePhoto key={`${photo.uri}:${photoRetryTick}`} uri={photo.uri} style={{ height: thumbHeight }} onError={markPhotoFailed} />
               </Pressable>
             ))}
+          </View>
+        ) : null}
+        {view?.photosUnreadable ? (
+          <View style={column}>
+            <View style={styles.gBand}>
+              <InlineBand tone="warn" text={groupShared ? '공유 사진을 이 기기에 내려받지 못했어요.' : '사진을 불러오지 못했어요'} action={<SmallAction label="다시 시도" accent floating={false} onPress={retryHeroPhotos} />} />
+            </View>
           </View>
         ) : null}
         <View style={column}>
@@ -7521,6 +7548,8 @@ function AppContent() {
                     <Text style={hs.headerBarTitle} numberOfLines={1} ellipsizeMode="tail" accessibilityRole="header" maxFontSizeMultiplier={1.3}>{headerContext}</Text>
                   </GlassPill>
                 )}
+                {/* 261224_63 규격 8-7-1: 펼친 모임엔 뒤로 버튼이 없으므로, 이어진 흐름의 새 모임 상세에서만 휴대폰 뒤로 → 시작한 탭 */}
+                {groupsTwoColumn && screen === 'group' && newGroupFlow.current?.stage === 'group' ? <AndroidBackHandler onBack={goBack} /> : null}
                 <View style={hs.headerActions}>
                   {/* B안 규격 4-5: 종·내 계정은 바탕 없는 44 버튼. 화면 동작(⋯)은 접음과 같은 목록(headerButtons) */}
                   {headerPlan.trailing.map((id) => renderHeaderButton(id, hs))}
@@ -7695,6 +7724,20 @@ function AuthDiagnosticDetails({ diagnostic }: { diagnostic: AuthDiagnostic }) {
       {showReturn ? <Text style={styles.bSmallCenterTight}>브라우저 결과 {browserLabel} · 복귀 링크 {callbackLabel}</Text> : null}
     </View>
   );
+}
+
+// 화면에 뒤로 버튼이 없을 때 휴대폰 뒤로만 받는다(ScreenBackButton과 같은 처리)
+function AndroidBackHandler({ onBack }: { onBack: () => void }) {
+  const back = useEffectEvent(onBack);
+  useEffect(() => {
+    if (Platform.OS !== 'android') return;
+    const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
+      back();
+      return true;
+    });
+    return () => subscription.remove();
+  }, []);
+  return null;
 }
 
 // bare = 떠 있는 머리줄의 유리 원(GlassButton 보조 원). Android 뒤로 키 처리는 두 모양 모두 같다

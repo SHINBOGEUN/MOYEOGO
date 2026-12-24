@@ -1,4 +1,4 @@
-import { useEffect, useRef, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Animated, Image, Modal, Pressable, ScrollView, StyleSheet, View, useWindowDimensions, type StyleProp, type ViewStyle } from 'react-native';
 import Svg, { Path } from 'react-native-svg';
 import { faceStack } from '../domain/groupDetailView';
@@ -50,14 +50,18 @@ export function FaceStack({ people, size, max, on = 'screen', style }: { people:
   );
 }
 
-/** 사진이 다 불러와지면 skeleton에서 .25초에 나타남(규격 6). 자리 크기는 처음부터 고정, 동작 줄이기면 즉시. 없으면 하늘 */
-export function FadePhoto({ uri, style }: { uri?: string | null; style?: StyleProp<ViewStyle> }) {
+/**
+ * 사진이 다 불러와지면 skeleton에서 .25초에 나타남(규격 6). 자리 크기는 처음부터 고정, 동작 줄이기면 즉시. 없으면 하늘.
+ * 261224_63: 파일이 없거나 읽기에 실패하면 뼈대 칸 대신 사진 없음 모양(하늘)으로 바꾸고 onError로 알린다(부르는 쪽이 다른 사진·안내를 고름)
+ */
+export function FadePhoto({ uri, style, onError }: { uri?: string | null; style?: StyleProp<ViewStyle>; onError?: (uri: string) => void }) {
   const { theme } = useTheme();
   const reduce = useReduceMotion();
   const opacity = useRef(new Animated.Value(0)).current;
   const loaded = useRef(false);
+  const [failedUri, setFailedUri] = useState<string | null>(null);
   useEffect(() => { loaded.current = false; opacity.setValue(0); }, [uri, opacity]);
-  if (!uri) return <View style={[{ overflow: 'hidden' }, style]}><SkyBand style={StyleSheet.absoluteFill} /></View>;
+  if (!uri || failedUri === uri) return <View style={[{ overflow: 'hidden' }, style]}><SkyBand style={StyleSheet.absoluteFill} /></View>;
   return (
     <View style={[{ overflow: 'hidden', backgroundColor: theme.skeleton }, style]}>
       <Animated.Image
@@ -69,6 +73,11 @@ export function FadePhoto({ uri, style }: { uri?: string | null; style?: StylePr
           loaded.current = true;
           if (reduce) opacity.setValue(1);
           else Animated.timing(opacity, { toValue: 1, duration: 250, useNativeDriver: true }).start();
+        }}
+        onError={() => {
+          if (loaded.current) return;
+          setFailedUri(uri);
+          onError?.(uri);
         }}
         accessible={false}
       />

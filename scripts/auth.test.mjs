@@ -576,7 +576,7 @@ function signOutFixture(unregisterPushToken) {
   const handler = app.match(/^  const signOut = (async \(\) => \{[\s\S]*?^  \});$/m)?.[1];
   assert.ok(handler, 'App.tsx에 로그아웃 핸들러가 있어야 합니다');
   const calls = [];
-  const state = { busy: false, signingOut: { current: false } };
+  const state = { busy: false, signingOut: { current: false }, newGroupFlow: { current: null } };
   const supabase = {
     auth: { signOut: async () => { calls.push(['auth.signOut']); return { error: null }; } },
   };
@@ -584,6 +584,7 @@ function signOutFixture(unregisterPushToken) {
     supabase,
     authUser: { id: 'alice' },
     signingOut: state.signingOut,
+    newGroupFlow: state.newGroupFlow,
     setAuthBusy: (busy) => { state.busy = busy; },
     setAuthMessage: (message) => calls.push(['authMessage', message]),
     unregisterPushToken: async (client, userId) => {
@@ -626,6 +627,19 @@ test('알림 연결 해제 실패는 현재 화면에 표시되고 같은 로그
   ]);
   assert.equal(state.busy, false);
   assert.equal(state.signingOut.current, false);
+});
+
+test('로그아웃하면 홈·여행 탭에서 이어진 새 모임 흐름이 지워집니다', async () => {
+  const { signOut, state, calls } = signOutFixture(() => undefined);
+  state.newGroupFlow.current = { from: 'home', stage: 'group', groupId: 'g1' };
+  await signOut();
+  assert.equal(state.newGroupFlow.current, null);
+  assert.deepEqual(calls, [['unregisterPushToken', 'alice'], ['auth.signOut'], ['authMessage', '로그아웃되었습니다.']]);
+
+  const failed = signOutFixture(() => Promise.reject(new Error('offline')));
+  failed.state.newGroupFlow.current = { from: 'trips', stage: 'create-trip', groupId: 'g2' };
+  await failed.signOut();
+  assert.equal(failed.state.newGroupFlow.current, null);
 });
 
 function memoryStorage(map) {

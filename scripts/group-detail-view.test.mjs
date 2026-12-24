@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { compactDateRange, faceRowLabel, faceStack, groupTripRow, heroAccessibilityLabel, heroPhotoHeight, heroView, orderGroupTrips } from '../src/domain/groupDetailView.ts';
+import { compactDateRange, faceRowLabel, faceStack, groupTripRow, heroAccessibilityLabel, heroPhotoHeight, heroView, isPhotoReadable, orderGroupTrips } from '../src/domain/groupDetailView.ts';
 
 // 작업지시 261224_62, 규격 B안_규격.md 4-4·8-7
 const NOW = new Date(2026, 9, 20, 12); // 2026-10-20 (휴대폰 지역 시각)
@@ -98,4 +98,28 @@ test('지난 여행 줄·날짜·큰 사진 높이', () => {
   assert.equal(heroPhotoHeight(400, false, 1), 240);
   assert.equal(heroPhotoHeight(800, true, 1), 312);
   assert.equal(heroPhotoHeight(900, false, 1.3), 360);
+});
+
+test('사진 파일이 없거나 읽지 못하면 읽을 수 있는 다른 사진이 대표, 없으면 하늘 + 안내 (261224_63)', () => {
+  const ended = { endedAt: '2026-10-10' };
+  const missing = { ...photo('p1'), uri: '' };
+  const one = heroView(trip('t', range('2026. 10. 08', '2026. 10. 10'), { ...ended, photos: [missing, photo('p2')], coverPhotoId: 'p1' }), NOW);
+  assert.equal(one.cover?.id, 'p2');
+  assert.equal(one.photosUnreadable, false);
+  assert.equal(one.lead, '사진 2장, ');
+
+  const failed = new Set(['file://p2.jpg']);
+  const none = heroView(trip('t', range('2026. 10. 08', '2026. 10. 10'), { ...ended, photos: [missing, photo('p2')], coverPhotoId: 'p1' }), NOW, failed);
+  assert.equal(none.cover, undefined);
+  assert.equal(none.photosUnreadable, true);
+  assert.deepEqual(none.thumbs, []);
+
+  const four = heroView(trip('t', range('2026. 10. 08', '2026. 10. 10'), { ...ended, photos: [photo('a'), photo('b'), photo('c'), photo('d')], coverPhotoId: 'a' }), NOW, new Set(['file://a.jpg']));
+  assert.equal(four.cover?.id, 'b');
+  assert.deepEqual(four.thumbs.map((item) => item.id), ['d', 'c']);
+
+  assert.equal(heroView(trip('t', range('2026. 10. 08', '2026. 10. 10'), ended), NOW).photosUnreadable, false);
+  assert.equal(isPhotoReadable({ uri: '' }), false);
+  assert.equal(isPhotoReadable({ uri: 'file://x.jpg' }, new Set(['file://x.jpg'])), false);
+  assert.equal(isPhotoReadable({ uri: 'file://x.jpg' }), true);
 });

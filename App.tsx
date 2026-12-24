@@ -90,7 +90,7 @@ import { tripAlbumDateLine, tripAlbumPlaceLine, tripDateLine, tripPlaceLine } fr
 import { friendTogetherLine } from './src/domain/friendTogether';
 import { groupAlbumCover } from './src/domain/tabAlbum';
 import { isLargeFontScale } from './src/domain/fontScale';
-import { settlementTableMemberIds, splitBaseMembers, tripAverageLine } from './src/domain/tripSharers';
+import { displayActiveMemberIds, settlementTableMemberIds, splitBaseMembers, tripAverageLine } from './src/domain/tripSharers';
 import { AlbumGrid, AlbumPhoto, ChevronDown, FriendAlbum, SmallFilledButton, TabEmpty, TabSecondRow, TabTitleRow, TimedName } from './src/components/TabParts';
 import { pickHomeTripIndex } from './src/domain/homeTripPick';
 import { DEFAULT_EXPENSE_REMINDER_SETTINGS, EXPENSE_REMINDER_KIND, expenseReminderDay, planExpenseReminders, shouldOfferReminderPrompt, type ExpenseReminderSettings } from './src/domain/expenseReminder';
@@ -478,6 +478,8 @@ function AppContent() {
   // 1단계 캡처 피드백: 아래 안전 영역(제스처 막대·3버튼 막대) 높이. 탭 막대·아래 버튼 줄이 그만큼 위로
   const safeInsets = useSafeAreaInsets();
   const navGap = Math.max(BOTTOM_NAV_GAP, safeInsets.bottom);
+  // 재점검 A2: 탭 막대 실제 높이(64 + 아래 안전 영역). 탭 막대 위에 붙는 칸·여백은 이 값 하나만 쓴다
+  const tabBarHeight = BOTTOM_NAV_HEIGHT + navGap;
   const barSafeExtra = Math.max(0, safeInsets.bottom + SPACE.smallGap - LAYOUT.barBottom);
   const [pastTopPhoto, setPastTopPhoto] = useState(false);
   const pastTopPhotoRef = useRef(false);
@@ -6591,7 +6593,7 @@ function AppContent() {
     ? bottomBarHeight + STATE.toastGap
     : !shouldShowBottomNavigation
     ? SPACE.side
-    : BOTTOM_NAV_GAP + BOTTOM_NAV_HEIGHT + STATE.toastGap;
+    : tabBarHeight + STATE.toastGap;
 
   return (
     <SafeAreaView style={styles.safeArea}>
@@ -6600,7 +6602,7 @@ function AppContent() {
       {/* 261222_53 B안: 펼침 두 칸의 왼쪽 고정 사진(홈 대표 / 여행 상세 고른 사진). 상태바부터 탭바(버튼 줄) 위까지 */}
       {/* 261223_56 (재점검 1): 낮·노을은 시계가 어두운 색이라 왼쪽 사진을 상태바 아래에서 시작한다. 밤은 그대로 상태바부터 */}
       {twoColumn && (screen === 'home' || screen === 'trip') ? (
-        <View style={[styles.bLeftPane, { top: leftPaneStatusTop > 0 ? -leftPaneStatusTop : 0, width: leftPaneWidth, bottom: BOTTOM_NAV_HEIGHT }]}>
+        <View style={[styles.bLeftPane, { top: leftPaneStatusTop > 0 ? -leftPaneStatusTop : 0, width: leftPaneWidth, bottom: tabBarHeight }]}>
           {screen === 'trip' ? (
             // 261223_59c 구성안 2-3: 고른 사진 + 한마디가 있으면 아래 글 자리. 누르면 크게 보기
             <TripWidePhoto
@@ -6627,7 +6629,7 @@ function AppContent() {
       {/* 261222_54a 규격 §7: 펼친 모임 = 왼쪽 모임 목록(따로 스크롤) */}
       {groupsTwoColumn && screen === 'group' ? (
         <View style={[styles.bLeftPane, { top: 0, bottom: 0, width: groupsPaneWidth }]}>
-          <ScrollView contentContainerStyle={{ paddingTop: HEADER_BAR_CONTENT_TOP, paddingBottom: BOTTOM_NAV_HEIGHT + SPACE.endWithTabs }} keyboardShouldPersistTaps="handled" onScroll={groupsPaneBand.onScroll} scrollEventThrottle={16}>
+          <ScrollView contentContainerStyle={{ paddingTop: HEADER_BAR_CONTENT_TOP, paddingBottom: tabBarHeight + SPACE.endWithTabs }} keyboardShouldPersistTaps="handled" onScroll={groupsPaneBand.onScroll} scrollEventThrottle={16}>
             {renderGroupsList(group?.id)}
           </ScrollView>
         </View>
@@ -7189,7 +7191,8 @@ function AppContent() {
           // 261223_57: '여행 중' 표시는 날짜 판정(표시만). 버튼(tripButtons)은 저장 상태 getTripPhase 그대로
           const phase = tripDisplayPhase(trip, tripDateNow);
           // 261224_65 M1: 평균은 지출 참여자를 합친 서로 다른 사람 수로, 줄 둘째 줄 기준은 참여 중 멤버 + 그 지출에 든 사람(표시만)
-          const activeMemberIds = new Set(activeMembersOf(group).map((member) => member.id));
+          // 재점검 A1: 멤버 상태를 모르면(불러오는 중·실패·서버에 없는 모임) 모두 참여 중으로 본다
+          const activeMemberIds = displayActiveMemberIds(group.members, remoteMemberStatuses[group.id], Boolean(authUser));
           const splitNames = (participantIds: string[]) => splitBaseMembers(group.members, activeMemberIds, participantIds).map((member) => member.name);
           const scenePhotos = tripCover
             ? [tripCover, ...tripPhotoList.filter((photo) => photo.id !== tripCover.id).slice(-2).reverse()]
@@ -7425,7 +7428,7 @@ function AppContent() {
                       : <Text accessibilityLabel={tripSyncOutcomeCommandId ? '동기화 요청 결과' : '기기 저장 상태'} style={[styles.bSmallCenter, styles.bTextLeft]}>{tripSyncOutcome === 'applied' ? '서버 반영 확인됨' : '서버 반영 여부 불명확 · 이 기기에는 저장됨'}</Text>
                   ) : null}
                   <Text style={[styles.bSmallCenter, styles.bTextLeft]}>{(tripSyncMessageTripKey === syncKey ? tripSyncMessage : '') || (syncBusy ? '공유 여행 정보를 동기화하는 중…' : '모임 멤버의 지출·정산·사진과 연결됨')}</Text>
-                  <SmallAction label="다시 동기화" floating={false} onPress={() => { void retryTripSync(); }} disabled={syncBusy} />
+                  <SmallAction label="다시 동기화" floating={false} onPress={() => { void retryTripSync(); }} disabled={syncBusy} style={styles.bSmallActionLeft} />
                 </View>
               ) : null}
               {/* 261222_45: 여행 삭제는 머리줄 ⋯ 시트(같은 조건일 때만 항목, 누르면 시트 닫고 requestDeleteTrip) */}
@@ -7544,7 +7547,7 @@ function AppContent() {
           const receiving = me ? transfers.reduce((sum, item) => sum + (item.toMemberId === me.id ? item.amount : 0), 0) : 0;
           const confirmedCount = settlementRequest ? settlementRequest.transfers.filter((item) => item.completedAt).length : 0;
           // 261224_65 M1: 지출에 한 번도 안 나온 대기·나간 사람 0원 줄은 표에서만 뺀다(계산은 그대로)
-          const tableIds = settlementTableMemberIds(group.members, new Set(activeMembersOf(group).map((member) => member.id)), trip.expenses);
+          const tableIds = settlementTableMemberIds(group.members, displayActiveMemberIds(group.members, remoteMemberStatuses[group.id], Boolean(authUser)), trip.expenses);
           const table = memberPaidUsed(group.members, trip.expenses).filter((row) => tableIds.has(row.id));
           const signed = (value: number) => (value > 0 ? `+${money(value)}` : value < 0 ? `−${money(-value)}` : money(0));
           return (
@@ -7733,7 +7736,7 @@ function AppContent() {
       )} />
       </ThemeOverride>
       {twoColumn && (screen === 'home' || screen === 'trip') ? (
-        <BottomFade style={{ left: leftPaneWidth, bottom: bottomBarAction ? bottomBarHeight : shouldShowBottomNavigation ? BOTTOM_NAV_HEIGHT + navGap : 0 }} />
+        <BottomFade style={{ left: leftPaneWidth, bottom: bottomBarAction ? bottomBarHeight : shouldShowBottomNavigation ? tabBarHeight : 0 }} />
       ) : null}
       {bottomBarAction ? (
         <View
@@ -7778,7 +7781,7 @@ function AppContent() {
         onClose={() => setHomeGroupPickOpen(false)}
       />
       {shouldShowBottomNavigation ? (
-        <View style={[styles.bottomNavigation, { height: BOTTOM_NAV_HEIGHT + navGap, paddingBottom: navGap }]}>
+        <View style={[styles.bottomNavigation, { height: tabBarHeight, paddingBottom: navGap }]}>
           {/* B안 규격 §6: 바탕은 폭 전체, 다섯 칸은 가운데 최대 520 */}
           <View style={styles.bottomNavigationRow} accessibilityRole="tablist">
           {primaryTabs.map((tab) => {
@@ -9164,6 +9167,8 @@ const createAppStyles = (t: Theme) => StyleSheet.create({
   bRollAmount: { ...typeStyle('list', t.isDark), color: t.ink, fontVariant: ['tabular-nums'] },
   bRollState: { ...typeStyle('small', t.isDark), color: t.muted },
   bRollAction: { alignSelf: 'flex-start', marginLeft: -16 },
+  // 재점검 A3: 왼쪽 정렬 글 아래 작은 버튼은 글자 시작선에 맞춰 왼쪽
+  bSmallActionLeft: { alignSelf: 'flex-start', marginLeft: -ACTION.smallPadX },
   bNotes: { marginTop: SPACE.titleTop, gap: SPACE.smallGap },
   bExpandRow: { minHeight: 56, marginTop: SPACE.section, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   bTableRow: { minHeight: 38, flexDirection: 'row', alignItems: 'center', gap: SPACE.smallGap },

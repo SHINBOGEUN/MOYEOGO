@@ -1,6 +1,7 @@
 import { StyleSheet } from 'react-native';
 import { makeStyleHook } from '../theme/ThemeContext';
 import type { Theme } from '../theme/themes';
+import { ACTION } from './actionTokens';
 import { B_RADIUS, LAYOUT, NOTE, ROW, SPACE, TYPE, typeStyle } from '../theme/typography';
 
 // 사진 한마디·날짜별 보기 (작업지시 261223_59c, 구성안 1·2·3절). 새 색 없음 — 테마 역할 이름만, 수치는 typography NOTE
@@ -19,6 +20,8 @@ export const usePhotoNoteStyles = makeStyleHook((t: Theme) => StyleSheet.create(
   // 261224_65 M2: 여행 상세 본문(날 제목·날짜·한마디·쓴 사람)만 왼쪽. 크게 보기·모두 보기는 가운데 그대로
   bodyLeft: { alignItems: 'flex-start' },
   textLeft: { textAlign: 'left' },
+  // 재점검 A3: 왼쪽 글 아래 작은 버튼(날짜 정하기)은 글자 시작선에 맞춰 왼쪽
+  actionLeft: { alignSelf: 'flex-start', marginLeft: -ACTION.smallPadX },
   scene: { marginBottom: NOTE.photoGap },
   sceneImage: { backgroundColor: t.skeleton },
   sceneText: { paddingHorizontal: NOTE.captionSide, marginTop: NOTE.captionTop },

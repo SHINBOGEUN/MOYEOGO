@@ -31,3 +31,17 @@ export function settlementTableMemberIds(members: readonly Pick<Member, 'id'>[],
   }
   return new Set(members.filter((member) => activeIds.has(member.id) || appeared.has(member.id)).map((member) => member.id));
 }
+
+/**
+ * 화면 인원 기준이 될 "참여 중" 멤버 id(261224_65 재점검 A1).
+ * 로그인 안 함 = 모두 참여 중. 로그인했는데 이 모임 멤버 상태를 모르면(불러오는 중·첫 불러오기 실패·서버에 없는 모임) 모두 참여 중으로 본다 →
+ * 빈 집합 때문에 일부만 나눈 지출이 "모두 함께"로 보이거나 정산 표 줄이 빠지지 않게. 상태를 알면 'active'만.
+ */
+export function displayActiveMemberIds(
+  members: readonly Pick<Member, 'id'>[],
+  statuses: Readonly<Record<string, string>> | undefined,
+  hasAuthenticatedAccount: boolean,
+): Set<string> {
+  if (!hasAuthenticatedAccount || !statuses) return new Set(members.map((member) => member.id));
+  return new Set(members.filter((member) => statuses[member.id] === 'active').map((member) => member.id));
+}

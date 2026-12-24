@@ -71,7 +71,7 @@ import { GlassButton, GlassPill, GlassToggle, useGlassButtonTextColor, useReduce
 import { GlassHeaderBand, useHeaderBandScroll } from './src/components/GlassHeaderBand';
 import { MoreButton, MoreSheet, PrimaryAction, QuickActionRow, SmallAction, useWideColumnInset, type MoreSheetItem, type QuickAction } from './src/components/ScreenActions';
 import { ACTION } from './src/components/actionTokens';
-import { groupDetailActions, groupsListActions, headerButtons, homeActions, homeActiveTripIndex, settlementBarActions, tripDetailActions, type HeaderButtonId, type HomeTripState } from './src/domain/screenActions';
+import { groupDetailActions, groupsListActions, headerButtons, homeActions, settlementBarActions, tripDetailActions, tripDetailRow, type HeaderButtonId, type HomeTripState } from './src/domain/screenActions';
 import { GlassPrefsProvider, useGlassPrefs } from './src/theme/GlassPrefs';
 import { getTripCoverPhoto } from './src/domain/tripCoverPhoto';
 import { parseTripDateRange, type EditableTripDetails } from './src/domain/tripEditing';
@@ -84,6 +84,11 @@ import { photoCardThemes, photoChromeTheme, SOCIAL_BRAND, THEME_MODE_LABEL, THEM
 import { AppFontsProvider } from './src/theme/AppFonts';
 import { getTripPhase } from './src/domain/tripLifecycle';
 import { isTripInProgressOn, msUntilNextLocalDay, tripDisplayPhase } from './src/domain/tripInProgress';
+import { tripNameA11y, tripTimeLabel } from './src/domain/tripTimeLabel';
+import { tripAlbumDateLine, tripAlbumPlaceLine, tripDateLine, tripPlaceLine } from './src/domain/tripDateLines';
+import { friendTogetherLine } from './src/domain/friendTogether';
+import { groupAlbumCover } from './src/domain/tabAlbum';
+import { pickHomeTripIndex } from './src/domain/homeTripPick';
 import { DEFAULT_EXPENSE_REMINDER_SETTINGS, EXPENSE_REMINDER_KIND, expenseReminderDay, planExpenseReminders, shouldOfferReminderPrompt, type ExpenseReminderSettings } from './src/domain/expenseReminder';
 import { ensureExpenseReminderPermission, getExpenseReminderPermissionState, loadExpenseReminderSettings, resetExpenseReminderSync, saveExpenseReminderSettings, syncExpenseReminders } from './src/data/expenseReminder';
 import { ExpenseReminderSettings as ExpenseReminderSettingsRows } from './src/components/ExpenseReminderSettings';
@@ -1933,8 +1938,12 @@ function AppContent() {
   // 261223 사용자 결정(B안 규격 §10-1): 여행 중인 여행이 있으면 홈 큰 여행 = 그 여행(순서상 첫째). 없으면 지금처럼 첫째
   // 261223_57: 홈의 '여행 중'은 날짜 판정(표시용). 지출 추가 자체의 조건은 여행 상세와 같음(저장 상태와 무관하게 정산 전이면 가능)
   const homeTripStates: HomeTripState[] = tripRecords.map(({ trip: item }) => ({ phase: tripDisplayPhase(item, tripDateNow), settled: Boolean(item.settledAt), expenseCount: item.expenses.length }));
-  const homeActiveIndex = homeActiveTripIndex(homeTripStates);
-  const homeTripRecord = tripRecords[homeActiveIndex >= 0 ? homeActiveIndex : 0];
+  // 261224 사용자 결정(규격 8-1): 홈 큰 여행 = pickHomeTripIndex(여행 중 → 가장 가까운 예정 → 가장 늦게 끝난 지난 여행 → 날짜 모름).
+  // 큰 버튼 규칙은 그대로: homeActions에는 고른 여행 하나만 넘겨, 그 여행이 여행 중일 때만 "지출 추가"가 된다
+  const homeTripIndex = pickHomeTripIndex(tripRecords.map(({ trip: item }) => item), tripDateNow);
+  const homeTripRecord = homeTripIndex >= 0 ? tripRecords[homeTripIndex] : undefined;
+  // 내 여행 목록 = 큰 자리의 여행을 뺀 나머지(목록 순서 그대로) → 같은 여행이 두 번 나오거나 빠지지 않음
+  const homeListRecords = tripRecords.filter((_, index) => index !== homeTripIndex);
   const homeTripCoverPhoto = homeTripRecord ? getTripCoverPhoto(homeTripRecord.trip.photos, homeTripRecord.trip.coverPhotoId) : undefined;
   // 화면 전체 배경 사진 (261217_22): 로그인 전 = 없음, 여행 안(여행 상세·정산) = 그 여행 표지, 그 밖 = 홈과 같은 첫 여행 표지.
   // 사진이 없으면 테마 바탕색만 (기본 그림 배경 안 씀)
@@ -5938,7 +5947,7 @@ function AppContent() {
   </View> : null;
   // 261222_45: 홈·모임 상세·여행 상세의 주 버튼·빠른 메뉴·⋯ 시트. 보일지 규칙은 src/domain/screenActions.ts, 동작·확인창은 기존 함수 그대로
   const homeButtons = homeActions({ groupCount: groups.length, hasHomeTrip: Boolean(homeTripRecord), hasCover: Boolean(homeTripCoverPhoto), createTripBlocked: tripSaving || (Boolean(authUser) && remoteGroupSnapshotState !== 'ready'),
-    trips: homeTripStates, addExpenseBlocked: expenseDraftBusy });
+    trips: homeTripIndex >= 0 ? [homeTripStates[homeTripIndex]] : [], addExpenseBlocked: expenseDraftBusy });
   const groupButtons = screen === 'group' && group ? groupDetailActions({
     canEditGroup,
     isGroupOwner,

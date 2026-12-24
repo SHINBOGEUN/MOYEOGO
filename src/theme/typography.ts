@@ -337,3 +337,68 @@ export const NOTE = {
   choiceMinHeight: 64,
   choiceCheck: 24,
 } as const;
+
+/** 261224_64 탭 첫 화면(앨범)·여행 상세 (규격 4-1 작은 채운 버튼 · 4-12 · 4-14 · 8-2 · 8-4 · 8-6 · 8-12) */
+export const TAB = {
+  /** 제목 줄: 최소 높이 44, 이름 ↔ 개수 6 / 둘째 줄 위 2 */
+  titleMin: 44,
+  countGap: 6,
+  secondTop: 2,
+  /** 앨범 위: 여행 8, 모임 16 / 받은 초대 위 12·아래 24 / 초대 링크 입력 위 18 */
+  albumTopTrips: 8,
+  albumTopGroups: 16,
+  inviteTop: 12,
+  inviteBelow: 24,
+  pasteTop: 18,
+  /** 앨범 칸: 사진 모서리 4, 눌림 투명도 .86, 얼굴 위 4·아래 3, 금액 ↔ 상태 6 */
+  photoRadius: 4,
+  pressedOpacity: 0.86,
+  faceTop: 4,
+  faceBelow: 3,
+  statusGap: 6,
+  /** 친구 얼굴 앨범: 원 글자 29, 원 → 이름 8, 요청 탭 위 4·높이 44·좌우 12·사이 4, 앨범 위 20, 점 8 */
+  friendAvatarText: 29,
+  friendNameTop: 8,
+  friendTabsTop: 4,
+  friendTabHeight: 44,
+  friendTabPadX: 12,
+  friendTabGap: 4,
+  friendAlbumTop: 20,
+  dot: 8,
+  /** 빈 상태: 위 16 → 하늘 2.2:1 → 18 → 제목 → 4 → 글 → 24 → 긴 버튼 */
+  emptyTop: 16,
+  emptyTitleTop: 18,
+  emptyBodyTop: 4,
+  emptyButtonTop: 24,
+  /** 이름 줄 오른쪽 끝 표시(4-12): 이름과 최소 12, 큰 이름 옆 21/30, 목록 이름 옆 15/27 */
+  labelGap: 12,
+  labelTitle: { size: 21, line: 30 },
+  labelBody: { size: 15, line: 27 },
+  /** 작은 채운 버튼(4-1): 높이 44·모서리 22·좌우 20, 머리줄 안 40·20·16, 글자 15/600 */
+  filled: { height: 44, radius: 22, padX: 20, font: 15, line: 22 },
+  filledHeader: { height: 40, radius: 20, padX: 16 },
+  /** 여행 상세(8-2): 날짜 위 6, 얼굴 줄 위 8·얼굴↔글 10, 쓴 돈 위 20, 6번 줄 위 8·버튼 좌우 14, 잠김 안내 위 4, 초안 띠 위 16, 사진 위 30 */
+  detailDateTop: 6,
+  detailPeopleTop: 8,
+  detailFaceGap: 10,
+  detailSpendTop: 20,
+  detailRowTop: 8,
+  detailRowPadX: 14,
+  detailLockTop: 4,
+  detailDraftTop: 16,
+  detailPhotosTop: 30,
+  detailSkyNoteTop: 12,
+  /** 쓴 돈 27/36(줄면 22까지), 꺾쇠 16, 눌림 모서리 14, 버튼이 다음 줄로 내려가면 위 12 */
+  spendAmount: { size: 27, line: 36 },
+  spendMin: 22,
+  spendChevron: 16,
+  spendRadius: 14,
+  spendWrapTop: 12,
+  /** 지출 내역 제목을 머리줄 아래 14에 */
+  expensesBelowHeader: 14,
+  /** 따라오는 버튼: 사라짐 차이 8, .2초, 이름 빼는 폭 360·글자 1.3배, 펼침 이름 시작 오른쪽 칸 안 32 */
+  followHysteresis: 8,
+  followFadeMs: 200,
+  followNameMinWidth: 360,
+  followNameMaxScale: 1.3,
+} as const;

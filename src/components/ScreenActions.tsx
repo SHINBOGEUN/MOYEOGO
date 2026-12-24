@@ -15,7 +15,7 @@ import { SHEET_MODAL_PROPS, useSheetBottomInset } from './sheetInsets';
 // 보일지·비활성 여부는 src/domain/screenActions.ts가 정하고, 여기는 모양만. 크기는 actionTokens, 색은 테마 토큰.
 
 // 보이는 크기 size인 버튼의 누름 영역을 ACTION.minTouch(48)까지 넓히는 hitSlop
-const touchSlop = (size: number) => Math.max(0, Math.ceil((ACTION.minTouch - size) / 2));
+export const touchSlop = (size: number) => Math.max(0, Math.ceil((ACTION.minTouch - size) / 2));
 
 /** 폴드 펼침 가운데 열(원칙 12): 폭 600 이상이면 양옆 여백, 아니면 0 */
 export function useWideColumnInset() {

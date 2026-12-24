@@ -396,9 +396,8 @@ export const TAB = {
   spendWrapTop: 12,
   /** 지출 내역 제목을 머리줄 아래 14에 */
   expensesBelowHeader: 14,
-  /** 따라오는 버튼: 사라짐 차이 8, .2초, 이름 빼는 폭 360·글자 1.3배, 펼침 이름 시작 오른쪽 칸 안 32 */
+  /** 따라오는 버튼: 사라짐 차이 8, .2초, 이름 빼는 폭 360·글자 1.3배(isLargeFontScale), 펼침 이름 시작 오른쪽 칸 안 32 */
   followHysteresis: 8,
   followFadeMs: 200,
   followNameMinWidth: 360,
-  followNameMaxScale: 1.3,
 } as const;

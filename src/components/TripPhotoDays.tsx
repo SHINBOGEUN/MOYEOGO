@@ -37,13 +37,13 @@ function useShortMore(width: number) {
 function DayHead({ section, first, dateHint, onSetDates, wide }: { section: PhotoDaySection; first: boolean; dateHint: DateHint; onSetDates?: () => void; wide?: boolean }) {
   const styles = usePhotoNoteStyles();
   return (
-    <View style={[wide ? styles.wideDayHead : styles.dayHead, !wide && { marginTop: first ? NOTE.dayTitleFirstTop : NOTE.dayTitleTop }]}>
-      <Text style={styles.section} accessibilityRole="header">{section.title}</Text>
-      {section.subtitle ? <Text style={styles.dayDate}>{section.subtitle}</Text> : null}
+    <View style={[wide ? styles.wideDayHead : styles.dayHead, styles.bodyLeft, !wide && { marginTop: first ? NOTE.dayTitleFirstTop : NOTE.dayTitleTop }]}>
+      <Text style={[styles.section, styles.textLeft]} accessibilityRole="header">{section.title}</Text>
+      {section.subtitle ? <Text style={[styles.dayDate, styles.textLeft]}>{section.subtitle}</Text> : null}
       {section.kind === 'unknown' && dateHint === 'button' && onSetDates ? (
         <SmallAction label="날짜 정하기" accent floating={false} onPress={onSetDates} style={styles.dayHint} />
       ) : section.kind === 'unknown' && dateHint !== 'none' ? (
-        <Text style={[styles.small, styles.dayHint]}>날짜는 모임장이나 권한을 받은 멤버가 정할 수 있어요</Text>
+        <Text style={[styles.small, styles.textLeft, styles.dayHint]}>날짜는 모임장이나 권한을 받은 멤버가 정할 수 있어요</Text>
       ) : null}
     </View>
   );
@@ -70,8 +70,8 @@ function Scene({ photo, width, dayTitle, groupShared, myName, onPress }: {
       </Pressable>
       {view.text ? (
         <View style={styles.sceneText} importantForAccessibility="no-hide-descendants" accessibilityElementsHidden>
-          <Text style={styles.caption}>{view.text}</Text>
-          {view.unsaved ? <Text style={styles.unsaved}>아직 모임에 저장 안 됨</Text> : view.author ? <Text style={styles.author}>{view.author}</Text> : null}
+          <Text style={[styles.caption, styles.textLeft]}>{view.text}</Text>
+          {view.unsaved ? <Text style={[styles.unsaved, styles.textLeft]}>아직 모임에 저장 안 됨</Text> : view.author ? <Text style={[styles.author, styles.textLeft]}>{view.author}</Text> : null}
         </View>
       ) : null}
     </View>
@@ -197,9 +197,9 @@ export function TripWidePhoto({ photo, groupShared, myName, statusTop, bottomIns
         <PhotoOrSky uri={photo?.uri} style={styles.widePhoto} onPress={photo ? () => onOpen(photo.id) : undefined}
           accessibilityLabel={photo && view ? `${photoAccessibilityLabel(undefined, view)}, 크게 보기` : undefined} />
         {view?.text ? (
-          <View style={[styles.wideText, { paddingBottom: NOTE.wideTextPadY + bottomInset }]}>
-            <Text style={styles.caption}>{view.text}</Text>
-            {view.unsaved ? <Text style={styles.unsaved}>아직 모임에 저장 안 됨</Text> : view.author ? <Text style={styles.author}>{view.author}</Text> : null}
+          <View style={[styles.wideText, styles.bodyLeft, { paddingBottom: NOTE.wideTextPadY + bottomInset }]}>
+            <Text style={[styles.caption, styles.textLeft]}>{view.text}</Text>
+            {view.unsaved ? <Text style={[styles.unsaved, styles.textLeft]}>아직 모임에 저장 안 됨</Text> : view.author ? <Text style={[styles.author, styles.textLeft]}>{view.author}</Text> : null}
           </View>
         ) : null}
       </Animated.View>

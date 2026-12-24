@@ -4,9 +4,9 @@ import type { Trip, TripPhoto } from './models';
 import { parseTripDays } from './bScreens.ts';
 import { getTripCoverPhoto } from './tripCoverPhoto.ts';
 import { isPhotoReadable } from './groupDetailView.ts';
+import { isLargeFontScale } from './fontScale.ts';
+// 글자 1.3배 이상이면 한 줄 목록형 (문턱은 fontScale.ts isLargeFontScale)
 
-/** 글자 1.3배 이상이면 한 줄 목록형 */
-export const ALBUM_LARGE_FONT_SCALE = 1.3;
 /** 한 줄이 모두 하늘일 때 사진 높이 */
 export const ALBUM_SKY_ROW_HEIGHT = 104;
 
@@ -27,7 +27,7 @@ export type AlbumLayout = {
 export function tripAlbumLayout(width: number, fontScale: number): AlbumLayout {
   const wide = width >= 600;
   const sidePadding = wide ? 32 : 24;
-  if (fontScale >= ALBUM_LARGE_FONT_SCALE) {
+  if (isLargeFontScale(fontScale)) {
     return { columns: 1, columnGap: 0, rowGap: 20, photoHeight: 99, photoWidth: 132, photoTextGap: 16, sidePadding, list: true };
   }
   return wide
@@ -38,7 +38,7 @@ export function tripAlbumLayout(width: number, fontScale: number): AlbumLayout {
 /** 친구 얼굴 앨범 (8-12-4): 접음 3칸, 폭 600부터 5칸, 글자 1.3배 이상 2칸. 칸 사이 8, 줄 사이 26, 원 84 */
 export function friendAlbumLayout(width: number, fontScale: number): { columns: number; columnGap: number; rowGap: number; avatar: number; sidePadding: number } {
   const wide = width >= 600;
-  const columns = fontScale >= ALBUM_LARGE_FONT_SCALE ? 2 : wide ? 5 : 3;
+  const columns = isLargeFontScale(fontScale) ? 2 : wide ? 5 : 3;
   return { columns, columnGap: 8, rowGap: 26, avatar: 84, sidePadding: wide ? 32 : 24 };
 }
 

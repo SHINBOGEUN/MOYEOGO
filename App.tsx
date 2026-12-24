@@ -55,7 +55,10 @@ import { photoDateEditorToast } from './src/domain/photoDateSheet';
 import { BErrorState, BLoadingGate, BSkeleton, BottomFade, ExpenseDetailSheet, InlineBand, NumberPad, PhotoOrSky, Pill, SkyBand, TopShade, applyPadKey, topShadeHeight, useInputFont, useKeyboardShown } from './src/components/BParts';
 import { BAvatar, BCheckRow, BEmpty, BIconButton, BListRow, BSectionHead, BSheet, BSwitchRow } from './src/components/BForm';
 import { expenseSplitLine, homeHeadline, memberPaidUsed, perPersonLine, remainderLine, settledOnLine, settlementNoteLine, transferProgressLine, tripBarSlots, tripPeopleLine, withSubject, tripCountLine, tripStatusWord, migrationProgress, statusBarStyleFor, type PhotoUnderStatusBar } from './src/domain/bScreens';
-import { AMOUNT_MIN_SIZE, B_RADIUS, FORM, LAYOUT, NOTE, PHOTO, ROW, SPACE, STATE, typeStyle } from './src/theme/typography';
+import { AMOUNT_MIN_SIZE, B_RADIUS, FORM, GROUP, LAYOUT, NOTE, PHOTO, ROW, SPACE, STATE, typeStyle } from './src/theme/typography';
+import { FaceStack, FadePhoto, GroupPickSheet, MemberSheet, type FacePerson } from './src/components/GroupParts';
+import { captionView } from './src/domain/photoNoteView';
+import { EMPTY_GROUP_HERO, faceRowLabel, groupTripRow, heroAccessibilityLabel, heroPhotoHeight, heroView, orderGroupTrips } from './src/domain/groupDetailView';
 import { PhotoMapMarker } from './src/components/PhotoMapMarker';
 import { MapMemoryPoc } from './src/components/MapMemoryPoc';
 import { getMapPhotoRegion, getTripMapRepresentatives, hasMapCoordinates } from './src/domain/photoLocation';
@@ -454,6 +457,9 @@ function AppContent() {
   // 261222_45: 머리줄 ⋯ 시트, 홈 "어느 모임의 여행인가요?" 시트, 홈에서 고른 모임으로 여행 만들기(모임 선택이 반영된 뒤 기존 startCreateTrip)
   const [moreSheetOpen, setMoreSheetOpen] = useState(false);
   const [homeGroupPickOpen, setHomeGroupPickOpen] = useState(false);
+  // 261224_62 규격 8-7-1: 홈·여행 탭에서 시작한 새 모임 → 새 여행 흐름의 기억. 뒤로·흐름 밖·로그아웃이면 지움
+  // stage: 모임 만들기 중 → 저장됨(여행 화면 준비) → 이어진 여행 만들기 → 새 모임 상세(뒤로 = 시작한 탭)
+  const newGroupFlow = useRef<{ from: 'home' | 'trips'; stage: 'create-group' | 'saved' | 'create-trip' | 'group'; groupId?: string } | null>(null);
   // 261222_46 원칙 12: 폴드 펼침(폭 600 이상)이면 머리줄·내용·아래 버튼 줄을 최대 540 가운데로(아래 탭·배경은 전체 폭)
   const wideInset = useWideColumnInset();
   // 261222_53 B안 5화면: 창 크기(접음·펼침 배치, 사진 높이), 사진이 머리줄 밑을 지났는지, 여행 상세 펼침에서 고른 사진, 정산 표 펼침, 지출 상세 시트, 활동 내역 더 보기
@@ -1552,6 +1558,8 @@ function AppContent() {
   const photoDateEditors = usePhotoDateEditors(supabase, selectedGroupDbId,
     Boolean(screen === 'group' && authUser && selectedGroupDbId && isGroupOwner), `${authUser?.id ?? ''}:${selectedGroupDbId ?? ''}`);
   const [photoDateEditorMemberId, setPhotoDateEditorMemberId] = useState<string | null>(null);
+  // 261224_62 규격 8-7: 모임 상세 얼굴 줄을 누르면 여는 멤버 시트
+  const [memberSheetOpen, setMemberSheetOpen] = useState(false);
   const creationUserId = authStatus === 'signed-in' ? authUser?.id : undefined;
   const groupCreationScope = screen === 'create-group' && creationUserId
     ? JSON.stringify([creationUserId, groupName, ownerNickname, memberNames, memberNames.map((name) =>
@@ -1969,6 +1977,16 @@ function AppContent() {
 
   const goBack = () => {
     if (shouldIgnoreGroupEditBack(screen, groupEditOperation.current)) return;
+    // 261224_62 규격 8-7-1: 홈·여행 탭에서 시작한 새 모임 흐름의 뒤로(휴대폰 뒤로도 같음)
+    const flow = newGroupFlow.current;
+    if (flow && screen === 'create-group') { newGroupFlow.current = null; setScreen(flow.from); return; }
+    if (flow?.stage === 'create-trip' && screen === 'create-trip') {
+      flow.stage = 'group';
+      setScreen('group');
+      setToastMessage('모임은 만들어졌어요. 여행은 나중에 만들어도 돼요');
+      return;
+    }
+    if (flow?.stage === 'group' && screen === 'group') { newGroupFlow.current = null; setScreen(flow.from); return; }
     if (screen === 'group' || screen === 'create-group') setScreen(activeTab);
     else if (screen === 'edit-group') setScreen('group');
     else if (screen === 'create-trip') setScreen(createTripReturnScreen.current);
@@ -2463,6 +2481,7 @@ function AppContent() {
   const signOut = async () => {
     if (!supabase || signingOut.current) return;
     signingOut.current = true;
+    newGroupFlow.current = null;
     setAuthBusy(true);
     try {
       try {
@@ -3531,8 +3550,10 @@ function AppContent() {
   );
 
   // 261222_54c 규격 8-15: 제목 title → 설명 meta (가운데)
-  const renderAuthLead = (title: string, description?: ReactNode) => (
+  const renderAuthLead = (title: string, description?: ReactNode, withMark = false) => (
     <View style={styles.bAuthLead}>
+      {/* 261224_62 규격 8-15: 로그인만 로고 그림 56 → 10 → 제목. 키보드가 올라오거나 창 높이 760 미만이면 숨김. 그림은 읽지 않음 */}
+      {withMark && !keyboardShown && windowSize.height >= 760 ? <View style={styles.bAuthMark}><BrandEmblem size={56} /></View> : null}
       <Text style={styles.bTitle} accessibilityRole="header">{title}</Text>
       {description ? <Text style={styles.bMetaCenter}>{description}</Text> : null}
     </View>
@@ -3733,7 +3754,7 @@ function AppContent() {
         : passwordResetStep || authVerificationPending ? null
         : authMode === 'sign-up' ? renderAuthLead('회원가입')
         // 규격 8-15 로그인: title "모여Go" → meta
-        : renderAuthLead('모여Go', '로그인하고 함께한 순간을 기록해 보세요.')}
+        : renderAuthLead('모여Go', '로그인하고 함께한 순간을 기록해 보세요.', true)}
       {!isSupabaseConfigured ? (
         <View style={styles.bAuthForm}>
           <InlineBand tone="warn" text="Supabase 프로젝트 설정이 필요해요. 프로젝트 URL과 publishable key를 로컬 .env에 설정한 뒤 앱을 다시 실행해 주세요." />
@@ -4088,6 +4109,16 @@ function AppContent() {
         return;
       }
       setSelectedGroupId(savedGroup.id);
+      const flow = newGroupFlow.current;
+      if (flow?.stage === 'create-group') {
+        // 홈·여행 탭에서 시작: 새 모임이 화면에 반영되면 그 모임의 새 여행 만들기로(위 pendingCreateTripGroupId 효과)
+        flow.stage = 'saved';
+        flow.groupId = savedGroup.id;
+        pendingCreateTripReturn.current = flow.from;
+        setSelectedTripId(null);
+        setPendingCreateTripGroupId(savedGroup.id);
+        return;
+      }
       setScreen('group');
     } catch (error) {
       if (attempt.isCurrent() && !signingOut.current) {
@@ -4876,17 +4907,19 @@ function AppContent() {
   const createTripReturnScreen = useRef<'group' | 'home' | 'trips'>('group');
   // 261223_56: 모임 고르기를 거쳐 여는 여행 만들기가 어디서 시작했는지(홈 / 여행 탭)
   const pendingCreateTripReturn = useRef<'home' | 'trips'>('home');
-  const startCreateTrip = (returnTo: 'group' | 'home' | 'trips' = 'group') => {
-    if (!group) return;
+  /** quiet = 새 모임 흐름: 준비가 안 됐으면 경고 창 없이 false (부르는 쪽이 새 모임 상세로) */
+  const startCreateTrip = (returnTo: 'group' | 'home' | 'trips' = 'group', quiet = false): boolean => {
+    if (!group) return false;
     if (authStatus !== 'signed-in' || !authUser?.id || !supabase) {
-      Alert.alert('계정 연결이 필요해요', '다른 계정의 모임에 여행을 공유하고 앱 알림을 보내려면 먼저 로그인해 주세요. 로그인하지 않은 상태에서는 이 모임과 계정 간 동기화를 할 수 없어요.');
-      return;
+      if (!quiet) Alert.alert('계정 연결이 필요해요', '다른 계정의 모임에 여행을 공유하고 앱 알림을 보내려면 먼저 로그인해 주세요. 로그인하지 않은 상태에서는 이 모임과 계정 간 동기화를 할 수 없어요.');
+      return false;
     }
     if (remoteGroupSnapshotState !== 'ready') {
-      Alert.alert('모임 회원 정보를 확인할 수 없어요', '연결 상태를 확인한 뒤 다시 시도해 주세요. 아직 계정 간 여행 공유가 확인되지 않았어요.');
-      return;
+      if (!quiet) Alert.alert('모임 회원 정보를 확인할 수 없어요', '연결 상태를 확인한 뒤 다시 시도해 주세요. 아직 계정 간 여행 공유가 확인되지 않았어요.');
+      return false;
     }
     if (!isAccountMember) {
+      if (quiet) return false;
       const memberStatus = currentMemberId ? remoteMemberStatuses[group.id]?.[currentMemberId] : undefined;
       Alert.alert(
         memberStatus === 'pending' || memberStatus === 'removed' ? '활성 모임 계정이 아니에요' : '계정에 연결된 모임 회원이 아니에요',
@@ -4894,11 +4927,11 @@ function AppContent() {
           ? '초대를 수락해 활성 회원이 된 뒤 여행을 만들 수 있어요.'
           : '이름만 등록된 게스트는 다른 계정과 여행을 동기화하거나 알림을 받을 수 없어요. 이 계정으로 모임 초대를 수락해 활성 회원이 되어 주세요.',
       );
-      return;
+      return false;
     }
     if (!remoteGroupDbIds[group.id]) {
-      Alert.alert('모임 정보를 새로 확인해 주세요', '여행 공유에 필요한 서버 모임 정보를 아직 받지 못했어요. 최신 앱과 서버 연결을 확인한 뒤 다시 시도해 주세요.');
-      return;
+      if (!quiet) Alert.alert('모임 정보를 새로 확인해 주세요', '여행 공유에 필요한 서버 모임 정보를 아직 받지 못했어요. 최신 앱과 서버 연결을 확인한 뒤 다시 시도해 주세요.');
+      return false;
     }
     tripCreation.reset();
     setTripName('');
@@ -4909,21 +4942,43 @@ function AppContent() {
     setTreasurerId(group.members[0]?.id ?? '');
     createTripReturnScreen.current = returnTo;
     setScreen('create-trip');
+    return true;
   };
 
   // 261222_45 홈 주 버튼 "새 여행 만들기": 모임을 고른 뒤 그 모임 기준으로 기존 startCreateTrip(권한 확인 그대로)
   useEffect(() => {
     if (!pendingCreateTripGroupId || group?.id !== pendingCreateTripGroupId) return;
     setPendingCreateTripGroupId(null);
-    startCreateTrip(pendingCreateTripReturn.current);
+    // 261224_62 규격 8-7-1: 새 모임 저장 직후 이어지는 여행 만들기. 준비가 안 됐으면 경고 창 대신 새 모임 상세(+상세의 기존 안내)
+    const flow = newGroupFlow.current?.stage === 'saved' && newGroupFlow.current.groupId === pendingCreateTripGroupId ? newGroupFlow.current : null;
+    const started = startCreateTrip(pendingCreateTripReturn.current, Boolean(flow));
+    if (flow) {
+      flow.stage = started ? 'create-trip' : 'group';
+      if (!started) setScreen('group');
+    }
   });
+  // 흐름 밖으로 나가면(다른 화면·다른 모임) 시작한 곳의 기억을 지운다
+  useEffect(() => {
+    const flow = newGroupFlow.current;
+    if (!flow) return;
+    // 모임 만들기 화면은 저장 직후 다음 화면으로 넘어가기 전 한 번 더 그려지므로 어느 단계든 유지
+    const inFlow = screen === 'create-group'
+      || (screen === 'create-trip' && flow.stage === 'create-trip')
+      || (screen === 'group' && flow.stage !== 'create-group' && selectedGroupId === flow.groupId);
+    if (!inFlow) newGroupFlow.current = null;
+  }, [screen, selectedGroupId]);
   // 화면이 바뀌면 ⋯ 시트 상태를 닫아 둔다(다음 화면에서 저절로 열리지 않게)
-  useEffect(() => { setMoreSheetOpen(false); setHomeGroupPickOpen(false); }, [screen, selectedTripId, selectedGroupId]);
+  useEffect(() => { setMoreSheetOpen(false); setHomeGroupPickOpen(false); setMemberSheetOpen(false); }, [screen, selectedTripId, selectedGroupId]);
   useEffect(() => {
     if (!homePhotoAddPending.current || screen !== 'trip') return;
     homePhotoAddPending.current = false;
     tripPhotosControl.current?.addPhotos();
   }, [screen, selectedTripId]);
+  /** 261224_62 규격 8-7-1: 홈·여행 탭에서 "새 모임 만들기"·"첫 모임 만들기" → 저장 뒤 그 모임의 새 여행으로 이어짐 */
+  const startCreateGroupFlow = (from: 'home' | 'trips') => {
+    startCreateGroup();
+    newGroupFlow.current = { from, stage: 'create-group' };
+  };
   const startCreateTripFor = (groupId: string) => {
     pendingCreateTripReturn.current = screen === 'trips' ? 'trips' : 'home';
     setSelectedGroupId(groupId);
@@ -5755,7 +5810,11 @@ function AppContent() {
     // 261222_54c B안: 판 없이 제목 title → 모임 이름 section → 안내 meta → 긴 버튼 하나 → 작은 글자 버튼 "닫기"
     return (
       <SafeAreaView style={styles.safeArea}>
-        <ScrollView contentContainerStyle={[styles.bAuthContent, styles.bAuthContentPlain]}>
+        {/* 261224_62 규격 4-5: 초대 화면 머리줄 왼쪽 로고(닉네임 정하기와 같음) */}
+        <View style={[styles.headerBar, styles.headerBarPrimary, styles.bAuthHeader]}>
+          <BrandLogo editorial />
+        </View>
+        <ScrollView contentContainerStyle={styles.bAuthContent}>
           <View style={styles.bCol}>
             {renderAuthLead('모임 초대')}
             {failure ? <Text style={styles.bMetaCenter} accessibilityLiveRegion="polite">{failure.message}</Text> : null}
@@ -5883,9 +5942,8 @@ function AppContent() {
     isAccountMember,
     inviteOpen: invitationIssueDraft?.groupId === group.id,
   }) : null;
-  const groupQuickItems: QuickAction[] = (groupButtons?.quick ?? []).map((item): QuickAction => item.id === 'inviteLink'
-    ? { key: item.id, label: '초대 링크', icon: 'link', onPress: () => { if (group && invitationIssueDraft?.groupId !== group.id) setInvitationIssueDraft({ groupId: group.id, name: '' }); } }
-    : { key: item.id, label: '모임 수정', icon: 'edit', onPress: startEditGroup });
+  // 261224_62: "초대 링크"는 얼굴 줄 오른쪽 끝(조건 groupButtons.faceRowInvite = 모임장 + 서버 모임, 동작 그대로)
+  const openGroupInvite = () => { if (group && invitationIssueDraft?.groupId !== group.id) setInvitationIssueDraft({ groupId: group.id, name: '' }); };
   const tripButtons = screen === 'trip' && group && trip ? tripDetailActions({
     phase: getTripPhase(trip),
     settled: Boolean(trip.settledAt),
@@ -5928,7 +5986,10 @@ function AppContent() {
     .map((item): MoreSheetItem => item.id === 'editTrip' ? { key: item.id, label: '여행 수정', icon: 'edit', onPress: startEditTrip }
       : item.id === 'reopenTrip' ? { key: item.id, label: '여행 다시 진행', icon: 'replay', onPress: changeTripPhase }
         : { key: item.id, label: '여행 삭제…', icon: 'trash', danger: true, onPress: requestDeleteTrip })
-    : screen === 'group' && groupButtons && !groupActionBusy ? groupButtons.sheet.map((item): MoreSheetItem => item.id === 'deleteGroup'
+    // 261224_62 규격 8-7: ⋯ 맨 위 "모임 수정"(canEditGroup 그대로), 선 아래 삭제·탈퇴(조건·확인 창 그대로)
+    : screen === 'group' && groupButtons && !groupActionBusy ? groupButtons.sheet.map((item): MoreSheetItem => item.id === 'editGroup'
+      ? { key: item.id, label: '모임 수정', icon: 'edit', onPress: startEditGroup }
+      : item.id === 'deleteGroup'
       ? { key: item.id, label: '모임 삭제…', icon: 'trash', danger: true, onPress: () => Alert.alert('모임을 삭제할까요?', '모임과 여행 기록이 영구 삭제돼요.', [{ text: '취소', style: 'cancel' }, { text: '삭제', style: 'destructive', onPress: () => { void deleteGroup(); } }]) }
       : { key: item.id, label: '모임 탈퇴…', icon: 'leave', danger: true, onPress: () => Alert.alert('모임에서 나갈까요?', '모임에서 나가면 목록에서 사라져요.', [{ text: '취소', style: 'cancel' }, { text: '탈퇴', style: 'destructive', onPress: () => { void leaveGroup(); } }]) })
     // 261222_54a 규격 8-7: 수정 화면의 "모임 삭제"(이 기기 모임만, 조건·확인 창 그대로)는 ⋯ 안으로
@@ -5953,12 +6014,22 @@ function AppContent() {
       default: return bScreen ? <Fragment key={id}>{renderAccountAvatarButton(true, hs)}</Fragment> : <GlassPill key={id} shape="circle" style={hs.headerGlassCircle}>{renderAccountAvatarButton(!headerPlan.root, hs)}</GlassPill>;
     }
   };
-  const homeGroupPickItems: MoreSheetItem[] = groups.map((item) => ({
-    key: item.id,
-    label: item.name,
-    detail: authUser && remoteGroupSnapshotState !== 'ready' ? undefined : `${item.members.filter((member) => isMemberActiveForDisplay(member.id, remoteMemberStatuses[item.id]?.[member.id], Boolean(authUser))).length}명`,
-    onPress: () => startCreateTripFor(item.id),
-  }));
+  // 261224_62 규격 4-4·8-1·8-4·8-6: 멤버 수(참여 중인 사람만)·겹친 얼굴. 확인 중·불가면 수와 얼굴 없이
+  const memberCountKnown = !authUser || remoteGroupSnapshotState === 'ready';
+  const activeMembersOf = (item: Group) => item.members.filter((member) => isMemberActiveForDisplay(member.id, remoteMemberStatuses[item.id]?.[member.id], Boolean(authUser)));
+  const myMemberIdIn = (item: Group) => authUser ? currentMemberIdForTrip(item.id, remoteMemberAccounts, authUser.id) : item.ownerMemberId ?? item.members[0]?.id;
+  const facePeopleOf = (item: Group): FacePerson[] => {
+    const mine = myMemberIdIn(item);
+    return activeMembersOf(item).map((member) => ({ id: member.id, name: member.name, uri: member.id === mine ? profilePhotoUri ?? undefined : undefined }));
+  };
+  const groupWithMembers = (item: Group) => memberCountKnown ? `${item.name} · 멤버 ${activeMembersOf(item).length}명` : item.name;
+  // 모임 고르기 시트: 모임 → 그 모임의 여행 만들기 / "새 모임 만들기" → 시트가 내려간 뒤 모임 만들기(저장 뒤 새 여행으로 이어짐)
+  const pickGroupForTrip = (groupId: string) => { setHomeGroupPickOpen(false); startCreateTripFor(groupId); };
+  const pickNewGroupForTrip = () => {
+    const from = screen === 'trips' ? 'trips' as const : 'home' as const;
+    setHomeGroupPickOpen(false);
+    setTimeout(() => startCreateGroupFlow(from), GROUP.sheetCloseMs);
+  };
   const expenseBarAction = (screen === 'add-expense' || screen === 'edit-expense') && group && trip ? <View style={styles.bottomBarStack}>
     {screen === 'add-expense' && !editingExpenseDraftId && !trip.settledAt ? (
       <SmallAction label="저장하고 계속 추가" floating={false} onPress={() => { void saveExpense(true); }} disabled={expenseDraftBusy || expenseSaving} />
@@ -6059,16 +6130,14 @@ function AppContent() {
     const latest = getTripRecords([item])[0]?.trip;
     return latest ? getTripCoverPhoto(latest.photos, latest.coverPhotoId)?.uri : undefined;
   };
-  // 홈과 같은 조건·동작: 모임 0개 → 첫 모임 만들기, 1개 → 그 모임으로, 2개 이상 → 모임 고르기 시트
+  // 홈과 같은 조건·동작: 모임 0개 → 첫 모임 만들기(저장 뒤 새 여행으로 이어짐), 1개 이상 → 모임 고르기 시트 (261224_62)
   const renderCreateTripLong = () => homeButtons.primary === 'createFirstGroup'
-    ? <PrimaryAction label="첫 모임 만들기" onPress={startCreateGroup} style={styles.bLong} />
-    : <PrimaryAction label="새 여행 만들기" disabled={homeButtons.createTripDisabled} style={styles.bLong} onPress={() => {
-      if (homeButtons.createTripTarget === 'single') startCreateTripFor(groups[0].id);
-      else setHomeGroupPickOpen(true);
-    }} />;
+    ? <PrimaryAction label="첫 모임 만들기" onPress={() => startCreateGroupFlow(screen === 'trips' ? 'trips' : 'home')} style={styles.bLong} />
+    : <PrimaryAction label="새 여행 만들기" disabled={homeButtons.createTripDisabled} style={styles.bLong} onPress={() => setHomeGroupPickOpen(true)} />;
   const groupsColumn = groupsTwoColumn ? [styles.bCol, styles.bColPane] : [styles.bCol];
   const renderGroupsList = (selectedId?: string) => {
-    const createSmall = groupsListActions({ invitePasteOpen: invitationPasteDraft !== null }).createGroupSmall;
+    // 261224_62 규격 8-6-4: 펼침에서는 오른쪽 칸에 긴 버튼이 있으므로 작은 글자 버튼(채운 버튼은 화면에 하나)
+    const createSmall = groupsTwoColumn || groupsListActions({ invitePasteOpen: invitationPasteDraft !== null }).createGroupSmall;
     const createButtons = (
       <View style={styles.bCreateBlock}>
         {createSmall
@@ -6122,6 +6191,28 @@ function AppContent() {
             {groups.map((item) => {
               const selected = item.id === selectedId;
               const line = groupStatsLine(item, ' · ');
+              // 261224_62 규격 8-6-3: 이름 → 겹친 얼굴(작은 것, 최대 4) → "멤버 N명 · 여행 N개". 확인 중·불가면 얼굴 없이 글만
+              const faces = memberCountKnown ? <FaceStack people={facePeopleOf(item)} size="small" max={GROUP.faceMaxList} on={selected ? 'selected' : 'screen'} /> : null;
+              if (groupsTwoColumn) {
+                // 펼침(두 칸의 왼쪽): 사진 84×84 → 14 → 글 묶음, 왼쪽 정렬
+                return (
+                  <Pressable
+                    key={item.id}
+                    onPress={() => openGroup(item.id)}
+                    style={({ pressed }) => [styles.bGroupWideRow, selected && styles.bGroupWideSelected, pressed && styles.bPressed]}
+                    accessibilityRole="button"
+                    accessibilityState={selectedId ? { selected } : undefined}
+                    accessibilityLabel={`${item.name}, ${line}${selected ? ', 선택됨' : ''}`}
+                  >
+                    <PhotoOrSky uri={latestGroupCoverUri(item)} style={styles.bGroupWidePhoto} />
+                    <View style={styles.bGroupWideText}>
+                      <Text style={styles.bRowName} numberOfLines={2}>{item.name}</Text>
+                      {faces ? <View style={styles.bGroupWideFaces}>{faces}</View> : null}
+                      <Text style={[styles.bRowSmall, styles.bGroupWideLine]}>{line}</Text>
+                    </View>
+                  </Pressable>
+                );
+              }
               return (
                 <Pressable
                   key={item.id}
@@ -6134,7 +6225,8 @@ function AppContent() {
                   <PhotoOrSky uri={latestGroupCoverUri(item)} style={styles.bRowPhoto} />
                   <View style={[groupsColumn, styles.bRowText, styles.bRowTextCenter]}>
                     <Text style={[styles.bRowName, styles.bTextCenter]} numberOfLines={2}>{item.name}</Text>
-                    <Text style={[styles.bRowSmall, styles.bTextCenter]}>{line}</Text>
+                    {faces ? <View style={styles.bGroupListFaces}>{faces}</View> : null}
+                    <Text style={[styles.bRowSmall, styles.bTextCenter, faces ? styles.bGroupListLine : null]}>{line}</Text>
                   </View>
                 </Pressable>
               );
@@ -6171,13 +6263,13 @@ function AppContent() {
       return (
         <BListRow
           key={member.id}
-          style={styles.bRowCol}
           leading={<BAvatar name={member.name} uri={mine ? profilePhotoUri : undefined} />}
           title={member.name}
           muted={status !== 'active'}
           sub={status === 'pending' ? '초대 수락 대기' : status === 'removed' ? '탈퇴 또는 제외' : type === '비회원' ? '비회원' : canEditDates ? '사진 날짜를 고칠 수 있어요' : undefined}
           right={tag ? <Text style={styles.bRowSmall}>{tag}</Text> : undefined}
-          onPress={editorUser ? () => setPhotoDateEditorMemberId(member.id) : undefined}
+          // 261224_62 규격 6·8-7: 멤버 시트가 다 내려간 뒤 권한 시트(겹침 금지). 조건(canManagePhotoDateEditor)은 그대로
+          onPress={editorUser ? () => { setMemberSheetOpen(false); setTimeout(() => setPhotoDateEditorMemberId(member.id), GROUP.sheetCloseMs); } : undefined}
           accessibilityLabel={`${member.name}, ${owner ? '모임장, ' : ''}${type}, ${status === 'pending' ? '수락 대기' : status === 'removed' ? '탈퇴/제외' : '활성'}${canEditDates ? ', 사진 날짜를 고칠 수 있어요' : ''}`}
         />
       );
@@ -6186,92 +6278,168 @@ function AppContent() {
     const dateEditorUser = dateEditorMember ? dateEditorUserOf(dateEditorMember, 'active') : undefined;
     const createTripLabel = current.trips.length === 0 ? '첫 여행 만들기' : '새 여행 만들기';
     const createTripDisabled = tripSaving || (Boolean(authUser) && remoteGroupSnapshotState !== 'ready');
-    const column = groupsTwoColumn ? [styles.bCol, styles.bColRight] : [styles.bCol];
+    // ── 261224_62 규격 8-7 '가. 이번 여행 먼저': 왼쪽 정렬. 이름 → 얼굴 줄 → 큰 여행(사진·한마디·제목·설명·작은 사진) → 새 여행 만들기 → 지난/다른 여행 ──
+    const wide = groupsTwoColumn;
+    const column = wide ? [styles.bCol, styles.bColRight] : [styles.bCol];
+    const largeText = windowSize.fontScale >= 1.3;
+    const membersReady = !authUser || remoteGroupSnapshotState === 'ready';
+    const membersLoading = Boolean(authUser) && remoteGroupSnapshotState === 'loading';
+    const paneWidth = wide ? windowSize.width - groupsPaneWidth : windowSize.width;
+    const { hero, rest, restTitle } = orderGroupTrips(current.trips, tripDateNow);
+    const view = hero ? heroView(hero, tripDateNow) : null;
+    const groupShared = Boolean(remoteGroupDbIds[current.id]);
+    const myName = current.members.find((member) => member.id === myMemberId)?.name ?? ownerNickname;
+    const caption = view?.cover ? captionView(view.cover, groupShared, myName) : undefined;
+    const openGroupTrip = (tripId: string) => { setSelectedTripId(tripId); setScreen('trip'); };
+    const skyHeight = Math.round(paneWidth / PHOTO.rowAspect);
+    const photoHeight = heroPhotoHeight(windowSize.height, wide, windowSize.fontScale);
+    const thumbHeight = wide ? GROUP.thumbHeightWide : GROUP.thumbHeight;
+    const rowPhoto = largeText ? { width: GROUP.rowPhotoWLarge, height: GROUP.rowPhotoHLarge } : { width: GROUP.rowPhotoW, height: GROUP.rowPhotoH };
+    const wideCell = Math.floor((paneWidth - LAYOUT.rightPadX * 2 - GROUP.wideRowGap) / 2);
+    const createTop = !view?.cover ? GROUP.createTopSky : wide ? GROUP.createTopWide : GROUP.createTop;
+    const facePeople = activeMembers.map((member) => ({ id: member.id, name: member.name, uri: member.id === myMemberId ? profilePhotoUri ?? undefined : undefined }));
+    const toneStyle = (tone: 'success' | 'accent' | 'muted') => tone === 'success' ? styles.bSuccessText : tone === 'accent' ? styles.bAccentText : null;
+    const renderRestRow = (item: Trip) => {
+      const cover = getTripCoverPhoto(item.photos, item.coverPhotoId);
+      const row = groupTripRow(item, tripDateNow, wide);
+      const label = [item.name, row.date, row.status, row.amount].filter(Boolean).join(', ');
+      if (wide) {
+        return (
+          <Pressable key={item.id} onPress={() => openGroupTrip(item.id)} style={({ pressed }) => [styles.gWideCell, { width: wideCell }, pressed && styles.gPressedOpacity]} accessibilityRole="button" accessibilityLabel={label}>
+            <FadePhoto uri={cover?.uri} style={styles.gWideCellPhoto} />
+            <Text style={[styles.bRowName, styles.gWideCellName]} numberOfLines={2}>{item.name}</Text>
+            <Text style={styles.bRowSmall}>{row.date}</Text>
+            {row.amount ? <Text style={styles.gRowAmount}>{row.amount}</Text> : null}
+            <Text style={[styles.bRowSmall, toneStyle(row.tone)]}>{row.status}</Text>
+          </Pressable>
+        );
+      }
+      return (
+        <Pressable key={item.id} onPress={() => openGroupTrip(item.id)} style={({ pressed }) => [styles.gRow, pressed && styles.bPressed]} accessibilityRole="button" accessibilityLabel={label}>
+          <FadePhoto uri={cover?.uri} style={[styles.gRowPhoto, rowPhoto]} />
+          <View style={styles.gRowText}>
+            <Text style={styles.bRowName} numberOfLines={2}>{item.name}</Text>
+            <Text style={styles.bRowSmall}>{row.date}</Text>
+            {row.amount ? <Text style={styles.gRowAmount}>{row.amount}</Text> : null}
+            <Text style={[styles.bRowSmall, toneStyle(row.tone)]}>{row.status}</Text>
+          </View>
+        </Pressable>
+      );
+    };
     return (
       <>
-        <PhotoOrSky uri={latestGroupCoverUri(current)} style={styles.bRowPhoto} />
-        <View style={[column, styles.bLeadAfterPhoto]}>
-          <Text style={styles.bTitle} numberOfLines={2} accessibilityRole="header">{current.name}</Text>
-          <Text style={styles.bMetaCenter}>{groupStatsLine(current, ', ')}</Text>
+        <View style={column}>
+          <Text style={styles.gTitle} numberOfLines={2} accessibilityRole="header" accessibilityLabel={current.name}>{current.name}</Text>
+          {/* 2 얼굴 줄: 겹친 얼굴 → 12 → "멤버 N명"(참여 중만) → 오른쪽 끝 "초대 링크"(모임장 + 서버 모임). 누르면 멤버 시트 */}
+          <View style={[styles.gFaceRow, largeText && styles.gFaceRowWrap]}>
+            <Pressable
+              onPress={membersReady ? () => setMemberSheetOpen(true) : undefined}
+              disabled={!membersReady}
+              style={({ pressed }) => [styles.gFaceButton, pressed && styles.bPressed]}
+              accessibilityRole={membersReady ? 'button' : undefined}
+              accessibilityLabel={membersReady ? faceRowLabel(activeMembers.length, pendingMembers.length) : membersLoading ? '멤버 수 확인 중' : '멤버 수 확인 불가'}
+            >
+              {membersReady
+                ? <FaceStack people={facePeople} size="large" max={wide ? GROUP.faceMaxWide : GROUP.faceMaxFolded} />
+                : membersLoading ? (
+                  <View style={styles.gFaceSkeletons} accessible={false}>
+                    {[0, 1, 2].map((index) => <BSkeleton key={index} style={[styles.gFaceSkeleton, index > 0 && { marginLeft: -GROUP.faceLarge.overlap }]} />)}
+                  </View>
+                ) : null}
+              <Text style={styles.gFaceCount} numberOfLines={1}>{membersReady ? `멤버 ${activeMembers.length}명` : membersLoading ? '멤버 수 확인 중' : '멤버 수 확인 불가'}</Text>
+            </Pressable>
+            {groupButtons?.faceRowInvite ? <SmallAction label="초대 링크" accent floating={false} onPress={openGroupInvite} style={largeText ? styles.gInviteWrapped : undefined} /> : null}
+          </View>
           {authUser && remoteGroupSnapshotState === 'error' ? (
-            <View style={styles.bBandGap}>
+            <View style={styles.gBand}>
               <InlineBand tone="danger" text="멤버 상태를 확인하지 못했어요. 수락 대기 여부와 인원수를 표시할 수 없습니다." action={<SmallAction label="다시 시도" accent floating={false} onPress={refreshGroupsData} />} />
             </View>
           ) : null}
-          {/* 261222_45 조건 그대로: 초대 시트가 열려 있으면 그 안 "링크 발급 및 공유"가 주, 새 여행 만들기는 작은 버튼 */}
-          {groupButtons?.createTripSmall
-            ? <SmallAction label={createTripLabel} floating={false} onPress={() => startCreateTrip()} disabled={createTripDisabled} />
-            : <PrimaryAction label={createTripLabel} onPress={() => startCreateTrip()} disabled={createTripDisabled} style={styles.bLong} />}
-          {groupQuickItems.length > 0 ? (
-            <View style={styles.bSmallRow}>
-              {groupQuickItems.map((item) => <SmallAction key={item.key} label={item.label} floating={false} disabled={item.disabled} onPress={item.onPress} />)}
-            </View>
-          ) : null}
-          {groupActionBusy ? <Text style={styles.bSmallCenter} accessibilityLiveRegion="polite">{isGroupOwner ? '삭제 중…' : '처리 중…'}</Text> : null}
+          {groupActionBusy ? <Text style={styles.gBusy} accessibilityLiveRegion="polite">{isGroupOwner ? '삭제 중…' : '처리 중…'}</Text> : null}
         </View>
-        <View style={styles.bSection}>
-          <View style={column}><BSectionHead title="멤버" count={!authUser || remoteGroupSnapshotState === 'ready' ? `${activeMembers.length}명` : undefined} /></View>
-          {authUser && remoteGroupSnapshotState === 'loading' ? <Text style={[styles.bSmallCenter, column]} accessibilityLiveRegion="polite">멤버 상태를 확인하고 있어요.</Text> : null}
-          {authUser && remoteGroupSnapshotState === 'ready' && dateEditorTargets.length > 0 ? (
-            <Text style={[styles.bSmallCenter, column]}>멤버를 누르면 사진 날짜 고치기를 맡길 수 있어요</Text>
-          ) : null}
-          {!authUser || remoteGroupSnapshotState === 'ready' ? (
-            <View accessibilityLabel="모임 구성원 상태">
-              {activeMembers.map((member) => memberRow(member, 'active'))}
-              {pendingMembers.map((member) => memberRow(member, 'pending'))}
-              {removedMembers.length > 0 ? (
-                <>
-                  <BListRow
-                    style={styles.bRowCol}
-                    title={`탈퇴 또는 제외 ${removedMembers.length}명`}
-                    muted
-                    onPress={() => setRemovedMembersOpen((open) => !open)}
-                    right={<Text style={styles.bRowSmall}>{removedMembersOpen ? '접기' : '펼치기'}</Text>}
-                    accessibilityLabel={`탈퇴 또는 제외 ${removedMembers.length}명, ${removedMembersOpen ? '접기' : '펼치기'}`}
-                  />
-                  {removedMembersOpen ? removedMembers.map((member) => memberRow(member, 'removed')) : null}
-                </>
-              ) : null}
-            </View>
-          ) : null}
-        </View>
-        <View style={styles.bSection}>
-          <View style={column}><BSectionHead title="여행" count={`${current.trips.length}개`} /></View>
-          {current.trips.length === 0 ? (
-            <View style={column}>
-              <Text style={styles.bMetaCenter}>아직 여행이 없어요</Text>
-              <Text style={styles.bSmallCenter}>날짜와 총무를 정해 첫 여행을 만들어 보세요.</Text>
-            </View>
-          ) : current.trips.map((item) => {
-            const cover = getTripCoverPhoto(item.photos, item.coverPhotoId);
-            const dday = tripDisplayPhase(item, tripDateNow) === 'planned' ? getTripDday(item.dateRange, tripDateNow) : null;
-            const status = dday !== null ? formatTripDday(dday) : tripStatusWord(getJournalTripStatus(item, tripDateNow));
-            const total = item.expenses.reduce((sum, expense) => sum + expense.amount, 0);
-            const where = [formatJournalDate(item.dateRange), item.destination, item.detailAddress].filter(Boolean).join(' · ');
-            return (
-              <Pressable
-                key={item.id}
-                onPress={() => {
-                  setSelectedTripId(item.id);
-                  setScreen('trip');
-                }}
-                style={({ pressed }) => [styles.bTripRow, pressed && styles.bPressed]}
-                accessibilityRole="button"
-                accessibilityLabel={`${item.name}, ${where}, ${status}, 지출 ${money(total)}`}
-              >
-                <PhotoOrSky uri={cover?.uri} style={styles.bRowPhoto} />
-                <View style={[column, styles.bRowText, styles.bRowTextCenter]}>
-                  <Text style={[styles.bRowName, styles.bTextCenter]} numberOfLines={2}>{item.name}</Text>
-                  <Text style={[styles.bRowSmall, styles.bTextCenter]}>{where}</Text>
-                  <View style={[styles.bRowLine, styles.bRowLineCenter]}>
-                    <Text style={[styles.bRowSmall, item.settledAt ? styles.bSuccessText : null]}>{status}</Text>
-                    <Text style={styles.bRowAmount}>{money(total)}</Text>
-                  </View>
+        {/* 3~7 큰 여행: 하나로 묶어 읽고, 누르면 그 여행 상세 */}
+        {view && hero ? (
+          <Pressable onPress={() => openGroupTrip(hero.id)} accessibilityRole="button" accessibilityLabel={heroAccessibilityLabel(view, caption)} style={styles.gHeroTop}>
+            {({ pressed }) => (
+              <>
+                {view.cover
+                  ? <FadePhoto uri={view.cover.uri} style={[{ height: photoHeight }, pressed && styles.gPressedOpacity]} />
+                  : <FadePhoto style={[{ height: skyHeight }, pressed && styles.gPressedOpacity]} />}
+                <View style={column}>
+                  {view.cover && caption?.text ? (
+                    <>
+                      <Text style={styles.gCaption} numberOfLines={3}>{caption.text}</Text>
+                      {caption.author ? <Text style={styles.gAuthor}>{caption.author}</Text> : null}
+                    </>
+                  ) : null}
+                  <Text style={[styles.gHeroTitle, !(view.cover && caption?.text) && styles.gHeroTitleFirst]} numberOfLines={2}>{view.title}</Text>
+                  <Text style={styles.gMeta}>{view.lead}{view.amount ? <Text style={styles.gMetaAmount}>{view.amount}</Text> : null}</Text>
+                  {view.dateLine ? <Text style={styles.gDateLine}>{view.dateLine}</Text> : null}
                 </View>
+              </>
+            )}
+          </Pressable>
+        ) : (
+          <View style={styles.gHeroTop}>
+            <FadePhoto style={{ height: skyHeight }} />
+            <View style={column}>
+              <Text style={[styles.gHeroTitle, styles.gHeroTitleFirst]}>{EMPTY_GROUP_HERO.title}</Text>
+              <Text style={styles.gMeta}>{EMPTY_GROUP_HERO.lead}</Text>
+            </View>
+          </View>
+        )}
+        {/* 8 작은 사진 3칸(사진 3장이면 2칸): 누르면 큰 여행과 같은 여행 상세. 읽지 않음 */}
+        {view && hero && view.cover && view.thumbs.length > 0 ? (
+          <View style={styles.gThumbs} accessible={false} importantForAccessibility="no-hide-descendants">
+            {view.thumbs.map((photo) => (
+              <Pressable key={photo.id} onPress={() => openGroupTrip(hero.id)} style={({ pressed }) => [styles.gThumb, pressed && styles.gPressedOpacity]}>
+                <FadePhoto uri={photo.uri} style={{ height: thumbHeight }} />
               </Pressable>
-            );
-          })}
+            ))}
+          </View>
+        ) : null}
+        <View style={column}>
+          {/* 9 긴 버튼 하나. 261222_45 조건 그대로: 초대 시트가 열려 있으면 그 안 "링크 발급 및 공유"가 주, 새 여행 만들기는 작은 버튼 */}
+          {groupButtons?.createTripSmall
+            ? <SmallAction label={createTripLabel} floating={false} onPress={() => startCreateTrip()} disabled={createTripDisabled} style={{ marginTop: createTop }} />
+            : <PrimaryAction label={createTripLabel} onPress={() => startCreateTrip()} disabled={createTripDisabled} style={{ marginTop: createTop }} />}
         </View>
+        {rest.length > 0 ? (
+          <View style={{ marginTop: wide ? GROUP.restTopWide : GROUP.restTop }}>
+            <View style={column}>
+              <Text style={styles.gSectionTitle} accessibilityRole="header" accessibilityLabel={`${restTitle} ${rest.length}개`}>
+                {restTitle}<Text style={styles.gSectionCount}> {rest.length}개</Text>
+              </Text>
+            </View>
+            {wide
+              ? <View style={[column, styles.gWideGrid]}>{rest.map(renderRestRow)}</View>
+              : <View style={styles.gRowsTop}>{rest.map(renderRestRow)}</View>}
+          </View>
+        ) : null}
+        {/* 멤버 시트 (규격 8-7): 멤버 목록·수락 대기·탈퇴/제외(접힘). 줄을 누르면 시트가 다 내려간 뒤 사진 날짜 맡기기 시트 */}
+        <MemberSheet
+          visible={memberSheetOpen && membersReady}
+          count={`${activeMembers.length}명`}
+          intro={authUser && remoteGroupSnapshotState === 'ready' && dateEditorTargets.length > 0 ? '멤버를 누르면 사진 날짜 고치기를 맡길 수 있어요' : undefined}
+          onClose={() => setMemberSheetOpen(false)}
+        >
+          <View accessibilityLabel="모임 구성원 상태">
+            {activeMembers.map((member) => memberRow(member, 'active'))}
+            {pendingMembers.map((member) => memberRow(member, 'pending'))}
+            {removedMembers.length > 0 ? (
+              <>
+                <BListRow
+                  title={`탈퇴 또는 제외 ${removedMembers.length}명`}
+                  muted
+                  onPress={() => setRemovedMembersOpen((open) => !open)}
+                  right={<Text style={styles.bRowSmall}>{removedMembersOpen ? '접기' : '펼치기'}</Text>}
+                  accessibilityLabel={`탈퇴 또는 제외 ${removedMembers.length}명, ${removedMembersOpen ? '접기' : '펼치기'}`}
+                />
+                {removedMembersOpen ? removedMembers.map((member) => memberRow(member, 'removed')) : null}
+              </>
+            ) : null}
+          </View>
+        </MemberSheet>
         <PhotoDateEditorSheet
           memberName={dateEditorUser ? dateEditorMember?.name : undefined}
           status={photoDateEditors.status}
@@ -6403,16 +6571,16 @@ function AppContent() {
               <View style={[bColumn, styles.homeLead, twoColumn && { minHeight: windowSize.height - HEADER_STATUS_TOP - HEADER_BAR_CONTENT_TOP - BOTTOM_NAV_CONTENT_PADDING }]}>
                 <Text style={styles.bTitle} numberOfLines={2} accessibilityRole="header">{headline.title}</Text>
                 <Text style={styles.bMetaCenter}>{headline.meta}</Text>
+                {/* 261224_62 규격 8-1-3: "{모임 이름} · 멤버 N명"(확인 중·불가면 모임 이름만). 내 여행 줄에는 넣지 않음 */}
+                {homeTripRecord ? <Text style={styles.bHomeGroupLine} numberOfLines={2}>{groupWithMembers(homeTripRecord.group)}</Text> : null}
                 {/* 261222_45 조건 그대로: 모임 0개 → 첫 모임 만들기, 1개 → 그 모임으로 여행 만들기, 2개 이상 → 모임 고르기 시트 */}
                 {/* 261223 §10-1: 여행 중이면 그 여행의 "지출 추가"(입력 화면 바로) + 정산·사진 넣기·내기. 조건은 여행 상세와 같음(homeActions) */}
                 {homeButtons.primary === 'addExpense' && homeTripRecord
                   ? <PrimaryAction label="지출 추가" disabled={homeButtons.addExpenseDisabled} style={styles.bLong} onPress={() => startAddExpenseIn(homeTripRecord.group, homeTripRecord.trip, undefined, 'home')} />
                   : homeButtons.primary === 'createFirstGroup'
-                    ? <PrimaryAction label="첫 모임 만들기" onPress={startCreateGroup} style={styles.bLong} />
-                    : <PrimaryAction label="새 여행 만들기" disabled={homeButtons.createTripDisabled} style={styles.bLong} onPress={() => {
-                      if (homeButtons.createTripTarget === 'single') startCreateTripFor(groups[0].id);
-                      else setHomeGroupPickOpen(true);
-                    }} />}
+                    ? <PrimaryAction label="첫 모임 만들기" onPress={() => startCreateGroupFlow('home')} style={styles.bLong} />
+                    // 261224_62: 모임이 1개여도 늘 모임 고르기 시트(맨 아래 "새 모임 만들기")
+                    : <PrimaryAction label="새 여행 만들기" disabled={homeButtons.createTripDisabled} style={styles.bLong} onPress={() => setHomeGroupPickOpen(true)} />}
                 {homeButtons.small.length > 0 && homeTripRecord ? (
                   <View style={styles.bSmallRow}>
                     {homeButtons.small.map((item) => item.id === 'openSettlement'
@@ -6482,19 +6650,22 @@ function AppContent() {
                   const cover = getTripCoverPhoto(recordTrip.photos, recordTrip.coverPhotoId);
                   const status = tripStatusWord(getJournalTripStatus(recordTrip, tripDateNow));
                   const total = recordTrip.expenses.reduce((sum, expense) => sum + expense.amount, 0);
-                  const where = [formatJournalDate(recordTrip.dateRange), recordTrip.destination, recordGroup.name].filter(Boolean).join(' · ');
+                  const where = [formatJournalDate(recordTrip.dateRange), recordTrip.destination].filter(Boolean).join(' · ');
+                  // 261224_62 규격 8-4-3: "모임 이름 · 멤버 N명"(홈과 같은 규칙)
+                  const groupLine = groupWithMembers(recordGroup);
                   return (
                     <Pressable
                       key={`${recordGroup.id}-${recordTrip.id}`}
                       onPress={() => openTrip(recordGroup.id, recordTrip.id)}
                       style={({ pressed }) => [styles.bTripRow, pressed && styles.bPressed]}
                       accessibilityRole="button"
-                      accessibilityLabel={`${recordTrip.name}, ${where}, ${status}, ${money(total)}`}
+                      accessibilityLabel={`${recordTrip.name}, ${where}, ${groupLine}, ${status}, ${money(total)}`}
                     >
                       <PhotoOrSky uri={cover?.uri} style={index === 0 ? styles.bScenePhoto : styles.bRowPhoto} />
                       <View style={[bColumn, styles.bRowText, styles.bRowTextCenter]}>
                         <Text style={[styles.bRowName, styles.bTextCenter]} numberOfLines={2}>{recordTrip.name}</Text>
                         <Text style={[styles.bRowSmall, styles.bTextCenter]}>{where}</Text>
+                        <Text style={[styles.bRowSmall, styles.bTextCenter]}>{groupLine}</Text>
                         <View style={[styles.bRowLine, styles.bRowLineCenter]}>
                           <Text style={[styles.bRowSmall, recordTrip.settledAt ? styles.bSuccessText : null]}>{status}</Text>
                           <Text style={styles.bRowAmount}>{money(total)}</Text>
@@ -6819,7 +6990,9 @@ function AppContent() {
           <>
             <View style={[bColumn, styles.bPageLead]}>
               <Text style={styles.bTitle} accessibilityRole="header">{screen === 'edit-trip' ? '여행 정보를 수정해요' : '여행을 준비해요'}</Text>
-              <Text style={styles.bMetaCenter}>국내 여행의 기본 정보를 입력해 주세요.</Text>
+              {/* 261224_62 규격 8-7-1: 새 모임에서 이어진 여행 만들기는 meta 자리만 바꿈 */}
+              <Text style={styles.bMetaCenter}>{screen === 'create-trip' && newGroupFlow.current?.stage === 'create-trip' && newGroupFlow.current.groupId === group.id
+                ? `${group.name} 모임이 만들어졌어요. 첫 여행을 준비해 보세요.` : '국내 여행의 기본 정보를 입력해 주세요.'}</Text>
             </View>
             <View style={[bColumn, styles.bFormTop]}>
               <Field
@@ -7412,7 +7585,13 @@ function AppContent() {
         <Text style={styles.bSmallCenter}>링크는 7일 동안 한 번 사용할 수 있어요. 링크 초대가 수락되기 전에 같은 이름으로 다시 발급하면 이전 링크는 사용할 수 없어요.</Text>
       </BSheet>
       <MoreSheet visible={moreSheetOpen && moreSheetItems.length > 0} items={moreSheetItems} onClose={() => setMoreSheetOpen(false)} />
-      <MoreSheet visible={homeGroupPickOpen && (screen === 'home' || screen === 'trips')} title="어느 모임의 여행인가요?" items={homeGroupPickItems} onClose={() => setHomeGroupPickOpen(false)} />
+      <GroupPickSheet
+        visible={homeGroupPickOpen && (screen === 'home' || screen === 'trips')}
+        rows={groups.map((item) => ({ id: item.id, name: item.name, line: groupStatsLine(item, ' · '), faces: memberCountKnown ? facePeopleOf(item) : undefined }))}
+        onPick={pickGroupForTrip}
+        onCreateGroup={pickNewGroupForTrip}
+        onClose={() => setHomeGroupPickOpen(false)}
+      />
       {shouldShowBottomNavigation ? (
         <View style={[styles.bottomNavigation, { height: BOTTOM_NAV_HEIGHT + navGap, paddingBottom: navGap }]}>
           {/* B안 규격 §6: 바탕은 폭 전체, 다섯 칸은 가운데 최대 520 */}
@@ -7552,6 +7731,21 @@ function BrandMark({ style }: { style: StyleProp<ImageStyle> }) {
   return <Image source={brandMark} style={style} resizeMode="contain" />;
 }
 
+// 261224_62 규격 4-5: brand-mark.png 바깥 여백(1024 중 31)을 덜어 1.064배로 키우고 모서리(크기×0.2375)로 잘라 냄 + 안쪽 1px 흰 선 28%
+const BRAND_EMBLEM_SCALE = 1.064;
+const BRAND_EMBLEM_RIM = 'rgba(255,255,255,0.28)'; // 사진·밤 바탕 위 고정색(세 테마 같음)
+function BrandEmblem({ size }: { size: number }) {
+  const radius = size * 0.2375;
+  const inner = size * BRAND_EMBLEM_SCALE;
+  const offset = (size - inner) / 2;
+  return (
+    <View style={{ width: size, height: size, borderRadius: radius, overflow: 'hidden' }} accessible={false} importantForAccessibility="no-hide-descendants">
+      <Image source={brandMark} style={{ position: 'absolute', width: inner, height: inner, left: offset, top: offset }} resizeMode="contain" />
+      <View pointerEvents="none" style={[StyleSheet.absoluteFill, { borderRadius: radius, borderWidth: 1, borderColor: BRAND_EMBLEM_RIM }]} />
+    </View>
+  );
+}
+
 /** 261222_53: 머리줄을 사진 위 글자색(photoChromeTheme)으로 다시 그릴 때, App 바깥 스타일 대신 지금 테마의 스타일을 쓴다 */
 type AppStyles = ReturnType<typeof useAppStyles>;
 function WithAppStyles({ render }: { render: (styles: AppStyles) => ReactNode }) {
@@ -7563,9 +7757,10 @@ function BrandLogo({ editorial = false }: { editorial?: boolean }) {
   const styles = useAppStyles();
   if (editorial) {
     return (
-      // B안 규격 4-5 (261222_53): 로고 = 글자 17/500 "모여Go" (표식 그림·강조색 없음)
-      <View style={styles.editorialBrandLockup} accessibilityLabel="모여Go" accessibilityRole="header">
-        <Text style={styles.editorialBrand}>모여Go</Text>
+      // B안 규격 4-5 (261224_62): 로고 = 그림 32 + 7 + 글자 20/28 500 "모여Go". 묶어서 한 번만 읽음
+      <View style={styles.editorialBrandLockup} accessible accessibilityLabel="모여Go" accessibilityRole="header">
+        <BrandEmblem size={32} />
+        <Text style={styles.editorialBrand} maxFontSizeMultiplier={1.2} numberOfLines={1}>모여Go</Text>
       </View>
     );
   }
@@ -8207,8 +8402,9 @@ const createAppStyles = (t: Theme) => StyleSheet.create({
   notificationDate: { color: t.glassMuted, fontWeight: '700', fontSize: 11 },
   notificationActions: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingTop: 9 },
   notificationStatus: { color: t.glassMuted, fontWeight: '700', fontSize: 12, paddingTop: 6 },
-  editorialBrandLockup: { flexDirection: 'row', alignItems: 'center', gap: 5 },
-  editorialBrand: { color: t.ink, fontSize: 17, lineHeight: 24, fontWeight: '500', paddingHorizontal: 6 },
+  // 261224_62 규격 4-5: 왼쪽 끝 24(머리줄 18 + 6), 그림 32 → 7 → 글자 20/28 500
+  editorialBrandLockup: { flexDirection: 'row', alignItems: 'center', gap: 7, marginLeft: 6, flexShrink: 1 },
+  editorialBrand: { color: t.ink, fontSize: 20, lineHeight: 28, fontWeight: '500', letterSpacing: -0.2, flexShrink: 1 },
   editorialBrandEmblem: { width: 33, height: 33 },
   wordmarkAccent: { color: t.accentTeal, fontWeight: '800', letterSpacing: -0.8 },
   brandLockup: { flexDirection: 'row', alignItems: 'center', gap: 6 },
@@ -8795,6 +8991,49 @@ const createAppStyles = (t: Theme) => StyleSheet.create({
   bRowLineCenter: { justifyContent: 'center', gap: SPACE.smallGap * 2 },
   bRowLine: { flexDirection: 'row', alignItems: 'baseline', justifyContent: 'space-between', gap: SPACE.smallGap },
   bScenePhoto: { width: '100%', aspectRatio: PHOTO.sceneAspect },
+  // 261224_62 규격 8-7 모임 상세 '가' (왼쪽 정렬, 수치는 typography GROUP)
+  gTitle: { ...typeStyle('title', t.isDark), color: t.ink },
+  gFaceRow: { flexDirection: 'row', alignItems: 'center', marginTop: GROUP.faceRowTop, minHeight: GROUP.faceRowMin, gap: SPACE.smallGap },
+  gFaceRowWrap: { flexDirection: 'column', alignItems: 'flex-start', gap: 0 },
+  gFaceButton: { flexDirection: 'row', alignItems: 'center', gap: GROUP.faceGap, minHeight: GROUP.faceRowMin, borderRadius: GROUP.faceRowRadius, paddingRight: 8, flexShrink: 1, marginRight: 'auto' },
+  gFaceSkeletons: { flexDirection: 'row' },
+  gFaceSkeleton: { width: GROUP.faceLarge.circle + GROUP.faceLarge.ring * 2, height: GROUP.faceLarge.circle + GROUP.faceLarge.ring * 2, borderRadius: GROUP.faceLarge.circle, minHeight: 0 },
+  gFaceCount: { ...typeStyle('body', t.isDark), color: t.ink, flexShrink: 0 },
+  gInviteWrapped: { alignSelf: 'flex-start', marginLeft: -12 },
+  gBand: { marginTop: 12 },
+  gBusy: { ...typeStyle('small', t.isDark), color: t.muted, marginTop: SPACE.smallGap },
+  gHeroTop: { marginTop: GROUP.heroTop },
+  gPressedOpacity: { opacity: 0.86 },
+  gCaption: { ...typeStyle('body', t.isDark), color: t.ink, marginTop: GROUP.captionTop },
+  gAuthor: { ...typeStyle('small', t.isDark), color: t.muted, marginTop: GROUP.authorTop },
+  gHeroTitle: { ...typeStyle('title', t.isDark), color: t.ink, marginTop: GROUP.heroTitleTop },
+  gHeroTitleFirst: { marginTop: GROUP.heroTop },
+  gMeta: { ...typeStyle('meta', t.isDark), color: t.muted, marginTop: GROUP.metaTop },
+  gMetaAmount: { ...typeStyle('metaStrong', t.isDark), color: t.accent },
+  gDateLine: { ...typeStyle('small', t.isDark), color: t.muted, marginTop: 2 },
+  gThumbs: { flexDirection: 'row', gap: GROUP.thumbGap, marginTop: GROUP.thumbsTop },
+  gThumb: { flex: 1 },
+  gSectionTitle: { ...typeStyle('section', t.isDark), color: t.ink },
+  gSectionCount: { ...typeStyle('meta', t.isDark), color: t.muted },
+  gRowsTop: { marginTop: GROUP.rowsTop },
+  gRow: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: SPACE.side, paddingVertical: GROUP.rowPadY, width: '100%', maxWidth: LAYOUT.columnMax, alignSelf: 'center' },
+  gRowPhoto: { borderRadius: GROUP.rowPhotoRadius, flexShrink: 0 },
+  gRowText: { flex: 1, minWidth: 0, marginLeft: GROUP.rowPhotoGap },
+  gRowAmount: { ...typeStyle('metaStrong', t.isDark), color: t.accent, fontVariant: ['tabular-nums'] },
+  gWideGrid: { flexDirection: 'row', flexWrap: 'wrap', columnGap: GROUP.wideRowGap, rowGap: GROUP.wideRowLineGap, marginTop: GROUP.rowsTopWide },
+  gWideCell: {},
+  gWideCellPhoto: { height: GROUP.wideRowPhotoH, borderRadius: GROUP.rowPhotoRadius },
+  gWideCellName: { marginTop: GROUP.wideRowTextTop },
+  // 261224_62 규격 8-6·8-1: 모임 목록 얼굴 줄, 홈 "모임 · 멤버 N명"
+  bGroupListFaces: { marginTop: GROUP.listFaceGap, alignItems: 'center' },
+  bGroupListLine: { marginTop: GROUP.listFaceGap },
+  bGroupWideRow: { flexDirection: 'row', alignItems: 'center', marginHorizontal: ROW.selectedInset, padding: 12, borderRadius: ROW.selectedRadius, marginBottom: 4 },
+  bGroupWideSelected: { backgroundColor: t.selected },
+  bGroupWidePhoto: { width: 84, height: 84, borderRadius: GROUP.rowPhotoRadius, overflow: 'hidden' },
+  bGroupWideText: { flex: 1, minWidth: 0, marginLeft: 14 },
+  bGroupWideFaces: { marginTop: GROUP.listFaceGapWide, alignItems: 'flex-start' },
+  bGroupWideLine: { marginTop: GROUP.listFaceGapWide },
+  bHomeGroupLine: { ...typeStyle('small', t.isDark), color: t.muted, textAlign: 'center', marginTop: 4 },
   bGroupSelected: { backgroundColor: t.selected, borderRadius: ROW.selectedRadius, marginHorizontal: ROW.selectedInset, overflow: 'hidden', paddingBottom: 16 },
   bCreateBlock: { marginTop: SPACE.descToContent - SPACE.listRowGap, alignItems: 'center', paddingHorizontal: SPACE.side },
   bSkeletonRow: { height: ROW.min, borderRadius: B_RADIUS.band, backgroundColor: t.skeleton },
@@ -8836,6 +9075,7 @@ const createAppStyles = (t: Theme) => StyleSheet.create({
   bLoginPhoto: { width: '100%', overflow: 'hidden', backgroundColor: t.skeleton },
   bLoginPhotoFade: { bottom: 0, height: STATE.loginPhotoFade },
   bAuthLead: { paddingTop: SPACE.titleTop, alignItems: 'center' },
+  bAuthMark: { marginBottom: 10 },
   bAuthBackRow: { flexDirection: 'row', marginLeft: -(ROW.iconButton - ROW.checkIcon) / 2 },
   bAuthForm: { marginTop: SPACE.descToContent - SPACE.smallGap * 2 },
   bAuthBand: { marginBottom: SPACE.smallGap * 2 },

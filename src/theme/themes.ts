@@ -32,6 +32,8 @@ export type Theme = {
   bgGradient: ThemeGradient;
   /** B안 규격 1-1: 고른 알약·고른 날짜 바탕 */
   selected: string;
+  /** B안 규격 4-4 (261224_62): 화면 바탕 위 겹친 얼굴 원의 둘레(바탕과 같은 색) */
+  faceRing: string;
   /** 내용 판(불투명) */
   surface: string;
   /** 묶음 안 채움·보조 버튼 */
@@ -374,6 +376,7 @@ export const themes: Record<ThemeId, Theme> = {
     bg: '#E3EBEA',
     bgGradient: { colors: ['#C9DDE6', '#D9E6EA', '#E3EBEA'], locations: [0, 0.45, 0.88] },
     selected: '#FFFFFF',
+    faceRing: '#CFE0E7',
     surface: '#F3F7F6',
     surfaceAlt: '#C9DDE5',
     surfaceEdge: '#C5D5D8',
@@ -490,6 +493,7 @@ export const themes: Record<ThemeId, Theme> = {
     bg: '#BFC7D7',
     bgGradient: { colors: ['#E9D7B0', '#DCD3C1', '#C9CDD3', '#BFC7D7'], locations: [0, 0.34, 0.6, 0.9] },
     selected: '#F3F3F1',
+    faceRing: '#E4D5B7',
     surface: '#ECEAE6',
     surfaceAlt: '#B0B8CB',
     surfaceEdge: '#A6AFC3',
@@ -606,6 +610,7 @@ export const themes: Record<ThemeId, Theme> = {
     bg: '#122028',
     bgGradient: { colors: ['#122028', '#122028'], locations: [0, 1] },
     selected: '#283C46',
+    faceRing: '#122028',
     surface: '#1B2C35',
     surfaceAlt: '#1F3039',
     surfaceEdge: '#2A3E48',

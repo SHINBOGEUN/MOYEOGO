@@ -74,8 +74,10 @@ test('모임 상세: 모임장·총무 아님·일반·비회원', () => {
   const base = { canEditGroup: true, isGroupOwner: true, isServerGroup: true, isAccountMember: true, inviteOpen: false };
   const owner = groupDetailActions(base);
   assert.equal(owner.primary, 'createTrip');
-  assert.deepEqual(ids(owner.quick), ['inviteLink', 'editGroup']);
-  assert.deepEqual(owner.sheet, [{ id: 'deleteGroup', danger: true }]);
+  // 261224_62: 초대 링크 → 얼굴 줄, 모임 수정 → ⋯ 맨 위
+  assert.deepEqual(owner.quick, []);
+  assert.equal(owner.faceRowInvite, true);
+  assert.deepEqual(owner.sheet, [{ id: 'editGroup' }, { id: 'deleteGroup', danger: true }]);
 
   const inviting = groupDetailActions({ ...base, inviteOpen: true });
   assert.equal(inviting.primary, 'issueInvite');
@@ -84,19 +86,22 @@ test('모임 상세: 모임장·총무 아님·일반·비회원', () => {
   const member = groupDetailActions({ ...base, isGroupOwner: false, canEditGroup: false, inviteOpen: true });
   assert.equal(member.primary, 'createTrip');
   assert.deepEqual(member.quick, []);
+  assert.equal(member.faceRowInvite, false);
   assert.deepEqual(member.sheet, [{ id: 'leaveGroup', danger: true }]);
 
   const guest = groupDetailActions({ ...base, isGroupOwner: false, canEditGroup: false, isAccountMember: false });
   assert.deepEqual(guest.quick, []);
   assert.deepEqual(guest.sheet, []);
+  assert.equal(guest.faceRowInvite, false);
 
   const localOwner = groupDetailActions({ ...base, isServerGroup: false });
-  assert.deepEqual(ids(localOwner.quick), ['editGroup']);
+  assert.equal(localOwner.faceRowInvite, false);
+  assert.deepEqual(localOwner.sheet, [{ id: 'editGroup' }, { id: 'deleteGroup', danger: true }]);
 });
 
 test('홈: 모임 0·1·2개, 표지 사진 추가 조건', () => {
   assert.deepEqual(homeActions({ groupCount: 0, hasHomeTrip: false, hasCover: false }), { primary: 'createFirstGroup', tripIndex: -1, createTripTarget: 'none', showCoverAdd: false, createTripDisabled: false, addExpenseDisabled: false, small: [] });
-  assert.equal(homeActions({ groupCount: 1, hasHomeTrip: true, hasCover: false }).createTripTarget, 'single');
+  assert.equal(homeActions({ groupCount: 1, hasHomeTrip: true, hasCover: false }).createTripTarget, 'pick'); // 261224_62: 1개여도 시트
   assert.equal(homeActions({ groupCount: 1, hasHomeTrip: true, hasCover: false }).showCoverAdd, true);
   assert.equal(homeActions({ groupCount: 3, hasHomeTrip: true, hasCover: true }).createTripTarget, 'pick');
   assert.equal(homeActions({ groupCount: 3, hasHomeTrip: true, hasCover: true }).showCoverAdd, false);

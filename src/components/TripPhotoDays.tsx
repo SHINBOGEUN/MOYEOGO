@@ -41,7 +41,7 @@ function DayHead({ section, first, dateHint, onSetDates, wide }: { section: Phot
       <Text style={[styles.section, styles.textLeft]} accessibilityRole="header">{section.title}</Text>
       {section.subtitle ? <Text style={[styles.dayDate, styles.textLeft]}>{section.subtitle}</Text> : null}
       {section.kind === 'unknown' && dateHint === 'button' && onSetDates ? (
-        <SmallAction label="날짜 정하기" accent floating={false} onPress={onSetDates} style={styles.dayHint} />
+        <SmallAction label="날짜 정하기" accent floating={false} onPress={onSetDates} style={[styles.dayHint, styles.actionLeft]} />
       ) : section.kind === 'unknown' && dateHint !== 'none' ? (
         <Text style={[styles.small, styles.textLeft, styles.dayHint]}>날짜는 모임장이나 권한을 받은 멤버가 정할 수 있어요</Text>
       ) : null}

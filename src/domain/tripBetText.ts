@@ -93,3 +93,44 @@ export function betColorSlots(count: number): number[] {
 export function getBetBuyChipLabel(name: string): string {
   return `${shortBetName(name, 8)} · 사요`;
 }
+
+// ── 준비 화면 문구·배치 (261225_66b, 구성안 261225_내기입구_시안 §3) ──
+// 돈·판돈·당첨금 같은 말은 쓰지 않는다(시험으로 막음).
+
+/** 준비 화면 제목(머리줄 제목도 같은 말) */
+export const BET_SETUP_TITLE = '누가 쏠까?';
+export const BET_SETUP_DESC = '커피나 점심 살 사람을 게임으로 뽑아요';
+
+type BetGameKey = 'roulette' | 'race' | 'ladder' | 'draw';
+
+/** 게임 카드 설명 한 줄 */
+export const BET_GAME_DESC: Record<BetGameKey, string> = {
+  roulette: '멈춘 칸의 사람이 사요',
+  race: '꼴찌가 사요',
+  ladder: '한 명씩 내려가요',
+  draw: '한 장씩 열어 봐요',
+};
+
+/** 시작 버튼: 고른 게임에 따라 */
+export const BET_START_LABEL: Record<BetGameKey, string> = {
+  roulette: '룰렛 돌리기',
+  race: '달리기 시작',
+  ladder: '사다리 타기',
+  draw: '제비 뽑기',
+};
+
+/** 시작 버튼 위 요약: "커피 살 사람 1명, 5명 중에서". 무엇을 살지 비었으면 안내만 */
+export function betStartSummary(itemName: string, winnerCount: number, count: number): string {
+  if (!itemName) return '무엇을 살지 적어 주세요';
+  return `${itemName} 살 사람 ${count >= 2 ? winnerCount : '-'}명, ${count}명 중에서`;
+}
+
+/**
+ * 게임 카드 한 장의 그림 칸 폭(테두리 안쪽, 안쪽 여백 포함/제외).
+ * rowWidth = 카드 줄 폭, columns = 한 줄 카드 수. 그림이 padded보다 넓으면 카드 밖으로 넘친다.
+ */
+export function betCardArtRoom(rowWidth: number, columns: number, gap: number, edge: number, pad: number): { outer: number; withPad: number; inner: number } {
+  const outer = (rowWidth - gap * (columns - 1)) / columns;
+  const withPad = outer - edge * 2;
+  return { outer, withPad, inner: withPad - pad * 2 };
+}

@@ -13,7 +13,8 @@ import { TripBetGameArt } from './tripBet/TripBetGameArt';
 
 const ART = Math.round(BET.cardArt * WHO_PAYS.artScale);
 
-export function WhoPaysEntry({ description, onPress, style }: { description: string; onPress: () => void; style?: StyleProp<ViewStyle> }) {
+// 261225_66c L5: 홈은 모임 이름·수가 든 읽어 주기를 넘긴다. 없으면 기본 문구
+export function WhoPaysEntry({ description, onPress, style, accessibilityLabel }: { description: string; onPress: () => void; style?: StyleProp<ViewStyle>; accessibilityLabel?: string }) {
   const { theme } = useTheme();
   const styles = useStyles();
   const art = (
@@ -26,7 +27,7 @@ export function WhoPaysEntry({ description, onPress, style }: { description: str
       onPress={onPress}
       style={({ pressed }) => [styles.row, pressed && styles.pressed, style]}
       accessibilityRole="button"
-      accessibilityLabel={WHO_PAYS_A11Y}
+      accessibilityLabel={accessibilityLabel ?? WHO_PAYS_A11Y}
     >
       {theme.isDark ? <View style={styles.plate}>{art}</View> : art}
       <View style={styles.text}>

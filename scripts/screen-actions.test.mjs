@@ -272,25 +272,64 @@ test('누가 쏠까 입구: 여행 상태별 한 줄 / 글자 버튼', async () 
   }
 });
 
-test('누가 쏠까 입구: 홈은 큰 여행 + 참여 중 2명 이상이면 여행 전·중·뒤 같은 자리', () => {
+test('누가 쏠까 입구: 홈은 큰 여행 + 게임 참가자 후보 2명 이상이면 여행 전·중·뒤 같은 자리', () => {
   const base = { groupCount: 1, hasHomeTrip: true, hasCover: true };
   const planned = { phase: 'planned', settled: false, expenseCount: 0 };
   const live = { phase: 'inProgress', settled: false, expenseCount: 2 };
   const ended = { phase: 'ended', settled: true, expenseCount: 2 };
-  assert.equal(homeActions({ ...base, trips: [planned], homeGroupMemberCount: 3 }).whoPays, 'afterLong');
-  assert.equal(homeActions({ ...base, trips: [ended], homeGroupMemberCount: 2 }).whoPays, 'afterLong');
+  assert.equal(homeActions({ ...base, trips: [planned], homeBetCandidateCount: 3 }).whoPays, 'afterLong');
+  assert.equal(homeActions({ ...base, trips: [ended], homeBetCandidateCount: 2 }).whoPays, 'afterLong');
   // 여행 중: 정산/사진 넣기 줄 아래
-  assert.equal(homeActions({ ...base, trips: [live], homeGroupMemberCount: 5 }).whoPays, 'afterSmall');
-  // 멤버 수 확인 중이면 보임(설명은 일반 문구)
-  assert.equal(homeActions({ ...base, trips: [planned], homeGroupMemberCount: null }).whoPays, 'afterLong');
-  assert.equal(homeActions({ ...base, trips: [planned] }).whoPays, 'afterLong');
-  // 1명·0명·여행 없음이면 숨김
-  assert.equal(homeActions({ ...base, trips: [live], homeGroupMemberCount: 1 }).whoPays, null);
-  assert.equal(homeActions({ ...base, trips: [planned], homeGroupMemberCount: 0 }).whoPays, null);
-  assert.equal(homeActions({ groupCount: 1, hasHomeTrip: false, hasCover: false, homeGroupMemberCount: 4 }).whoPays, null);
+  assert.equal(homeActions({ ...base, trips: [live], homeBetCandidateCount: 5 }).whoPays, 'afterSmall');
+  // 1명·0명·수 없음·여행 없음이면 숨김
+  assert.equal(homeActions({ ...base, trips: [planned] }).whoPays, null);
+  assert.equal(homeActions({ ...base, trips: [live], homeBetCandidateCount: 1 }).whoPays, null);
+  assert.equal(homeActions({ ...base, trips: [planned], homeBetCandidateCount: 0 }).whoPays, null);
+  assert.equal(homeActions({ groupCount: 1, hasHomeTrip: false, hasCover: false, homeBetCandidateCount: 4 }).whoPays, null);
   assert.equal(homeActions({ groupCount: 0, hasHomeTrip: false, hasCover: false }).whoPays, null);
   // 작은 버튼 줄에는 더 이상 없음
-  assert.ok(!homeActions({ ...base, trips: [live], homeGroupMemberCount: 5 }).small.some((item) => item.id === 'bet'));
+  assert.ok(!homeActions({ ...base, trips: [live], homeBetCandidateCount: 5 }).small.some((item) => item.id === 'bet'));
+});
+
+test('누가 쏠까 홈 입구(66c M1·L5): 준비 화면과 같은 수(getBetCandidates), 위 "멤버 N명"과 다르면 수 없이', async () => {
+  const { getBetCandidates } = await import('../src/domain/tripBet.ts');
+  const { isMemberActiveForDisplay } = await import('../src/domain/remoteGroupRefresh.ts');
+  const { homeWhoPaysText } = await import('../src/domain/screenActions.ts');
+  const base = { groupCount: 1, hasHomeTrip: true, hasCover: true, trips: [{ phase: 'planned', settled: false, expenseCount: 0 }] };
+  const members = (n) => Array.from({ length: n }, (_, i) => ({ id: `m${i}`, name: `친구${i}` }));
+  // App과 같은 계산: 후보 = getBetCandidates, 위 줄 수 = 참여 중(로그인 + 상태 확인됨일 때만)
+  const view = (list, statuses, loggedIn) => {
+    const candidateCount = getBetCandidates(list, statuses).length;
+    const shownMemberCount = list.filter((m) => isMemberActiveForDisplay(m.id, statuses?.[m.id], loggedIn)).length;
+    return { whoPays: homeActions({ ...base, homeBetCandidateCount: candidateCount }).whoPays, candidateCount, ...homeWhoPaysText({ groupName: '대학 동기', candidateCount, shownMemberCount }) };
+  };
+  // 참여 5 + 초대 대기 1: 준비 화면 6명 → 홈도 6명 기준, 위 줄 5명과 달라 수 없이
+  const six = members(6);
+  const r1 = view(six, { m0: 'active', m1: 'active', m2: 'active', m3: 'active', m4: 'active', m5: 'pending' }, true);
+  assert.equal(r1.candidateCount, 6);
+  assert.equal(r1.whoPays, 'afterLong');
+  assert.equal(r1.description, '대학 동기에서 커피 살 사람 뽑기');
+  assert.equal(r1.accessibilityLabel, '누가 쏠까, 대학 동기에서 커피 살 사람 뽑기');
+  // 참여 1 + 초대 대기 1: 여행 상세처럼 2명이라 홈에도 보임
+  const r2 = view(members(2), { m0: 'active', m1: 'pending' }, true);
+  assert.equal(r2.candidateCount, 2);
+  assert.equal(r2.whoPays, 'afterLong');
+  assert.equal(r2.description, '대학 동기에서 커피 살 사람 뽑기');
+  // 로그인 사용자의 기기에만 있는 모임(서버 상태 없음): 후보 3명 → 보임, 위 줄 수(0)와 달라 수 없이
+  const r3 = view(members(3), undefined, true);
+  assert.equal(r3.candidateCount, 3);
+  assert.equal(r3.whoPays, 'afterLong');
+  assert.equal(r3.description, '대학 동기에서 커피 살 사람 뽑기');
+  // 모두 참여 중이면 수가 같아 "N명 중", 읽어 주기에 모임·수
+  const r4 = view(members(5), { m0: 'active', m1: 'active', m2: 'active', m3: 'active', m4: 'active' }, true);
+  assert.equal(r4.description, '대학 동기 5명 중 커피 살 사람 뽑기');
+  assert.equal(r4.accessibilityLabel, '누가 쏠까, 대학 동기 5명 중 커피 살 사람 뽑기');
+  // 비로그인: 모두 참여 중 → 수 같음
+  assert.equal(view(members(4), undefined, false).description, '대학 동기 4명 중 커피 살 사람 뽑기');
+  // 위 줄이 수를 안 보여 주면(확인 중) 수 없이
+  assert.equal(homeWhoPaysText({ groupName: '대학 동기', candidateCount: 4, shownMemberCount: null }).description, '대학 동기에서 커피 살 사람 뽑기');
+  // 탈퇴한 사람은 빠져 1명 → 숨김
+  assert.equal(view(members(2), { m0: 'active', m1: 'removed' }, true).whoPays, null);
 });
 
 test('누가 쏠까 입구: 이름·설명·읽어 주기 글', async () => {

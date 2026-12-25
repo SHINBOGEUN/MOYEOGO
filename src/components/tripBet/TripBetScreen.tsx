@@ -79,7 +79,6 @@ export function TripBetScreen({ members: rawMembers, registerBack, onTitleChange
   const [resultIds, setResultIds] = useState<string[]>([]);
   const [celebrate, setCelebrate] = useState(false);
   const [skip, setSkip] = useState(false);
-  const [notice, setNotice] = useState<string | null>(null);
   const [talk, setTalk] = useState<BetTalk>(null);
   const [buyerIds, setBuyerIds] = useState<string[]>([]);
   const [announcing, setAnnouncing] = useState(false);
@@ -213,10 +212,8 @@ export function TripBetScreen({ members: rawMembers, registerBack, onTitleChange
   };
 
   const pressGame = (candidate: BetGame) => {
-    if (isBetGameAvailable(candidate, count)) {
-      setGame(candidate);
-      setNotice(null);
-    } else setNotice(limitNotice);
+    // 못 고르는 게임은 눌러도 그대로(안내 limitNotice는 상한을 넘는 동안 늘 보임)
+    if (isBetGameAvailable(candidate, count)) setGame(candidate);
   };
 
   // 시작 막대: 내용이 바뀔 때만 앱에 알린다(누름 처리는 늘 최신 start를 부름)
@@ -322,12 +319,14 @@ export function TripBetScreen({ members: rawMembers, registerBack, onTitleChange
               <Text style={[styles.cardDesc, !available && styles.cardOff]}>{BET_GAME_DESC[candidate]}</Text>
               {/* "최대 N명"은 인원이 넘어 못 고를 때만 */}
               {available ? null : <Text style={[styles.cardDesc, styles.cardOff]}>{`최대 ${BET_GAME_MAX[candidate]}명`}</Text>}
+              {/* 261225_66c L3: 그림·밤 판 위에서도 또렷하게 체크 뒤에 작은 불투명 원(카드 바탕색). 그림은 그대로 */}
               {selected && available ? <View style={styles.cardCheck}><ActionIcon name="check" size={BET.checkIcon} color={theme.accent} /></View> : null}
             </Pressable>
           );
         })}
       </View>
-      {limitNotice || notice ? <Text style={[styles.note, styles.warn]} accessibilityLiveRegion="polite">{notice ?? limitNotice}</Text> : null}
+      {/* 261225_66c: 인원이 줄어 상한 안이면 안내도 사라진다(예전엔 누른 때 글이 남았음) */}
+      {limitNotice ? <Text style={[styles.note, styles.warn]} accessibilityLiveRegion="polite">{limitNotice}</Text> : null}
     </View>
   );
 
@@ -377,7 +376,8 @@ export function TripBetScreen({ members: rawMembers, registerBack, onTitleChange
         {wide ? memberChips : memberHint}
       </View>
       {wide ? memberHint : memberChips}
-      {startBlocker ? <Text style={[styles.note, styles.warn]}>{startBlocker}</Text> : null}
+      {/* 261225_66c L1: 2명 미만은 아래 요약 "2명 이상 골라 주세요" 한 곳만(같은 안내 두 번 금지). 20명 초과 안내는 여기 */}
+      {startBlocker && count >= 2 ? <Text style={[styles.note, styles.warn]}>{startBlocker}</Text> : null}
     </View>
   );
 
@@ -470,7 +470,7 @@ const useStyles = makeStyleHook((t: Theme) => StyleSheet.create({
   cardPlate: { backgroundColor: BET_PLATE, borderRadius: BET.plateRadius, padding: BET.platePad },
   cardName: { ...typeStyle('body', t.isDark), color: t.ink },
   cardDesc: { ...typeStyle('small', t.isDark), color: t.muted },
-  cardCheck: { position: 'absolute', top: BET.cardPad / 2, right: BET.cardPad / 2 },
+  cardCheck: { position: 'absolute', top: BET.cardPad / 2, right: BET.cardPad / 2, width: BET.checkBacking, height: BET.checkBacking, borderRadius: BET.checkBacking / 2, backgroundColor: t.selected, alignItems: 'center', justifyContent: 'center', zIndex: 1, elevation: 1 },
   // 시작 줄
   bar: { alignItems: 'center', gap: SPACE.smallGap, alignSelf: 'stretch' },
   barSummary: { ...typeStyle('small', t.isDark), color: t.muted, textAlign: 'center' },

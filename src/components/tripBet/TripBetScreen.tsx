@@ -6,7 +6,7 @@ import { BET, LAYOUT, SPACE, typeStyle } from '../../theme/typography';
 import { GlassText as Text } from '../GlassText';
 import { useReduceMotion } from '../GlassButton';
 import { Pill } from '../BParts';
-import { BField, BSectionHead } from '../BForm';
+import { BField } from '../BForm';
 import { ActionIcon, PrimaryAction } from '../ScreenActions';
 import {
   BET_CUSTOM_ITEM_MAX,
@@ -28,7 +28,7 @@ import {
   type BetRound,
 } from '../../domain/tripBet';
 import { TRIP_BET_TIMING } from '../../domain/tripBetTiming';
-import { withDistinctBetNames } from '../../domain/tripBetText';
+import { BET_GAME_DESC, BET_SETUP_DESC, BET_SETUP_TITLE, BET_START_LABEL, betStartSummary, withDistinctBetNames } from '../../domain/tripBetText';
 import { RouletteGame } from './RouletteGame';
 import { LadderGame } from './LadderGame';
 import { TripBetStage, type BetTalk } from './TripBetStage';
@@ -41,15 +41,9 @@ import { RaceGame } from './RaceGame';
 type Phase = 'prepare' | 'play' | 'result';
 
 /** 아래 고정 시작 막대(구성안 v2 §2). 앱이 스크롤 밖에 띄운다 */
-export type TripBetStartBarState = { summary: string; sub: string; disabled: boolean; onStart: () => void };
+export type TripBetStartBarState = { summary: string; sub: string; disabled: boolean; onStart: () => void; /** 261225_66b 고른 게임에 따라 "룰렛 돌리기" 등. 없으면 "시작" */ startLabel?: string };
 
 const WIDE_MIN_WIDTH = 600;
-const GAME_SHORT: Record<BetGame, string> = {
-  roulette: '10초 돌다 아슬아슬 멈춰요',
-  race: '동물 친구들 역전 레이스, 꼴찌가 사요',
-  ladder: '한 명씩 내려가요',
-  draw: '한 장씩 두근두근 공개',
-};
 /** 로비 카드 순서(구성안 §2 그림 순서) */
 const LOBBY_GAMES: readonly BetGame[] = ['roulette', 'race', 'ladder', 'draw'];
 
@@ -114,7 +108,7 @@ export function TripBetScreen({ members: rawMembers, registerBack, onTitleChange
     if (effectiveGame !== game) setGame(effectiveGame);
   }, [effectiveGame, game]);
 
-  const title = phase === 'prepare' ? '내기 하기' : phase === 'play' && round ? BET_GAME_LABEL[round.game] : '결과';
+  const title = phase === 'prepare' ? BET_SETUP_TITLE : phase === 'play' && round ? BET_GAME_LABEL[round.game] : '결과';
   useEffect(() => { onTitleChange(title); }, [title, onTitleChange]);
 
   const resetRoundState = () => {
@@ -229,14 +223,14 @@ export function TripBetScreen({ members: rawMembers, registerBack, onTitleChange
   const startRef = useRef(start);
   startRef.current = start;
   const onStart = useCallback(() => startRef.current(), []);
-  const barSummary = itemName
-    ? `${itemName} 살 사람 ${count >= 2 ? effectiveWinnerCount : '-'}명`
-    : '무엇을 살지 적어 주세요';
-  const barSub = `${BET_GAME_LABEL[effectiveGame]} · ${count}명 참가`;
+  // 261225_66b: 요약 "커피 살 사람 1명, 5명 중에서" 한 줄(sub 없음), 버튼은 고른 게임 이름
+  const barSummary = betStartSummary(itemName, effectiveWinnerCount, count);
+  const barSub = '';
+  const startLabel = BET_START_LABEL[effectiveGame];
   useEffect(() => {
     if (!onStartBarChange) return;
-    onStartBarChange(phase === 'prepare' ? { summary: barSummary, sub: barSub, disabled: !canStart, onStart } : null);
-  }, [onStartBarChange, phase, barSummary, barSub, canStart, onStart]);
+    onStartBarChange(phase === 'prepare' ? { summary: barSummary, sub: barSub, disabled: !canStart, onStart, startLabel } : null);
+  }, [onStartBarChange, phase, barSummary, barSub, canStart, onStart, startLabel]);
   useEffect(() => () => onStartBarChange?.(null), [onStartBarChange]);
 
   const talkHandler = useCallback((text: string, hot?: boolean) => setTalk({ text, hot: Boolean(hot) }), []);
@@ -299,10 +293,9 @@ export function TripBetScreen({ members: rawMembers, registerBack, onTitleChange
     );
   }
 
-  // ── 261222_54b B안 규격 8-11 준비: 판 없음. 제목 → 게임 카드 2×2(펼침 4×1) → 무엇을 → 누가 → 몇 명 → 아래 버튼 줄(앱) ──
+  // ── 261225_66b 준비(구성안 261225_내기입구_시안 §3): 왼쪽 정렬 제목·설명 → 게임 카드 2×2(펼침 4×1) → 한 줄씩 [제목 | 고르기] → 아래 버튼 줄(앱) ──
   const gameLobby = (
-    <View>
-      <BSectionHead title="어떤 게임으로 정할까요?" />
+    <View style={styles.lobby}>
       <View style={styles.cardGrid}>
         {LOBBY_GAMES.map((candidate) => {
           const available = isBetGameAvailable(candidate, count);
@@ -319,14 +312,16 @@ export function TripBetScreen({ members: rawMembers, registerBack, onTitleChange
               ]}
               accessibilityRole="button"
               accessibilityState={{ selected, disabled: !available }}
-              accessibilityLabel={available ? `${BET_GAME_LABEL[candidate]}, ${GAME_SHORT[candidate]}, 최대 ${BET_GAME_MAX[candidate]}명` : `${BET_GAME_LABEL[candidate]}, ${BET_GAME_MAX[candidate]}명까지라 지금은 못 골라요`}
+              accessibilityLabel={available ? `${BET_GAME_LABEL[candidate]}, ${BET_GAME_DESC[candidate]}` : `${BET_GAME_LABEL[candidate]}, ${BET_GAME_MAX[candidate]}명까지라 지금은 못 골라요`}
             >
+              {/* 그림은 안쪽 여백까지 써서 가운데(펼침 폭 600에서도 달리기 112가 카드 안: tripBetText betCardArtRoom) */}
               <View style={[styles.cardArt, !available && styles.cardOff]}>
                 {theme.isDark ? <View style={styles.cardPlate}><TripBetGameArt game={candidate} /></View> : <TripBetGameArt game={candidate} />}
               </View>
               <Text style={[styles.cardName, !available && styles.cardOff]} numberOfLines={1}>{BET_GAME_LABEL[candidate]}</Text>
-              <Text style={[styles.cardDesc, !available && styles.cardOff]}>{GAME_SHORT[candidate]}</Text>
-              <Text style={[styles.cardDesc, !available && styles.cardOff]}>{available ? `최대 ${BET_GAME_MAX[candidate]}명` : `${BET_GAME_MAX[candidate]}명까지`}</Text>
+              <Text style={[styles.cardDesc, !available && styles.cardOff]}>{BET_GAME_DESC[candidate]}</Text>
+              {/* "최대 N명"은 인원이 넘어 못 고를 때만 */}
+              {available ? null : <Text style={[styles.cardDesc, styles.cardOff]}>{`최대 ${BET_GAME_MAX[candidate]}명`}</Text>}
               {selected && available ? <View style={styles.cardCheck}><ActionIcon name="check" size={BET.checkIcon} color={theme.accent} /></View> : null}
             </Pressable>
           );
@@ -338,12 +333,14 @@ export function TripBetScreen({ members: rawMembers, registerBack, onTitleChange
 
   const itemPanel = (
     <View style={styles.block}>
-      <BSectionHead title="무엇을 살까요?" />
-      <View style={styles.chipRow}>
-        {(['coffee', 'lunch'] as const).map((choice) => (
-          <Pill key={choice} label={BET_ITEM_LABEL[choice]} selected={itemChoice === choice} onPress={() => setItemChoice(choice)} />
-        ))}
-        <Pill label="직접 입력" selected={itemChoice === 'custom'} onPress={() => setItemChoice('custom')} />
+      <View style={styles.row}>
+        <Text style={styles.rowLabel} accessibilityRole="header">무엇을</Text>
+        <View style={styles.rowPick}>
+          {(['coffee', 'lunch'] as const).map((choice) => (
+            <Pill key={choice} label={BET_ITEM_LABEL[choice]} selected={itemChoice === choice} onPress={() => setItemChoice(choice)} />
+          ))}
+          <Pill label="직접 입력" selected={itemChoice === 'custom'} onPress={() => setItemChoice('custom')} />
+        </View>
       </View>
       {itemChoice === 'custom' ? (
         <>
@@ -363,16 +360,23 @@ export function TripBetScreen({ members: rawMembers, registerBack, onTitleChange
     </View>
   );
 
+  const memberChips = (
+    <View style={[styles.chipRow, wide && styles.rowPick, wide && styles.chipInRow]}>
+      {members.map((member) => (
+        <Pill key={member.id} label={member.name} selected={!excludedIds.has(member.id)} onPress={() => toggleMember(member.id)} multi />
+      ))}
+    </View>
+  );
+  const memberHint = <Text style={[styles.hint, wide && styles.hintWide]}>안 온 사람은 눌러서 빼요</Text>;
   const memberPanel = (
     <View style={styles.block}>
-      <BSectionHead title="누가 해요?" />
-      <View style={styles.chipRow}>
-        {members.map((member) => (
-          <Pill key={member.id} label={member.name} selected={!excludedIds.has(member.id)} onPress={() => toggleMember(member.id)} multi />
-        ))}
+      <View style={styles.row}>
+        <Text style={styles.rowLabel} accessibilityRole="header">
+          누가<Text style={styles.rowCount}>{` ${count}명`}</Text>
+        </Text>
+        {wide ? memberChips : memberHint}
       </View>
-      <Text style={styles.note}>{`${count}명 참가`}</Text>
-      <Text style={styles.note}>이번 여행에 안 온 사람은 눌러서 빼 주세요.</Text>
+      {wide ? memberHint : memberChips}
       {startBlocker ? <Text style={[styles.note, styles.warn]}>{startBlocker}</Text> : null}
     </View>
   );
@@ -381,27 +385,30 @@ export function TripBetScreen({ members: rawMembers, registerBack, onTitleChange
   const stepDisabledUp = range.fixed || effectiveWinnerCount >= range.max;
   const countPanel = (
     <View style={styles.block}>
-      <BSectionHead title="몇 명이 사요?" />
-      <View style={styles.stepper}>
-        <Pressable onPress={() => setWinnerCount(Math.max(range.min, effectiveWinnerCount - 1))} disabled={stepDisabledDown} style={({ pressed }) => [styles.stepButton, pressed && styles.stepPressed]} accessibilityRole="button" accessibilityLabel="사는 사람 한 명 줄이기" accessibilityState={{ disabled: stepDisabledDown }}>
-          <Text style={[styles.stepText, stepDisabledDown && styles.stepOff]}>−</Text>
-        </Pressable>
-        <Text style={styles.countText} accessibilityLiveRegion="polite">{count >= 2 ? `${effectiveWinnerCount}명` : '-'}</Text>
-        <Pressable onPress={() => setWinnerCount(Math.min(range.max, effectiveWinnerCount + 1))} disabled={stepDisabledUp} style={({ pressed }) => [styles.stepButton, pressed && styles.stepPressed]} accessibilityRole="button" accessibilityLabel="사는 사람 한 명 늘리기" accessibilityState={{ disabled: stepDisabledUp }}>
-          <Text style={[styles.stepText, stepDisabledUp && styles.stepOff]}>+</Text>
-        </Pressable>
+      <View style={styles.row}>
+        <Text style={styles.rowLabel} accessibilityRole="header">몇 명이 사요?</Text>
+        <View style={styles.stepper}>
+          <Pressable onPress={() => setWinnerCount(Math.max(range.min, effectiveWinnerCount - 1))} disabled={stepDisabledDown} style={({ pressed }) => [styles.stepButton, pressed && styles.stepPressed]} accessibilityRole="button" accessibilityLabel="사는 사람 한 명 줄이기" accessibilityState={{ disabled: stepDisabledDown }}>
+            <Text style={[styles.stepText, stepDisabledDown && styles.stepOff]}>−</Text>
+          </Pressable>
+          <Text style={styles.countText} accessibilityLiveRegion="polite">{count >= 2 ? `${effectiveWinnerCount}명` : '-'}</Text>
+          <Pressable onPress={() => setWinnerCount(Math.min(range.max, effectiveWinnerCount + 1))} disabled={stepDisabledUp} style={({ pressed }) => [styles.stepButton, pressed && styles.stepPressed]} accessibilityRole="button" accessibilityLabel="사는 사람 한 명 늘리기" accessibilityState={{ disabled: stepDisabledUp }}>
+            <Text style={[styles.stepText, stepDisabledUp && styles.stepOff]}>+</Text>
+          </Pressable>
+        </View>
       </View>
-      {count === 2 ? <Text style={styles.note}>2명일 때는 1명이 사요.</Text> : count > 2 ? <Text style={styles.note}>{`1명 ~ ${range.max}명까지 고를 수 있어요.`}</Text> : null}
+      {count === 2 ? <Text style={[styles.note, styles.noteRight]}>2명일 때는 1명이 사요.</Text> : null}
     </View>
   );
 
   const inlineBar = onStartBarChange ? null : (
-    <TripBetStartBar summary={barSummary} sub={barSub} disabled={!canStart} onStart={onStart} />
+    <TripBetStartBar summary={barSummary} sub={barSub} disabled={!canStart} onStart={onStart} startLabel={startLabel} />
   );
 
   return (
-    <View style={styles.col}>
-      <Text style={styles.title} accessibilityRole="header">내기 하기</Text>
+    <View style={[styles.col, wide && styles.colWide]}>
+      <Text style={styles.title} accessibilityRole="header">{BET_SETUP_TITLE}</Text>
+      <Text style={styles.desc}>{BET_SETUP_DESC}</Text>
       {gameLobby}
       {itemPanel}
       {memberPanel}
@@ -412,27 +419,40 @@ export function TripBetScreen({ members: rawMembers, registerBack, onTitleChange
 }
 
 /**
- * 시작 줄 (규격 8-11 준비 → 4-7 아래 버튼 줄): 위에 small 요약, 긴 버튼 "시작". 261222_54b부터 앱은 아래 버튼 줄(bottomBarAction) 안에 이 줄을 그대로 넣는다.
+ * 시작 줄 (규격 8-11 준비 → 4-7 아래 버튼 줄): 위에 small 요약, 긴 버튼(261225_66b부터 고른 게임 이름 "룰렛 돌리기" 등). 261222_54b부터 앱은 아래 버튼 줄(bottomBarAction) 안에 이 줄을 그대로 넣는다.
  */
-export function TripBetStartBar({ summary, sub, disabled, onStart }: TripBetStartBarState) {
+export function TripBetStartBar({ summary, sub, disabled, onStart, startLabel }: TripBetStartBarState) {
   const styles = useStyles();
   return (
     <View style={styles.bar}>
-      <Text style={styles.barSummary} numberOfLines={2}>{`${summary} · ${sub}`}</Text>
-      <PrimaryAction label="시작" onPress={onStart} disabled={disabled} style={styles.barButton} />
+      <Text style={styles.barSummary} numberOfLines={2}>{sub ? `${summary} · ${sub}` : summary}</Text>
+      <PrimaryAction label={startLabel ?? '시작'} onPress={onStart} disabled={disabled} style={styles.barButton} />
     </View>
   );
 }
 
 const useStyles = makeStyleHook((t: Theme) => StyleSheet.create({
   col: { width: '100%', maxWidth: LAYOUT.columnMax, alignSelf: 'center', paddingHorizontal: SPACE.side, paddingTop: SPACE.titleTop - 14 },
-  title: { ...typeStyle('title', t.isDark), color: t.ink, textAlign: 'center', marginBottom: SPACE.descToContent },
-  block: { marginTop: SPACE.section - SPACE.smallGap * 2 },
-  note: { ...typeStyle('small', t.isDark), color: t.muted, textAlign: 'center', marginTop: SPACE.smallGap },
+  // 펼침: 카드 4장 줄이 좌우 32까지(540 기둥이면 카드 안이 달리기 그림 112보다 좁다). 다른 줄도 같은 폭에 맞춰 왼쪽 끝을 맞춘다
+  colWide: { maxWidth: BET.wideMax, paddingHorizontal: BET.wideSide },
+  title: { ...typeStyle('title', t.isDark), color: t.ink },
+  desc: { ...typeStyle('small', t.isDark), color: t.muted, marginTop: SPACE.titleToDesc },
+  lobby: { marginTop: SPACE.sectionTitleBelow },
+  block: { marginTop: BET.rowGap },
+  // 한 줄: 왼쪽 제목, 오른쪽 고르기(넘치면 고르기만 줄바꿈)
+  row: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: SPACE.smallGap },
+  rowLabel: { ...typeStyle('section', t.isDark), color: t.ink, flexShrink: 0 },
+  rowCount: { ...typeStyle('small', t.isDark), color: t.muted },
+  rowPick: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'flex-end', alignItems: 'center', gap: SPACE.smallGap, flex: 1, minWidth: 0 },
+  hint: { ...typeStyle('small', t.isDark), color: t.muted, flexShrink: 1, textAlign: 'right' },
+  hintWide: { marginTop: SPACE.smallGap, alignSelf: 'flex-end' },
+  note: { ...typeStyle('small', t.isDark), color: t.muted, marginTop: SPACE.smallGap },
+  noteRight: { textAlign: 'right' },
   warn: { color: t.warnText },
-  chipRow: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', gap: SPACE.smallGap },
+  chipRow: { flexDirection: 'row', flexWrap: 'wrap', gap: SPACE.smallGap, marginTop: SPACE.smallGap },
+  chipInRow: { marginTop: 0 },
   field: { marginTop: SPACE.smallGap * 2, marginBottom: 0 },
-  stepper: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: BET.stepGap },
+  stepper: { flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-end', gap: BET.stepGap, flexShrink: 0 },
   stepButton: { width: BET.stepButton, height: BET.stepButton, borderRadius: BET.stepButton / 2, alignItems: 'center', justifyContent: 'center' },
   stepPressed: { backgroundColor: t.surfaceAlt },
   stepText: { ...typeStyle('section', t.isDark), color: t.ink },
@@ -446,7 +466,7 @@ const useStyles = makeStyleHook((t: Theme) => StyleSheet.create({
   cardSelected: { borderColor: t.accent },
   cardPressed: { backgroundColor: t.surfaceAlt },
   cardOff: { opacity: 0.4 },
-  cardArt: { height: t.isDark ? BET.cardArt + BET.platePad * 2 : BET.cardArt, alignItems: 'center', justifyContent: 'center' },
+  cardArt: { height: t.isDark ? BET.cardArt + BET.platePad * 2 : BET.cardArt, alignItems: 'center', justifyContent: 'center', marginHorizontal: -BET.cardPad },
   cardPlate: { backgroundColor: BET_PLATE, borderRadius: BET.plateRadius, padding: BET.platePad },
   cardName: { ...typeStyle('body', t.isDark), color: t.ink },
   cardDesc: { ...typeStyle('small', t.isDark), color: t.muted },

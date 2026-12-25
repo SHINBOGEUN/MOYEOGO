@@ -1,0 +1,58 @@
+/* 공통 틀은 앞 시안 두 개의 style.css. 여기는 이번에 더한 것만 */
+.board>h2{font-size:36px;line-height:48px}.board>p{font-size:23px;line-height:35px;max-width:1300px}
+figure figcaption{font-size:24px;line-height:34px}figure figcaption span{display:block;font-size:20px;line-height:29px}
+.art{display:grid;place-items:center;flex:none;position:relative}
+.art>div{display:grid;place-items:center;position:relative}
+.art svg{width:auto;height:auto;stroke:none;stroke-width:1;stroke-linecap:butt;stroke-linejoin:miter;overflow:visible}
+.art [stroke-linecap=round]{stroke-linecap:round}
+.night .plate{background:#c9d2d5;border-radius:12px}
+.see{display:flex;align-items:center;gap:3px;color:var(--accent)!important}
+.see svg{width:16px;height:16px;stroke-width:2}
+/* 가: 한 줄 */
+.gline{display:flex;align-items:center;gap:14px;margin:12px 24px 0;padding:10px 12px 10px 14px;min-height:72px;border-radius:14px;background:var(--selected)}
+.gline .x{min-width:0;flex:1}
+.gline>svg{width:20px;height:20px;flex:none;color:var(--muted);stroke-width:1.8}
+/* 나: 네 칸 */
+.gsec{margin:20px 24px 0}
+.gsec .h{display:flex;align-items:baseline;justify-content:space-between;margin-bottom:8px}
+.gfour{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
+.gfour>div{border-radius:14px;background:var(--selected);padding:9px 0 7px;text-align:center;font-size:14px;line-height:21px;font-weight:var(--w4)}
+.gfour .art{height:50px;margin-bottom:3px}
+/* 다: 아이콘 도구 줄 */
+.tools{display:flex;margin:14px 12px 0}
+.tools>div{flex:1;min-height:64px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:5px;font-size:14px;line-height:21px;font-weight:var(--w4);white-space:nowrap}
+.tools svg{stroke-width:1.7}
+/* 준비 */
+.lob{display:grid;grid-template-columns:1fr 1fr;gap:10px;padding:0 24px;margin-top:16px}
+.lob>div{position:relative;border-radius:14px;background:var(--selected);border:2px solid var(--selected);padding:10px 12px 10px;min-width:0}
+.lob .on{border-color:var(--accent)}
+.lob .art{height:70px;margin-bottom:4px}
+.night .lob .art{height:82px}.night .lob .plate{padding:6px}
+.lob .ck{position:absolute;top:7px;right:7px;width:20px;height:20px;color:var(--accent);stroke-width:2.2}
+.lob.four{grid-template-columns:repeat(4,1fr)}
+.lob.four>div{padding:10px 8px}
+.old .lob{margin-top:20px}.old .lob>div{padding:12px}
+.ask{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:0 24px;margin-top:22px;min-height:44px}
+.pl{display:flex;flex-wrap:wrap;gap:4px 6px}
+.pl span{height:44px;padding:0 14px;border-radius:22px;display:grid;place-items:center;font-size:15px;color:var(--faint);white-space:nowrap}
+.pl .on{background:var(--selected);color:var(--ink);font-weight:var(--w5)}
+.step{display:flex;align-items:center;gap:4px}
+.step i{width:44px;height:44px;display:grid;place-items:center;font-style:normal;font-size:21px}
+.step .s{min-width:44px;text-align:center}
+.startbar{position:absolute;z-index:5;left:0;right:0;bottom:0;padding:10px 24px 40px;background:var(--bg);text-align:center}
+.startbar .sm{margin-bottom:8px}
+/* 큰 글자 1.3배 */
+.xl .t{font-size:39px;line-height:52px}.xl .s{font-size:27px;line-height:39px}.xl .b,.xl .when{font-size:22px;line-height:35px}
+.xl .sm{font-size:18px;line-height:27px}.xl .m,.xl .where,.xl .won{font-size:19.5px;line-height:32px}.xl .dd{font-size:27px}.xl .gb,.xl .pl span,.xl .cb{font-size:19.5px}
+.xl .pl span,.xl .cb{height:50px;border-radius:25px}.xl .amt{display:block}.xl .amt .n{font-size:35px;line-height:46px}.xl .amt .cb{margin-top:12px}.xl .acts{flex-wrap:wrap}
+.xl .long{font-size:22px;height:60px;border-radius:30px}.xl .ask{flex-wrap:wrap}.xl .gline{padding:14px 12px 14px 14px}
+/* 이름 비교 */
+.cmp{border-collapse:separate;border-spacing:0 14px;margin-top:16px}
+.cmp th{font-size:20px;line-height:28px;font-weight:600;text-align:left;padding:0 14px}
+.cmp td{padding:0 14px;vertical-align:middle}
+.cmp .nmx{font-size:24px;line-height:32px;font-weight:600;width:178px}.cmp .nmx span{display:block;font-size:17px;line-height:25px;font-weight:400;color:#4b5458}
+.cell{background:var(--grad);color:var(--ink);border-radius:18px;height:128px;display:flex;flex-direction:column;justify-content:center;box-shadow:0 0 0 1px rgba(20,30,36,.12)}
+.cell .gline{margin:0 14px;width:318px}
+.verd{font-size:18px;line-height:27px;width:300px;color:#22292c}
+.res{text-align:center}
+.res .big1{font-size:44px;line-height:58px;font-weight:600;letter-spacing:-1px}

@@ -100,14 +100,14 @@ test('모임 상세: 모임장·총무 아님·일반·비회원', () => {
 });
 
 test('홈: 모임 0·1·2개, 표지 사진 추가 조건', () => {
-  assert.deepEqual(homeActions({ groupCount: 0, hasHomeTrip: false, hasCover: false }), { primary: 'createFirstGroup', tripIndex: -1, createTripTarget: 'none', showCoverAdd: false, createTripDisabled: false, addExpenseDisabled: false, small: [] });
+  assert.deepEqual(homeActions({ groupCount: 0, hasHomeTrip: false, hasCover: false }), { primary: 'createFirstGroup', tripIndex: -1, createTripTarget: 'none', showCoverAdd: false, createTripDisabled: false, addExpenseDisabled: false, small: [], whoPays: null });
   assert.equal(homeActions({ groupCount: 1, hasHomeTrip: true, hasCover: false }).createTripTarget, 'pick'); // 261224_62: 1개여도 시트
   assert.equal(homeActions({ groupCount: 1, hasHomeTrip: true, hasCover: false }).showCoverAdd, true);
   assert.equal(homeActions({ groupCount: 3, hasHomeTrip: true, hasCover: true }).createTripTarget, 'pick');
   assert.equal(homeActions({ groupCount: 3, hasHomeTrip: true, hasCover: true }).showCoverAdd, false);
 });
 
-test('홈 긴 버튼(261223 §10-1): 여행 중이면 그 여행의 지출 추가 + 정산·사진 넣기·내기', () => {
+test('홈 긴 버튼(261223 §10-1): 여행 중이면 그 여행의 지출 추가 + 정산·사진 넣기 (261225_66a: 누가 쏠까는 한 줄로 빠짐)', () => {
   const planned = { phase: 'planned', settled: false, expenseCount: 0 };
   const ended = { phase: 'ended', settled: false, expenseCount: 2 };
   const live = (expenseCount) => ({ phase: 'inProgress', settled: false, expenseCount });
@@ -129,7 +129,7 @@ test('홈 긴 버튼(261223 §10-1): 여행 중이면 그 여행의 지출 추�
   const one = homeActions({ ...base, trips: [planned, live(0), ended] });
   assert.equal(one.primary, 'addExpense');
   assert.equal(one.tripIndex, 1);
-  assert.deepEqual(smallIds(one), ['openSettlement', 'addPhotos', 'bet']);
+  assert.deepEqual(smallIds(one), ['openSettlement', 'addPhotos']);
   assert.equal(one.small[0].disabled, true);
   assert.equal(homeActions({ ...base, trips: [live(3)] }).small[0].disabled, false);
 
@@ -229,11 +229,12 @@ test('머리줄: 접음·펼침의 화면 동작 버튼(⋯·문자에서 읽기
 test('여행 상세 6번 줄: 상태별 작은 글자 버튼', async () => {
   const { tripDetailRow } = await import('../src/domain/screenActions.ts');
   const rows = [
-    ['예정', { phase: 'planned' }, 'addExpense', ['openSettlement', 'addPhotos', 'bet']],
-    ['예정 시작 뜸', { phase: 'planned', canConfirmStart: true }, 'startTrip', ['addExpense', 'openSettlement', 'addPhotos', 'bet']],
-    ['예정 시작 뜸 + 날짜로 여행 중', { phase: 'planned', canConfirmStart: true, dateInProgress: true }, 'startTrip', ['addExpense', 'openSettlement', 'addPhotos', 'bet', 'endTrip']],
-    ['여행 중', { phase: 'inProgress' }, 'addExpense', ['openSettlement', 'addPhotos', 'bet', 'endTrip']],
-    ['날짜로 여행 중(시작 안 누름)', { phase: 'planned', dateInProgress: true }, 'addExpense', ['openSettlement', 'addPhotos', 'bet', 'endTrip']],
+    // 261225_66a: 예정·시작 대기·여행 중은 '누가 쏠까?'가 버튼 줄 아래 한 줄로 빠짐(betEntry 'row')
+    ['예정', { phase: 'planned' }, 'addExpense', ['openSettlement', 'addPhotos']],
+    ['예정 시작 뜸', { phase: 'planned', canConfirmStart: true }, 'startTrip', ['addExpense', 'openSettlement', 'addPhotos']],
+    ['예정 시작 뜸 + 날짜로 여행 중', { phase: 'planned', canConfirmStart: true, dateInProgress: true }, 'startTrip', ['addExpense', 'openSettlement', 'addPhotos', 'endTrip']],
+    ['여행 중', { phase: 'inProgress' }, 'addExpense', ['openSettlement', 'addPhotos', 'endTrip']],
+    ['날짜로 여행 중(시작 안 누름)', { phase: 'planned', dateInProgress: true }, 'addExpense', ['openSettlement', 'addPhotos', 'endTrip']],
     ['종료 지출 있음', { phase: 'ended' }, 'openSettlement', ['addExpense', 'addPhotos', 'bet']],
     ['종료 0건', { phase: 'ended', expenseCount: 0 }, 'addExpense', ['openSettlement(off)', 'addPhotos', 'bet']],
     ['정산 완료', { phase: 'ended', settled: true }, 'openSettlement', ['addPhotos', 'bet']],
@@ -245,4 +246,67 @@ test('여행 상세 6번 줄: 상태별 작은 글자 버튼', async () => {
     assert.deepEqual(ids(tripDetailRow(actions)), row, `${name} 6번 줄`);
     assert.ok(!tripDetailRow(actions).some((item) => item.id === actions.primary.id), `${name} 채운 버튼과 겹침 없음`);
   }
+});
+
+// 261225_66a "누가 쏠까?" 입구 (구성안 261225_내기입구_시안 1·2절)
+test('누가 쏠까 입구: 여행 상태별 한 줄 / 글자 버튼', async () => {
+  const { tripBetEntry, tripDetailRow } = await import('../src/domain/screenActions.ts');
+  assert.equal(tripBetEntry('planned', false), 'row');
+  assert.equal(tripBetEntry('inProgress', false), 'row');
+  assert.equal(tripBetEntry('ended', false), 'text');
+  assert.equal(tripBetEntry('ended', true), 'text');
+  assert.equal(tripBetEntry('inProgress', true), 'text');
+  const rows = [
+    [{ phase: 'planned' }, 'row'],
+    [{ phase: 'planned', canConfirmStart: true }, 'row'],
+    [{ phase: 'inProgress' }, 'row'],
+    [{ phase: 'ended' }, 'text'],
+    [{ phase: 'ended', settled: true }, 'text'],
+  ];
+  for (const [input, entry] of rows) {
+    const actions = trip(input);
+    assert.equal(actions.betEntry, entry, JSON.stringify(input));
+    // 보일지는 그대로(quick에 bet), 같은 입구가 둘이 되지 않음: 한 줄이면 버튼 줄에 없고 글자 버튼이면 버튼 줄에 있음
+    assert.ok(actions.quick.some((item) => item.id === 'bet'));
+    assert.equal(tripDetailRow(actions).some((item) => item.id === 'bet'), entry === 'text');
+  }
+});
+
+test('누가 쏠까 입구: 홈은 큰 여행 + 참여 중 2명 이상이면 여행 전·중·뒤 같은 자리', () => {
+  const base = { groupCount: 1, hasHomeTrip: true, hasCover: true };
+  const planned = { phase: 'planned', settled: false, expenseCount: 0 };
+  const live = { phase: 'inProgress', settled: false, expenseCount: 2 };
+  const ended = { phase: 'ended', settled: true, expenseCount: 2 };
+  assert.equal(homeActions({ ...base, trips: [planned], homeGroupMemberCount: 3 }).whoPays, 'afterLong');
+  assert.equal(homeActions({ ...base, trips: [ended], homeGroupMemberCount: 2 }).whoPays, 'afterLong');
+  // 여행 중: 정산/사진 넣기 줄 아래
+  assert.equal(homeActions({ ...base, trips: [live], homeGroupMemberCount: 5 }).whoPays, 'afterSmall');
+  // 멤버 수 확인 중이면 보임(설명은 일반 문구)
+  assert.equal(homeActions({ ...base, trips: [planned], homeGroupMemberCount: null }).whoPays, 'afterLong');
+  assert.equal(homeActions({ ...base, trips: [planned] }).whoPays, 'afterLong');
+  // 1명·0명·여행 없음이면 숨김
+  assert.equal(homeActions({ ...base, trips: [live], homeGroupMemberCount: 1 }).whoPays, null);
+  assert.equal(homeActions({ ...base, trips: [planned], homeGroupMemberCount: 0 }).whoPays, null);
+  assert.equal(homeActions({ groupCount: 1, hasHomeTrip: false, hasCover: false, homeGroupMemberCount: 4 }).whoPays, null);
+  assert.equal(homeActions({ groupCount: 0, hasHomeTrip: false, hasCover: false }).whoPays, null);
+  // 작은 버튼 줄에는 더 이상 없음
+  assert.ok(!homeActions({ ...base, trips: [live], homeGroupMemberCount: 5 }).small.some((item) => item.id === 'bet'));
+});
+
+test('누가 쏠까 입구: 이름·설명·읽어 주기 글', async () => {
+  const { WHO_PAYS_NAME, WHO_PAYS_A11Y, whoPaysDescription } = await import('../src/domain/screenActions.ts');
+  assert.equal(WHO_PAYS_NAME, '누가 쏠까?');
+  assert.equal(WHO_PAYS_A11Y, '누가 쏠까, 게임으로 커피 살 사람 뽑기');
+  assert.equal(whoPaysDescription({ place: 'trip' }), '룰렛, 사다리로 커피 살 사람 뽑기');
+  assert.equal(whoPaysDescription({ place: 'trip', wide: true }), '커피 살 사람 뽑는 게임');
+  assert.equal(whoPaysDescription({ place: 'home', groupName: '대학 동기', memberCount: 5 }), '대학 동기 5명 중 커피 살 사람 뽑기');
+  assert.equal(whoPaysDescription({ place: 'home', groupName: '대학 동기', memberCount: null }), '커피 살 사람 뽑는 게임');
+});
+
+test('누가 쏠까 입구: App.tsx에 보이는 "내기" 글자·읽어 주기가 남지 않음', async () => {
+  const { readFileSync } = await import('node:fs');
+  const app = readFileSync(new URL('../App.tsx', import.meta.url), 'utf8');
+  assert.ok(!/label="내기"|'내기 하기'|"내기 하기"|label: '내기'|bet: '내기/.test(app));
+  assert.match(app, /<WhoPaysEntry/);
+  assert.match(app, /openTripBet\('home'\)/);
 });

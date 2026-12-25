@@ -266,6 +266,23 @@ export const BET = {
   rowGap: 22,
 } as const;
 
+/** 261225_66a "누가 쏠까?" 한 줄 입구 (구성안 261225_내기입구_시안 1절 "가의 치수"). 색은 selected·ink·muted, 밤 그림 판은 BET_PLATE */
+export const WHO_PAYS = {
+  /** 여행 상세: 버튼 줄 아래 12 / 홈: 긴 버튼 아래 16, 작은 버튼 줄 아래 4 */
+  tripTop: 12,
+  homeTop: 16,
+  homeTopAfterSmall: 4,
+  minHeight: 72,
+  radius: 14,
+  padLeft: 14,
+  padRight: 12,
+  padY: 10,
+  /** 준비 화면 카드 그림(BET.cardArt 70)을 66%로 */
+  artScale: 0.66,
+  gap: 14,
+  chevron: 20,
+} as const;
+
 /** 규격 4-10·4-11·5·8-15·8-17 로그인·앱 전체 상태 (작업지시 261222_54c) */
 export const STATE = {
   /** 토스트: 탭바·버튼 줄 위 16, 알약 모서리 26, 높이 48, 좌우 22, 2.6초 + 사라짐 .25초 */

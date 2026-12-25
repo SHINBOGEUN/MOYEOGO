@@ -56,7 +56,7 @@ import { photoDateEditorToast } from './src/domain/photoDateSheet';
 import { BErrorState, BLoadingGate, BSkeleton, BottomFade, ExpenseDetailSheet, InlineBand, NumberPad, PhotoOrSky, Pill, SkyBand, TopShade, applyPadKey, topShadeHeight, useInputFont, useKeyboardShown } from './src/components/BParts';
 import { BAvatar, BCheckRow, BEmpty, BIconButton, BListRow, BSectionHead, BSheet, BSwitchRow } from './src/components/BForm';
 import { expenseSplitLine, homeHeadline, memberPaidUsed, perPersonLine, remainderLine, settledOnLine, settlementNoteLine, transferProgressLine, tripPeopleLine, withSubject, tripCountLine, tripStatusWord, migrationProgress, statusBarStyleFor, type PhotoUnderStatusBar } from './src/domain/bScreens';
-import { AMOUNT_MIN_SIZE, B_RADIUS, FORM, GROUP, LAYOUT, NOTE, PHOTO, ROW, SPACE, STATE, TAB, typeStyle } from './src/theme/typography';
+import { AMOUNT_MIN_SIZE, B_RADIUS, FORM, GROUP, LAYOUT, NOTE, PHOTO, ROW, SPACE, STATE, TAB, WHO_PAYS, typeStyle } from './src/theme/typography';
 import { FaceStack, FadePhoto, GroupPickSheet, MemberSheet, type FacePerson } from './src/components/GroupParts';
 import { captionView } from './src/domain/photoNoteView';
 import { EMPTY_GROUP_HERO, faceRowLabel, groupTripRow, heroAccessibilityLabel, heroPhotoHeight, heroView, isPhotoReadable, orderGroupTrips } from './src/domain/groupDetailView';
@@ -72,7 +72,8 @@ import { GlassButton, GlassPill, GlassToggle, useGlassButtonTextColor, useReduce
 import { GlassHeaderBand, useHeaderBandScroll } from './src/components/GlassHeaderBand';
 import { MoreButton, MoreSheet, PrimaryAction, QuickActionRow, SmallAction, useWideColumnInset, type MoreSheetItem, type QuickAction } from './src/components/ScreenActions';
 import { ACTION } from './src/components/actionTokens';
-import { groupDetailActions, groupsListActions, headerButtons, homeActions, settlementBarActions, tripDetailActions, tripDetailRow, type HeaderButtonId, type HomeTripState } from './src/domain/screenActions';
+import { WHO_PAYS_A11Y, WHO_PAYS_NAME, groupDetailActions, groupsListActions, headerButtons, homeActions, settlementBarActions, tripDetailActions, tripDetailRow, whoPaysDescription, type HeaderButtonId, type HomeTripState } from './src/domain/screenActions';
+import { WhoPaysEntry } from './src/components/WhoPaysEntry';
 import { GlassPrefsProvider, useGlassPrefs } from './src/theme/GlassPrefs';
 import { getTripCoverPhoto } from './src/domain/tripCoverPhoto';
 import { parseTripDateRange, type EditableTripDetails } from './src/domain/tripEditing';
@@ -728,7 +729,7 @@ function AppContent() {
   const expenseReturnScreen = useRef<'trip' | 'home'>('trip');
   const tripBetReturnScreen = useRef<'trip' | 'home'>('trip');
   // 여행 내기(261222_33): 머리줄 제목은 내기 화면 단계별, 뒤로는 내기 화면이 먼저 처리(진행·결과 → 준비)
-  const [tripBetTitle, setTripBetTitle] = useState('내기 하기');
+  const [tripBetTitle, setTripBetTitle] = useState(WHO_PAYS_NAME);
   const tripBetBack = useRef<(() => boolean) | null>(null);
   const registerTripBetBack = useCallback((handler: (() => boolean) | null) => { tripBetBack.current = handler; }, []);
   // 내기 준비 화면의 시작 막대(아래 고정, 구성안 여행내기 v2 §2). 스크롤 밖에 띄운다
@@ -6018,9 +6019,13 @@ function AppContent() {
       <PrimaryAction label={settlementChecking === 'markComplete' ? '확인 중…' : '정산 완료 처리'} tone="success" busy={settlementChecking === 'markComplete'} onPress={() => updateSettlementStatus(!trip.settledAt)} style={[styles.bBarLong, twoColumn && styles.bBarLongTwoColumn]} />
     ) : null}
   </View> : null;
+  // 261224_62 멤버 수(참여 중인 사람만). 확인 중·불가면 수 없이 (261225_66a: 홈 입구도 씀 → homeButtons 위로)
+  const memberCountKnown = !authUser || remoteGroupSnapshotState === 'ready';
+  const activeMembersOf = (item: Group) => item.members.filter((member) => isMemberActiveForDisplay(member.id, remoteMemberStatuses[item.id]?.[member.id], Boolean(authUser)));
   // 261222_45: 홈·모임 상세·여행 상세의 주 버튼·빠른 메뉴·⋯ 시트. 보일지 규칙은 src/domain/screenActions.ts, 동작·확인창은 기존 함수 그대로
   const homeButtons = homeActions({ groupCount: groups.length, hasHomeTrip: Boolean(homeTripRecord), hasCover: Boolean(homeTripCoverPhoto), createTripBlocked: tripSaving || (Boolean(authUser) && remoteGroupSnapshotState !== 'ready'),
-    trips: homeTripIndex >= 0 ? [homeTripStates[homeTripIndex]] : [], addExpenseBlocked: expenseDraftBusy });
+    trips: homeTripIndex >= 0 ? [homeTripStates[homeTripIndex]] : [], addExpenseBlocked: expenseDraftBusy,
+    homeGroupMemberCount: homeTripRecord && memberCountKnown ? activeMembersOf(homeTripRecord.group).length : null });
   const groupButtons = screen === 'group' && group ? groupDetailActions({
     canEditGroup,
     isGroupOwner,
@@ -6045,7 +6050,7 @@ function AppContent() {
     setSettlementReturnScreen('trip');
     setScreen('settlement');
   };
-  const openTripBet = (returnTo: 'trip' | 'home' = 'trip') => { tripBetReturnScreen.current = returnTo; setTripBetTitle('내기 하기'); setScreen('trip-bet'); };
+  const openTripBet = (returnTo: 'trip' | 'home' = 'trip') => { tripBetReturnScreen.current = returnTo; setTripBetTitle(WHO_PAYS_NAME); setScreen('trip-bet'); };
   // 261224_64 규격 8-2: 6번 줄(작은 글자 버튼) = tripDetailRow(조건은 tripDetailActions 그대로, 자리만 바꿈)
   const tripRowItems: QuickAction[] = (tripButtons ? tripDetailRow(tripButtons) : []).map((item): QuickAction => {
     switch (item.id) {
@@ -6053,10 +6058,12 @@ function AppContent() {
       case 'openSettlement': return { key: item.id, label: '정산 보기', icon: 'calc', onPress: openSettlementFromTrip, disabled: item.disabled, disabledHint: settlementLockedHint };
       case 'addPhotos': return { key: item.id, label: '사진 넣기', icon: 'photo', onPress: () => tripPhotosControl.current?.addPhotos() };
       case 'endTrip': return { key: item.id, label: '여행 종료', icon: 'flag', onPress: changeTripPhase };
-      default: return { key: item.id, label: '내기', icon: 'dice', onPress: () => openTripBet() };
+      default: return { key: item.id, label: WHO_PAYS_NAME, icon: 'dice', onPress: () => openTripBet() };
     }
   });
-  const tripRowA11y: Record<string, string> = { addPhotos: '사진 추가', bet: '내기 하기' };
+  const tripRowA11y: Record<string, string> = { addPhotos: '사진 추가', bet: WHO_PAYS_A11Y };
+  // 261225_66a: 예정·시작 대기·여행 중이면 버튼 줄 아래 설명 있는 한 줄(보일지는 quick의 'bet' 그대로)
+  const showTripWhoPaysRow = Boolean(tripButtons && tripButtons.betEntry === 'row' && tripButtons.quick.some((item) => item.id === 'bet'));
   // 쓴 돈 옆 채운 버튼과 따라오는 버튼(머리줄)은 이 함수 하나 → 같은 글자·상태·동작
   const renderTripPrimary = (primary: NonNullable<typeof tripButtons>['primary'], inHeader = false) => {
     if (!group || !trip) return null;
@@ -6105,8 +6112,6 @@ function AppContent() {
     }
   };
   // 261224_62 규격 4-4·8-1·8-4·8-6: 멤버 수(참여 중인 사람만)·겹친 얼굴. 확인 중·불가면 수와 얼굴 없이
-  const memberCountKnown = !authUser || remoteGroupSnapshotState === 'ready';
-  const activeMembersOf = (item: Group) => item.members.filter((member) => isMemberActiveForDisplay(member.id, remoteMemberStatuses[item.id]?.[member.id], Boolean(authUser)));
   const myMemberIdIn = (item: Group) => authUser ? currentMemberIdForTrip(item.id, remoteMemberAccounts, authUser.id) : item.ownerMemberId ?? item.members[0]?.id;
   const facePeopleOf = (item: Group): FacePerson[] => {
     const mine = myMemberIdIn(item);
@@ -6691,7 +6696,7 @@ function AppContent() {
                 {/* 261224_62 규격 8-1-3: "{모임 이름} · 멤버 N명"(확인 중·불가면 모임 이름만). 내 여행 줄에는 넣지 않음 */}
                 {homeTripRecord ? <Text style={[styles.bHomeGroupLine, styles.bTextLeft]} numberOfLines={2}>{groupWithMembers(homeTripRecord.group)}</Text> : null}
                 {/* 261222_45 조건 그대로: 모임 0개 → 첫 모임 만들기, 1개 → 그 모임으로 여행 만들기, 2개 이상 → 모임 고르기 시트 */}
-                {/* 261223 §10-1: 여행 중이면 그 여행의 "지출 추가"(입력 화면 바로) + 정산·사진 넣기·내기. 조건은 여행 상세와 같음(homeActions) */}
+                {/* 261223 §10-1: 여행 중이면 그 여행의 "지출 추가"(입력 화면 바로) + 정산·사진 넣기. 조건은 여행 상세와 같음(homeActions) */}
                 {homeButtons.primary === 'addExpense' && homeTripRecord
                   ? <PrimaryAction label="지출 추가" disabled={homeButtons.addExpenseDisabled} style={styles.bLong} onPress={() => startAddExpenseIn(homeTripRecord.group, homeTripRecord.trip, undefined, 'home')} />
                   : homeButtons.primary === 'createFirstGroup'
@@ -6704,12 +6709,17 @@ function AppContent() {
                     {homeButtons.small.map((item) => item.id === 'openSettlement'
                       ? <SmallAction key={item.id} label="정산" accessibilityLabel="정산 보기" accessibilityHint={settlementLockedHint} disabled={item.disabled} floating={false}
                         onPress={() => { if (homeTripRecord.trip.expenses.length === 0) return; openTrip(homeTripRecord.group.id, homeTripRecord.trip.id); setSettlementReturnScreen('home'); setScreen('settlement'); }} />
-                      : item.id === 'addPhotos'
-                        ? <SmallAction key={item.id} label="사진 넣기" accessibilityLabel="사진 추가" floating={false}
-                          onPress={() => { homePhotoAddPending.current = true; openTrip(homeTripRecord.group.id, homeTripRecord.trip.id); }} />
-                        : <SmallAction key={item.id} label="내기" accessibilityLabel="내기 하기" floating={false}
-                          onPress={() => { openTrip(homeTripRecord.group.id, homeTripRecord.trip.id); openTripBet('home'); }} />)}
+                      : <SmallAction key={item.id} label="사진 넣기" accessibilityLabel="사진 추가" floating={false}
+                        onPress={() => { homePhotoAddPending.current = true; openTrip(homeTripRecord.group.id, homeTripRecord.trip.id); }} />)}
                   </View>
+                ) : null}
+                {/* 261225_66a: "누가 쏠까?" 한 줄 — 큰 여행 + 참여 중 2명 이상이면 여행 전·중·뒤 같은 자리. 뒤로 = 홈(openTripBet('home')) */}
+                {homeButtons.whoPays && homeTripRecord ? (
+                  <WhoPaysEntry
+                    description={whoPaysDescription({ place: 'home', groupName: homeTripRecord.group.name, memberCount: memberCountKnown ? activeMembersOf(homeTripRecord.group).length : null })}
+                    style={homeButtons.whoPays === 'afterSmall' ? styles.whoPaysHomeAfterSmall : styles.whoPaysHome}
+                    onPress={() => { openTrip(homeTripRecord.group.id, homeTripRecord.trip.id); openTripBet('home'); }}
+                  />
                 ) : null}
                 {homeButtons.showCoverAdd && homeTripRecord ? (
                   <SmallAction label="표지 사진 추가" floating={false} onPress={() => openTrip(homeTripRecord.group.id, homeTripRecord.trip.id)} />
@@ -7278,6 +7288,11 @@ function AppContent() {
                       <SmallAction key={item.key} label={item.label} accessibilityLabel={tripRowA11y[item.key]} floating={false} disabled={item.disabled} accessibilityHint={item.disabledHint} onPress={item.onPress} style={styles.bTripRowButton} />
                     ))}
                   </View>
+                </View>
+              ) : null}
+              {showTripWhoPaysRow ? (
+                <View style={[bColumn, styles.whoPaysTrip]}>
+                  <WhoPaysEntry description={whoPaysDescription({ place: 'trip', wide: twoColumn })} onPress={() => openTripBet()} />
                 </View>
               ) : null}
               {trip.settledAt ? <Text style={[styles.bRowSmall, styles.bTripLock, bColumn]}>정산이 끝나 지출은 잠겼어요. 고치려면 정산 결과에서 '정산 다시 열기'</Text> : null}
@@ -9277,6 +9292,10 @@ const createAppStyles = (t: Theme) => StyleSheet.create({
   bTripJump: { flexDirection: 'row', alignItems: 'center', columnGap: 2 },
   bTripFilledStacked: { marginTop: TAB.spendWrapTop },
   bTripRowWrap: { marginTop: TAB.detailRowTop },
+  // 261225_66a "누가 쏠까?" 한 줄 자리 (WHO_PAYS)
+  whoPaysTrip: { marginTop: WHO_PAYS.tripTop },
+  whoPaysHome: { marginTop: WHO_PAYS.homeTop },
+  whoPaysHomeAfterSmall: { marginTop: WHO_PAYS.homeTopAfterSmall },
   bTripRow6: { flexDirection: 'row', flexWrap: 'wrap', marginLeft: -TAB.detailRowPadX },
   bTripRowButton: { paddingHorizontal: TAB.detailRowPadX },
   bTripLock: { marginTop: TAB.detailLockTop },

@@ -31,7 +31,18 @@ export type TripActions = {
   showListAdd: boolean;
   /** 지출 줄 수정·삭제 버튼 (261222_46: 정산 완료면 숨김. 앱·서버 막는 코드는 그대로) */
   showExpenseRowActions: boolean;
+  /**
+   * 261225_66a "누가 쏠까?" 입구 모양 (quick에 'bet'이 있을 때만 의미). 보일지 조건은 quick 그대로.
+   * 'row' = 버튼 줄 아래 설명 있는 한 줄(예정·시작 대기·여행 중), 'text' = 버튼 줄 글자 버튼(종료·정산 완료)
+   */
+  betEntry: TripBetEntry;
 };
+
+export type TripBetEntry = 'row' | 'text';
+/** 261225_66a: 종료·정산 완료 = 글자 버튼(지난 여행은 사진이 먼저), 그 밖 = 한 줄 */
+export function tripBetEntry(phase: TripPhase, settled: boolean): TripBetEntry {
+  return settled || phase === 'ended' ? 'text' : 'row';
+}
 
 export function tripDetailActions(input: TripActionInput): TripActions {
   const { phase, settled, expenseCount, canConfirmStart, canDeleteTrip, dateInProgress = false } = input;
@@ -63,16 +74,17 @@ export function tripDetailActions(input: TripActionInput): TripActions {
   if (canDeleteTrip) sheet.push({ id: 'deleteTrip', danger: true });
 
   const showListAdd = expenseCount > 0 && !settled && primary.id !== 'addExpense';
-  return { primary, quick, sheet, showListAdd, showExpenseRowActions: !settled };
+  return { primary, quick, sheet, showListAdd, showExpenseRowActions: !settled, betEntry: tripBetEntry(phase, settled) };
 }
 
 /**
- * 261224_64 규격 8-2: 여행 상세 6번 줄(작은 글자 버튼) 순서 — 지출 추가, 정산 보기, 사진 넣기, 내기, 여행 종료.
+ * 261224_64 규격 8-2: 여행 상세 6번 줄(작은 글자 버튼) 순서 — 지출 추가, 정산 보기, 사진 넣기, 누가 쏠까?, 여행 종료.
+ * 261225_66a: '누가 쏠까?'는 betEntry가 'text'일 때만 이 줄에(한 줄 입구일 땐 빠짐 → 같은 입구 둘 금지).
  * 조건은 tripDetailActions 그대로: quick 항목 + 옛 "목록 제목 아래 지출 추가"(showListAdd)가 이 줄로 옮겨 옴. 사진 넣기는 늘.
  * 쓴 돈 옆 채운 버튼(primary)과 같은 동작은 이 줄에 다시 넣지 않는다.
  */
 export type TripRowId = 'addExpense' | 'openSettlement' | 'addPhotos' | 'bet' | 'endTrip';
-export function tripDetailRow(actions: Pick<TripActions, 'primary' | 'quick' | 'showListAdd'>): ActionItem<TripRowId>[] {
+export function tripDetailRow(actions: Pick<TripActions, 'primary' | 'quick' | 'showListAdd'> & { betEntry?: TripBetEntry }): ActionItem<TripRowId>[] {
   const quick = (id: TripActionId) => actions.quick.find((item) => item.id === id);
   const row: ActionItem<TripRowId>[] = [];
   const add = quick('addExpense');
@@ -81,7 +93,7 @@ export function tripDetailRow(actions: Pick<TripActions, 'primary' | 'quick' | '
   const settlement = quick('openSettlement');
   if (settlement && actions.primary.id !== 'openSettlement') row.push(settlement as ActionItem<TripRowId>);
   row.push({ id: 'addPhotos' });
-  if (quick('bet')) row.push({ id: 'bet' });
+  if (quick('bet') && actions.betEntry !== 'row') row.push({ id: 'bet' });
   if (quick('endTrip')) row.push({ id: 'endTrip' });
   return row;
 }
@@ -124,7 +136,7 @@ export function groupDetailActions(input: GroupActionInput): GroupActions {
 // ── 홈 ──
 /** 홈이 보는 여행 하나의 상태 (getTripRecords 순서 그대로 받는다) */
 export type HomeTripState = { phase: TripPhase; settled: boolean; expenseCount: number };
-export type HomeSmallId = 'openSettlement' | 'addPhotos' | 'bet';
+export type HomeSmallId = 'openSettlement' | 'addPhotos';
 
 export type HomeActions = {
   /** 261223 사용자 결정(B안 규격 §10-1): 여행 중인 여행이 있으면 "지출 추가" */
@@ -138,8 +150,13 @@ export type HomeActions = {
   createTripDisabled: boolean;
   /** 지출 추가 비활성(여행 상세 "지출 추가"와 같은 조건) */
   addExpenseDisabled: boolean;
-  /** 긴 버튼 아래 작은 글자 버튼 (여행 중일 때만): 정산·사진 넣기·내기. 보일지·비활성은 tripDetailActions 그대로 */
+  /** 긴 버튼 아래 작은 글자 버튼 (여행 중일 때만): 정산·사진 넣기. 보일지·비활성은 tripDetailActions 그대로 */
   small: ActionItem<HomeSmallId>[];
+  /**
+   * 261225_66a "누가 쏠까?" 한 줄: 홈 큰 여행이 있고 그 모임 참여 중 멤버 2명 이상(확인 중이면 보임)이면
+   * 여행 전·중·다녀온 뒤 모두 같은 자리. 'afterLong' = 긴 버튼 아래, 'afterSmall' = 작은 버튼 줄 아래, null = 숨김
+   */
+  whoPays: 'afterLong' | 'afterSmall' | null;
 };
 
 /** 여행 상세가 "여행 중"이라고 보여 주는 여행 중 순서상 첫째 (없으면 -1) */
@@ -154,6 +171,8 @@ export function homeActions(input: {
   createTripBlocked?: boolean;
   trips?: readonly HomeTripState[];
   addExpenseBlocked?: boolean;
+  /** 홈 큰 여행 모임의 참여 중 멤버 수. null/없음 = 확인 중 */
+  homeGroupMemberCount?: number | null;
 }): HomeActions {
   const { groupCount } = input;
   const trips = input.trips ?? [];
@@ -164,8 +183,9 @@ export function homeActions(input: {
     const settlement = detail.quick.find((item) => item.id === 'openSettlement');
     if (settlement) small.push({ id: 'openSettlement', disabled: settlement.disabled });
     small.push({ id: 'addPhotos' });
-    if (detail.quick.some((item) => item.id === 'bet')) small.push({ id: 'bet' });
   }
+  const memberCount = input.homeGroupMemberCount ?? null;
+  const whoPays = input.hasHomeTrip && (memberCount === null || memberCount >= 2) ? (small.length > 0 ? 'afterSmall' : 'afterLong') : null;
   return {
     primary: groupCount === 0 ? 'createFirstGroup' : active >= 0 ? 'addExpense' : 'createTrip',
     tripIndex: active >= 0 ? active : trips.length > 0 || input.hasHomeTrip ? 0 : -1,
@@ -174,7 +194,19 @@ export function homeActions(input: {
     createTripDisabled: groupCount > 0 && Boolean(input.createTripBlocked),
     addExpenseDisabled: active >= 0 && Boolean(input.addExpenseBlocked),
     small,
+    whoPays,
   };
+}
+
+// ── 261225_66a "누가 쏠까?" 입구 글 (구성안 261225_내기입구_시안 1·2절) ──
+export const WHO_PAYS_NAME = '누가 쏠까?';
+export const WHO_PAYS_A11Y = '누가 쏠까, 게임으로 커피 살 사람 뽑기';
+/** 설명 한 줄. 여행 상세: 접음 "룰렛, 사다리로 …" / 펼침 "… 뽑는 게임". 홈: "<모임> N명 중 …", 수 모르면 "… 뽑는 게임" */
+export function whoPaysDescription(input: { place: 'trip' | 'home'; wide?: boolean; groupName?: string; memberCount?: number | null }): string {
+  const generic = '커피 살 사람 뽑는 게임';
+  if (input.place === 'trip') return input.wide ? generic : '룰렛, 사다리로 커피 살 사람 뽑기';
+  const count = input.memberCount ?? null;
+  return count !== null && input.groupName ? `${input.groupName} ${count}명 중 커피 살 사람 뽑기` : generic;
 }
 
 // ── 폴드 펼침 가운데 열 (원칙 12): 폭 wideMinWidth 이상이면 최대 wideMaxWidth 가운데, 양옆 여백을 돌려준다 ──

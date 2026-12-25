@@ -27,7 +27,10 @@ test('준비 화면 제목·설명·카드 설명·시작 버튼 문구', () => 
 test('시작 버튼 위 요약', () => {
   assert.equal(betStartSummary('커피', 1, 5), '커피 살 사람 1명, 5명 중에서');
   assert.equal(betStartSummary('점심', 2, 8), '점심 살 사람 2명, 8명 중에서');
-  assert.equal(betStartSummary('커피', 1, 1), '커피 살 사람 -명, 1명 중에서');
+  // 66c L1: 2명 미만이면 "-명, 1명 중에서" 대신 안내
+  assert.equal(betStartSummary('커피', 1, 1), '2명 이상 골라 주세요');
+  assert.equal(betStartSummary('커피', 1, 0), '2명 이상 골라 주세요');
+  assert.equal(betStartSummary('', 1, 1), '2명 이상 골라 주세요');
   assert.equal(betStartSummary('', 1, 5), '무엇을 살지 적어 주세요');
 });
 
@@ -56,4 +59,14 @@ test('화면 코드: 최대 N명은 못 고를 때만, 그림은 여백까지 �
   assert.match(src, /cardArt: \{[^}]*marginHorizontal: -BET\.cardPad/);
   assert.match(src, /phase === 'prepare' \? BET_SETUP_TITLE/);
   assert.doesNotMatch(src, /내기 하기/);
+});
+
+test('준비 화면(66c): 상한 안내는 지금 인원 기준만, 2명 미만 안내는 한 곳, 체크 뒤 불투명 원', async () => {
+  const { readFileSync } = await import('node:fs');
+  const src = readFileSync(new URL('../src/components/tripBet/TripBetScreen.tsx', import.meta.url), 'utf8');
+  // 예전 notice 상태(누른 때 글이 8명 이하로 줄어도 남던 것)가 없다
+  assert.ok(!/setNotice|notice \?\?/.test(src));
+  assert.match(src, /\{limitNotice \? <Text[^>]*>\{limitNotice\}<\/Text> : null\}/);
+  assert.match(src, /startBlocker && count >= 2/);
+  assert.match(src, /cardCheck: \{[^}]*backgroundColor: t\.selected/);
 });

@@ -153,7 +153,7 @@ export type HomeActions = {
   /** 긴 버튼 아래 작은 글자 버튼 (여행 중일 때만): 정산·사진 넣기. 보일지·비활성은 tripDetailActions 그대로 */
   small: ActionItem<HomeSmallId>[];
   /**
-   * 261225_66a "누가 쏠까?" 한 줄: 홈 큰 여행이 있고 그 모임 참여 중 멤버 2명 이상(확인 중이면 보임)이면
+   * 261225_66a "누가 쏠까?" 한 줄: 홈 큰 여행이 있고 그 모임 게임 참가자 후보(getBetCandidates, 준비 화면과 같은 수) 2명 이상이면
    * 여행 전·중·다녀온 뒤 모두 같은 자리. 'afterLong' = 긴 버튼 아래, 'afterSmall' = 작은 버튼 줄 아래, null = 숨김
    */
   whoPays: 'afterLong' | 'afterSmall' | null;
@@ -171,8 +171,8 @@ export function homeActions(input: {
   createTripBlocked?: boolean;
   trips?: readonly HomeTripState[];
   addExpenseBlocked?: boolean;
-  /** 홈 큰 여행 모임의 참여 중 멤버 수. null/없음 = 확인 중 */
-  homeGroupMemberCount?: number | null;
+  /** 261225_66c 홈 큰 여행 모임의 게임 참가자 후보 수 = getBetCandidates(...).length (준비 화면과 같은 기준, 기기에만 있는 모임 포함). 없음 = 0 */
+  homeBetCandidateCount?: number;
 }): HomeActions {
   const { groupCount } = input;
   const trips = input.trips ?? [];
@@ -184,8 +184,7 @@ export function homeActions(input: {
     if (settlement) small.push({ id: 'openSettlement', disabled: settlement.disabled });
     small.push({ id: 'addPhotos' });
   }
-  const memberCount = input.homeGroupMemberCount ?? null;
-  const whoPays = input.hasHomeTrip && (memberCount === null || memberCount >= 2) ? (small.length > 0 ? 'afterSmall' : 'afterLong') : null;
+  const whoPays = input.hasHomeTrip && (input.homeBetCandidateCount ?? 0) >= 2 ? (small.length > 0 ? 'afterSmall' : 'afterLong') : null;
   return {
     primary: groupCount === 0 ? 'createFirstGroup' : active >= 0 ? 'addExpense' : 'createTrip',
     tripIndex: active >= 0 ? active : trips.length > 0 || input.hasHomeTrip ? 0 : -1,
@@ -207,6 +206,17 @@ export function whoPaysDescription(input: { place: 'trip' | 'home'; wide?: boole
   if (input.place === 'trip') return input.wide ? generic : '룰렛, 사다리로 커피 살 사람 뽑기';
   const count = input.memberCount ?? null;
   return count !== null && input.groupName ? `${input.groupName} ${count}명 중 커피 살 사람 뽑기` : generic;
+}
+
+/**
+ * 261225_66c 홈 "누가 쏠까?" 입구 글·읽어 주기. candidateCount = getBetCandidates(...).length(준비 화면 "누가 N명"과 같은 수),
+ * shownMemberCount = 위 줄 "멤버 N명"(null = 수를 안 보여 줌). 두 수가 다르면(초대 대기자 포함 등) 수를 빼고 "<모임>에서 …".
+ */
+export function homeWhoPaysText(input: { groupName: string; candidateCount: number; shownMemberCount: number | null }): { description: string; accessibilityLabel: string } {
+  const description = input.shownMemberCount === input.candidateCount
+    ? `${input.groupName} ${input.candidateCount}명 중 커피 살 사람 뽑기`
+    : `${input.groupName}에서 커피 살 사람 뽑기`;
+  return { description, accessibilityLabel: `누가 쏠까, ${description}` };
 }
 
 // ── 폴드 펼침 가운데 열 (원칙 12): 폭 wideMinWidth 이상이면 최대 wideMaxWidth 가운데, 양옆 여백을 돌려준다 ──

@@ -119,10 +119,12 @@ export const BET_START_LABEL: Record<BetGameKey, string> = {
   draw: '제비 뽑기',
 };
 
-/** 시작 버튼 위 요약: "커피 살 사람 1명, 5명 중에서". 무엇을 살지 비었으면 안내만 */
+/** 시작 버튼 위 요약: "커피 살 사람 1명, 5명 중에서". 2명 미만이면 "2명 이상 골라 주세요"(261225_66c L1), 무엇을 살지 비었으면 안내만 */
+export const BET_SUMMARY_NEED_TWO = '2명 이상 골라 주세요';
 export function betStartSummary(itemName: string, winnerCount: number, count: number): string {
+  if (count < 2) return BET_SUMMARY_NEED_TWO;
   if (!itemName) return '무엇을 살지 적어 주세요';
-  return `${itemName} 살 사람 ${count >= 2 ? winnerCount : '-'}명, ${count}명 중에서`;
+  return `${itemName} 살 사람 ${winnerCount}명, ${count}명 중에서`;
 }
 
 /**

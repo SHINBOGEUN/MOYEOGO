@@ -72,7 +72,7 @@ import { GlassButton, GlassPill, GlassToggle, useGlassButtonTextColor, useReduce
 import { GlassHeaderBand, useHeaderBandScroll } from './src/components/GlassHeaderBand';
 import { MoreButton, MoreSheet, PrimaryAction, QuickActionRow, SmallAction, useWideColumnInset, type MoreSheetItem, type QuickAction } from './src/components/ScreenActions';
 import { ACTION } from './src/components/actionTokens';
-import { WHO_PAYS_A11Y, WHO_PAYS_NAME, groupDetailActions, groupsListActions, headerButtons, homeActions, settlementBarActions, tripDetailActions, tripDetailRow, whoPaysDescription, type HeaderButtonId, type HomeTripState } from './src/domain/screenActions';
+import { WHO_PAYS_A11Y, WHO_PAYS_NAME, groupDetailActions, groupsListActions, headerButtons, homeActions, homeWhoPaysText, settlementBarActions, tripDetailActions, tripDetailRow, whoPaysDescription, type HeaderButtonId, type HomeTripState } from './src/domain/screenActions';
 import { WhoPaysEntry } from './src/components/WhoPaysEntry';
 import { GlassPrefsProvider, useGlassPrefs } from './src/theme/GlassPrefs';
 import { getTripCoverPhoto } from './src/domain/tripCoverPhoto';
@@ -6022,10 +6022,12 @@ function AppContent() {
   // 261224_62 멤버 수(참여 중인 사람만). 확인 중·불가면 수 없이 (261225_66a: 홈 입구도 씀 → homeButtons 위로)
   const memberCountKnown = !authUser || remoteGroupSnapshotState === 'ready';
   const activeMembersOf = (item: Group) => item.members.filter((member) => isMemberActiveForDisplay(member.id, remoteMemberStatuses[item.id]?.[member.id], Boolean(authUser)));
+  // 261225_66c M1: 홈 입구 보일지·수는 준비 화면 참가자(getBetCandidates)와 같은 기준(초대 대기 포함, 기기에만 있는 모임 포함)
+  const homeBetCandidateCount = homeTripRecord ? getBetCandidates(homeTripRecord.group.members, remoteMemberStatuses[homeTripRecord.group.id]).length : 0;
   // 261222_45: 홈·모임 상세·여행 상세의 주 버튼·빠른 메뉴·⋯ 시트. 보일지 규칙은 src/domain/screenActions.ts, 동작·확인창은 기존 함수 그대로
   const homeButtons = homeActions({ groupCount: groups.length, hasHomeTrip: Boolean(homeTripRecord), hasCover: Boolean(homeTripCoverPhoto), createTripBlocked: tripSaving || (Boolean(authUser) && remoteGroupSnapshotState !== 'ready'),
     trips: homeTripIndex >= 0 ? [homeTripStates[homeTripIndex]] : [], addExpenseBlocked: expenseDraftBusy,
-    homeGroupMemberCount: homeTripRecord && memberCountKnown ? activeMembersOf(homeTripRecord.group).length : null });
+    homeBetCandidateCount: homeBetCandidateCount });
   const groupButtons = screen === 'group' && group ? groupDetailActions({
     canEditGroup,
     isGroupOwner,
@@ -6714,15 +6716,21 @@ function AppContent() {
                   </View>
                 ) : null}
                 {/* 261225_66a: "누가 쏠까?" 한 줄 — 큰 여행 + 참여 중 2명 이상이면 여행 전·중·뒤 같은 자리. 뒤로 = 홈(openTripBet('home')) */}
-                {homeButtons.whoPays && homeTripRecord ? (
-                  <WhoPaysEntry
-                    description={whoPaysDescription({ place: 'home', groupName: homeTripRecord.group.name, memberCount: memberCountKnown ? activeMembersOf(homeTripRecord.group).length : null })}
+                {homeButtons.whoPays && homeTripRecord ? (() => {
+                  // 261225_66c M1·L5: 위 줄 "멤버 N명"과 수가 다르면 수 없이 "<모임>에서 …", 읽어 주기도 같은 글
+                  const whoPaysText = homeWhoPaysText({ groupName: homeTripRecord.group.name, candidateCount: homeBetCandidateCount, shownMemberCount: memberCountKnown ? activeMembersOf(homeTripRecord.group).length : null });
+                  return <WhoPaysEntry
+                    description={whoPaysText.description}
+                    accessibilityLabel={whoPaysText.accessibilityLabel}
                     style={homeButtons.whoPays === 'afterSmall' ? styles.whoPaysHomeAfterSmall : styles.whoPaysHome}
                     onPress={() => { openTrip(homeTripRecord.group.id, homeTripRecord.trip.id); openTripBet('home'); }}
-                  />
-                ) : null}
+                  />;
+                })() : null}
                 {homeButtons.showCoverAdd && homeTripRecord ? (
-                  <SmallAction label="표지 사진 추가" floating={false} onPress={() => openTrip(homeTripRecord.group.id, homeTripRecord.trip.id)} />
+                  // 261225_66c L4: 작은 버튼 줄과 같은 자리 규칙(위 8, 첫 글자를 왼쪽 여백 24에)
+                  <View style={[styles.bSmallRow, styles.bSmallRowFlush]}>
+                    <SmallAction label="표지 사진 추가" floating={false} onPress={() => openTrip(homeTripRecord.group.id, homeTripRecord.trip.id)} />
+                  </View>
                 ) : null}
               </View>
               {/* 261224 사용자 결정: 큰 자리의 여행은 목록에서 뺀다(두 번 나오지 않음, 나머지는 순서 그대로 최대 5개) */}
